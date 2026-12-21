@@ -6,9 +6,19 @@ Use the same command to start an installed coding agent in your terminal or mana
 
 This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
 
-## Try it from the checkout
+## Install from PowerShell
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
+
+Run this one-liner in PowerShell to install **v0.3.0** for your Windows account. No administrator rights are required. It runs the [pinned bootstrap script](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/8b760c4ec094cfbdd55b87d2913332f9299adc6f/get.ps1), which checks the [release ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.3.0) against its expected SHA-256 before running the installer.
+
+```powershell
+(irm https://raw.githubusercontent.com/ShellWaveOrg/ShellWave-CLI/8b760c4ec094cfbdd55b87d2913332f9299adc6f/get.ps1).TrimStart([char]0xFEFF) | iex
+```
+
+Open a new terminal and run `shellwave version` to verify the installation. Run `shellwave` to open the dashboard or `shellwave auth list` to find installed agents. For a manual install, a preview of PATH changes or a machine-wide upgrade, see [Install the CLI](#install-the-cli).
+
+## Try it from the checkout
 
 ```powershell
 .\shellwave.cmd version
@@ -25,7 +35,9 @@ The shim prefers pwsh and falls back to Windows PowerShell. Set `SHELLWAVE_PS` t
 
 From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`. Open a new terminal and run `shellwave version`.
 
-A standalone trusted install script can fetch the ZIP when both `SHELLWAVE_CLI_URL` (HTTPS) and `SHELLWAVE_CLI_SHA256` (trusted 64-digit hex digest) are set and you omit `-SourcePath`. The same pins are required for `shellwave self-update`. No public release feed is configured.
+### Managed deployments
+
+A standalone trusted `install.ps1` can fetch the ZIP when both `SHELLWAVE_CLI_URL` (HTTPS) and `SHELLWAVE_CLI_SHA256` (trusted 64-digit hex digest) are set and you omit `-SourcePath`. The same pins are required for `shellwave self-update`, which needs a direct ZIP response without redirects. The one-liner installs the listed version only and does not configure automatic updates.
 
 For a managed deployment, set the two pins from your approved release and use a trusted bootstrap URL. The digest authenticates the ZIP only. Verify the bootstrap script separately before executing it. On AllSigned machines, run a signed copy from disk under the existing execution policy.
 
