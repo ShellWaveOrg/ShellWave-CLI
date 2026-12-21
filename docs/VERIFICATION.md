@@ -1,0 +1,35 @@
+# ShellWave CLI 0.3.0 verification
+
+Local Windows x64 build 26300, 20 December 2026. This unsigned preview has an outstanding Server Core gate.
+
+| Check | Windows PowerShell 5.1.26100.10248 | PowerShell 7.4.22 |
+| --- | --- | --- |
+| Pester 5.7.1 | 244 passed, zero failures or skips | 244 passed, zero failures or skips |
+| PSScriptAnalyzer 1.24.0 | 43 files, zero findings | 43 files, zero findings |
+| UTF-8 BOM and strict decoding | 43 passed | 43 passed |
+| cmd.exe shim, JSON and exit status | Passed | Passed |
+| ZIP smoke, direct inventory and update validation | Passed | Passed |
+| Interactive version banner | 373 ms | 422 ms |
+| Dashboard resize, selection, help, quit and Ctrl+C | Passed | Passed |
+| Foreground and Herdr session fixtures | Passed | Passed |
+| Server Core LTSC 2025 | Blocked before container start | Blocked before container start |
+
+A new Windows PowerShell 5.1 process reached first stdout through cmd.exe in 235.8 ms. The limit is 500 ms. These are individual local measurements. [Interactive timing](../verification/Test-Terminal.ps1) uses a Windows pseudoconsole and waits for the banner text. The test helper ships only in the source tree.
+
+Both analyzer runs used command and syntax checks targeting 5.1 and 7.4. The generator collects a profile on 7.4.22. Pester commands are exempt from inbox command comparison in tests. Pester exercises all seven exit codes with mocked provider outcomes, six render samples, redaction, isolated configuration, bootstrap, update rejection when either license file is missing and constrained-language handling. PowerShell 7.7.0 also passed all 244 tests on the development checkout.
+
+## Runtime archive
+
+The local preview ZIP contains 21 files including the license and notice. The [smoke test](../verification/Test-Release.ps1) verifies its sidecar, uses a path with spaces and exercises version, doctor, status, direct GetInstalled, stats, export, apply preview and updater extraction. The installer tests use isolated directories and simulated PATH changes. Compare the release digest against a trusted source before installing. A new build can have different timestamps.
+
+## Agents
+
+The [console fixture](../verification/Test-AgentConsole.ps1) uses simulated agents and a real terminal. It covers sign-in handoff, status output suppression, cancellation and log privacy. Herdr 0.9.5 hosted two workspaces. Concurrent requests and a replay produced a single launch. The test stopped and resumed a Claude workspace while the Codex workspace remained live.
+
+A separate test opened OpenCode 2.6.6 in isolated profiles. Both versions of the Herdr plugin displayed an interactive prompt. Only v10 logged a plugin definition error. The v13 installer preserved existing CLI preferences and registered the new TUI plugin. Provider access requires a separate check. See [session troubleshooting](SESSIONS.md#opencode-and-herdr).
+
+## Outstanding checks
+
+* The [Server Core runner](../verification/Test-ServerCore.ps1) stopped with `Docker engine unavailable` on each host. A local Windows container engine compatible with LTSC 2025 is required. Mocked staging and cleanup tests cannot establish container compatibility.
+* Actionlint 1.7.12 passed locally. The hosted [GitHub Actions jobs](../.github/workflows/quality.yml) have not run. See [local reproduction](../README.md#verify-a-checkout).
+* Signed AllSigned execution, remote bootstrap, live package changes, machine PATH, SYSTEM and remoting, legacy conhost and the full supported Windows matrix still require disposable targets and approved release inputs. See [open questions](QUESTIONS.md).

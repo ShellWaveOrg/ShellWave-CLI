@@ -1,0 +1,53 @@
+# Command reference
+
+Run `shellwave help` for syntax. With no arguments the interactive dashboard offers status, stats, packages, diagnostics, configuration and logs. Use an 80×24 or larger terminal and follow the footer shortcuts.
+
+| Command | Behavior |
+| --- | --- |
+| `version`, `help` | Show the CLI version or command summary. |
+| `doctor` | Check Windows, shell, console, network, PATH, privileges, providers and components. Review each warning and suggested fix. |
+| `status` | Report installation and health evidence for both MSI families. |
+| `stats` | Count installed components and retained update failure reports. Reports cannot determine a success rate. Usage is null because no supported aggregate API is available. Private histories stay untouched. |
+| `install [desktop] [connect]` | Ensure selected components are present. |
+| `update [desktop] [connect]` | Upgrade installed components only. |
+| `uninstall [desktop] [connect]` | Remove selected components. Connect requires explicit confirmation with `--yes`. |
+| `export` | Print a manifest, or put it in the JSON result's data field. |
+| `apply PATH`, `apply --manifest PATH` | Reconcile all components and CLI settings. Review absent entries before applying. |
+| `config list`, `config get KEY`, `config set KEY VALUE` | Inspect effective settings or write one scoped value. |
+| `auth list`, `auth status AGENT` | Discover native executables and check sign-in where supported. |
+| `auth status goose --check` | Run the optional Goose provider test. It can require device approval and sends a small model request. See [authentication](SESSIONS.md). |
+| `auth login AGENT [--device-auth]`, `auth logout AGENT --yes` | Hand the interactive console to the agent. See [supported flows](SESSIONS.md). |
+| `session start AGENT [--cwd PATH] [--backend auto\|herdr\|foreground] [--request-id KEY]` | Create a managed terminal or launch an agent here. Add `--conversation PROVIDER_ID` to open a known conversation. |
+| `session list`, `session attach ID`, `session resume ID [--conversation PROVIDER_ID]` | List local records, enter a live terminal or reopen a stopped conversation. Resume accepts `--backend`. |
+| `session stop ID --yes`, `session forget ID --yes` | Close a live managed pane or remove a stopped local record. |
+| `self-update` | Use the pinned CLI ZIP described in the [installation guide](../README.md). |
+
+Install, update and uninstall default to desktop outside Server Core. With `--manifest PATH`, explicit component names select a subset. Omitting names processes every component in that file. Only apply interprets desired state and writes manifest settings. There is no automatic elevation. Use a matching elevated context for Connect and machine changes.
+
+## Terminal controls
+
+Use Tab or the left and right arrows to switch screens. Use j/k or the up and down arrows to move. On Install or Update, Space selects each component, m edits the manifest path and y accepts WinGet agreements. Enter runs the selected action. On Config, e edits the selected user setting. Press Enter to save and relaunch to use the new settings. On the other screens, / filters rows. Press ? for help or q to exit. During an operation, q or Ctrl+C waits for it to finish before closing the terminal view.
+
+## Global options
+
+Flags can precede or follow the command. Quote paths containing spaces.
+
+* `--json` returns one [result](EXIT-CODES.md). `--quiet` suppresses human output and progress. `--ascii` and `--no-color` simplify rendering.
+* `--what-if` previews changes. Logs may still be written. Explicit mutation commands authorize live changes. `--yes` accepts WinGet agreements and confirms removal of Connect and its grants.
+* `--provider auto|winget|direct` selects a provider. Auto prefers WinGet where available and direct on Server Core, without WinGet or for MSI-only entries. Direct checks the pinned MSI and uses Windows Installer.
+* `--scope User|Machine` selects scope where supported. It cannot change an MSI's installation model. `--log-level debug|info|warn|error` selects logging detail.
+
+WinGet uses exact IDs, silent install/upgrade and noninteractive operation. Package agreements apply to install/upgrade only. Show has no silent switch. Export has neither silent mode nor exact ID filtering. Inventory uses structured data instead of translated table text.
+
+## Configuration
+
+Precedence from lowest to highest is defaults, machine file, user file, environment, explicit options. Files live under `%PROGRAMDATA%\ShellWave\cli\config.json` and `%APPDATA%\ShellWave\cli\config.json`. Rotating logs live under `%LOCALAPPDATA%\ShellWave\cli\logs`.
+
+| Key | Default | Environment |
+| --- | --- | --- |
+| provider | auto | SHELLWAVE_PROVIDER |
+| logLevel | info | SHELLWAVE_LOG_LEVEL |
+| noColor | false | SHELLWAVE_NO_COLOR |
+| ascii | false | SHELLWAVE_ASCII |
+
+Use `shellwave config set ascii true --what-if` to preview a change. Provider and log level use the option values above. Boolean settings accept true or false.

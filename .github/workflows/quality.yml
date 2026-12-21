@@ -1,0 +1,89 @@
+name: Quality
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [powershell.exe, ./.tools/pwsh/pwsh.exe]
+    env:
+      TEST_HOST: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare test modules and PowerShell 7.4
+        shell: pwsh
+        run: |
+          $modules = New-Item .tools/modules -ItemType Directory -Force
+          Save-Module Pester -RequiredVersion 5.7.1 -Path $modules.FullName -Repository PSGallery
+          Save-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Path $modules.FullName -Repository PSGallery
+          Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.22/PowerShell-7.4.22-win-x64.zip -OutFile .tools/pwsh.zip
+          if ((Get-FileHash .tools/pwsh.zip).Hash -ne '5F89F51860A1A3B07937945663AFD7CBD44387361FF9985F5758939CB9BD6359') { throw 'Unexpected PowerShell archive' }
+          Expand-Archive .tools/pwsh.zip .tools/pwsh
+      - name: Generate compatibility profiles
+        shell: pwsh
+        run: |
+          $env:PSModulePath = "$PWD\.tools\modules;$env:PSModulePath"
+          ./.tools/pwsh/pwsh.exe -NoProfile -File verification/New-CompatibilityProfile.ps1
+      - name: Check interactive startup, resize, keyboard input and screen restoration
+        shell: powershell
+        run: |
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-Terminal.ps1
+          exit $LASTEXITCODE
+      - name: Analyze
+        shell: powershell
+        run: |
+          $env:PSModulePath = "$PWD\.tools\modules;$env:PSModulePath"
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./build/Invoke-Analysis.ps1
+          exit $LASTEXITCODE
+      - name: Check native authentication and foreground console handoff with a fixture
+        shell: powershell
+        run: |
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-AgentConsole.ps1
+          exit $LASTEXITCODE
+      - name: Test managed sessions with Herdr 0.9.5 and simulated agents
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-windows-x86_64.zip -OutFile .tools/herdr.zip
+          if ((Get-FileHash .tools/herdr.zip).Hash -ne 'D2C6C9C971C43A0BFDDE8C692A9A1A7A45C3E4807CD01AE45662B4734FAC1CBF') { throw 'Unexpected Herdr archive' }
+          Expand-Archive .tools/herdr.zip .tools/herdr
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-AgentConsole.ps1 -HerdrPath "$PWD\.tools\herdr\herdr.exe"
+          exit $LASTEXITCODE
+      - name: Run Pester including cmd smoke tests
+        shell: powershell
+        run: |
+          $env:PSModulePath = "$PWD\.tools\modules;$env:PSModulePath"
+          & $env:TEST_HOST -NoProfile -NonInteractive -Command 'Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop; Invoke-Pester ./tests -CI'
+          exit $LASTEXITCODE
+      - name: Smoke test the release archive
+        shell: powershell
+        run: |
+          $zip = ./build/New-Package.ps1
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-Release.ps1 -Archive $zip.FullName
+          exit $LASTEXITCODE
+  startup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure first output from a fresh Windows PowerShell process
+        shell: powershell
+        run: ./build/Test-Startup.ps1
+  server-core:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test release ZIP on Server Core using PowerShell 5.1 and 7.4
+        shell: pwsh
+        run: |
+          $null = New-Item .tools -ItemType Directory -Force
+          Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.22/PowerShell-7.4.22-win-x64.zip -OutFile .tools/pwsh.zip
+          $zip = ./build/New-Package.ps1
+          ./verification/Test-ServerCore.ps1 -Archive $zip.FullName

@@ -1,0 +1,13 @@
+# Prepare an unsigned local ZIP
+
+From the checkout root run `.\build\New-Package.ps1`. It stages the shim, installer, module manifest and module at the archive root. The PowerShell entry point and command implementations live under src so that `shellwave` resolves to the same shim in every shell. The ZIP and a SHA-256 sidecar go to artifacts. Use `-OutputDirectory` for a separate destination. The build never signs, installs or publishes.
+
+The runtime archive must contain `LICENSE` and `NOTICE` at its root. Preserve both files when redistributing. Build a separate source snapshot from a clean, reviewed commit. For example, use `git archive --format=zip --prefix=ShellWave.CLI-0.3.0/ --output=artifacts/ShellWave.CLI-0.3.0-source.zip HEAD`. Inspect the extracted snapshot for secrets, local paths and non-redistributable files. Keep history, credentials, build tools and test logs outside the snapshot. Use the runtime ZIP for updates.
+
+## Release checklist for the publisher
+
+1. Select the approved publisher, release channel and version. Run both host suites, analyzer, startup and container checks on a clean checkout.
+2. In a dedicated release environment, use the approved code-signing certificate and timestamp service with Set-AuthenticodeSignature and SHA256 on every shipped ps1, psm1 and psd1, including source scripts. Preserve UTF-8 BOMs. Keep the private key in the signing service. Verify Valid status and the expected signer with Get-AuthenticodeSignature on each file.
+3. Build from those signed files. Extract into a clean directory and repeat signature and smoke checks. Verify the final ZIP with Get-FileHash -Algorithm SHA256. Provide the authenticated digest independently for bootstrap and self-update. A checksum beside an untrusted ZIP alone cannot establish publisher identity.
+4. Host the verified bootstrap script and signed release ZIP at separate, immutable HTTPS URLs. The updater requires a direct ZIP response without redirects. Set `SHELLWAVE_CLI_URL` to that ZIP and `SHELLWAVE_CLI_SHA256` to the independently authenticated digest. Test first installation, repeat installation and an upgrade on disposable hosts. Include the [migration step](../README.md#install-the-cli) for older installations.
+5. The [WinGet draft](ShellWave.CLI.yaml) has intentional placeholders. Confirm identifier availability, publisher, license and compliant distribution rights. The CLI is a multi-file cmd and PowerShell distribution. Prepare a supported installer that deploys the entire tree and registers uninstall and PATH before using the MSI draft. Use that installer's URL and digest, never the ZIP's. Validate with winget validate and test install, upgrade and removal on disposable machines before submission.

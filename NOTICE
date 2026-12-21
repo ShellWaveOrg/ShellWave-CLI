@@ -1,0 +1,6 @@
+ShellWave CLI
+Copyright 2026 ShellWave CLI contributors
+
+This distribution includes the command-line and terminal interfaces,
+PowerShell module and installer. ShellWave Desktop, ShellWave Connect,
+Herdr and the agent executables are distributed separately.

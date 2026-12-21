@@ -1,0 +1,40 @@
+# ShellWave CLI 0.3.0 (unsigned preview)
+
+* The CLI source and runtime include the Apache 2.0 license and attribution notice. The installer, update validator and release checks now require both files.
+* To upgrade from 0.2.3 or earlier, extract the verified new archive. From that folder run `.\install.ps1 -SourcePath $PWD -WhatIf`, review the plan, then repeat without `-WhatIf`. Add `-Scope Machine` in an elevated shell for an existing machine installation. Earlier updaters reject these new archive entries.
+* See [OpenCode integration](docs/SESSIONS.md#opencode-and-herdr) for an optional plugin fix. ShellWave does not install or upgrade Herdr, agents or their plugins.
+* [Verification](docs/VERIFICATION.md) tracks outstanding Server Core and signed deployment checks. No public update channel is configured.
+
+## ShellWave CLI 0.2.3
+
+* Recognize the explicit grok.com sign-in notice from Grok Build 1.0.104. Public model listings alone still leave authentication unverified.
+
+## ShellWave CLI 0.2.2
+
+* Ctrl+C during device login now cancels the child and returns exit 1 without the batch termination prompt.
+* Grok status recognizes explicit authentication notices. OpenCode status counts saved connections while keeping account details private.
+* Goose provider verification is opt-in via `auth status goose --check`. This can require device approval and consume model quota.
+
+## ShellWave CLI 0.2.1
+
+* Concurrent starts with the same request ID now return the same session ID. If a launch response is lost, check `shellwave session list` before trying again.
+* ShellWave checks the selected terminal again before sending input, attaching or closing it. It rejects ambiguous session records, malformed replies and stale TUI confirmations.
+* New Herdr servers inherit a limited set of Windows environment variables. Use `--backend foreground` for shell-specific credentials and profiles.
+* Hardened native executable checks and authentication options. A failed Codex status probe now reports `unknown`.
+
+## ShellWave CLI 0.2.0
+
+* Added the Sessions screen, CLI session management, foreground launch and optional persistent Herdr workspaces.
+* Added native sign-in and setup for Claude Code, Codex, Grok Build, OpenCode, Hermes and Goose. Codex and Grok Build support device-code sign-in. Credentials remain with each agent.
+* Added a Windows pseudoconsole test with an isolated sign-in fixture. Real account access and Server Core remain unverified.
+
+## ShellWave CLI 0.1.0
+
+Initial Windows x64 CLI with an interactive dashboard, component health checks, troubleshooting, scoped configuration, package previews, JSON automation and version 1 manifests.
+
+* Desktop and Connect have separate MSI lifecycles. Connect removal deletes approvals.
+* WinGet and direct MSI operations require verified deployment inputs. No public package IDs, MSI feed or CLI update channel are bundled.
+* Stats reports installation and retained failure counts. Usage totals are unavailable.
+* Server Core CI is configured for diagnostics, status, direct inventory and preview. The container run and live deployment remain unverified.
+
+This is an unsigned development build. The WinGet submission is a draft. See [release preparation](packaging/README.md) and [open questions](docs/QUESTIONS.md).

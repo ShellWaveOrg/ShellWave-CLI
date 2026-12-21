@@ -1,0 +1,19 @@
+# Draft only. Requires a standalone CLI MSI. Do not use the Desktop or Connect MSI.
+PackageIdentifier: ShellWave.CLI
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: REPLACE_WITH_APPROVED_PUBLISHER
+PackageName: ShellWave CLI
+License: Apache-2.0
+LicenseUrl: https://www.apache.org/licenses/LICENSE-2.0
+ShortDescription: Manage ShellWave components from a Windows terminal.
+MinimumOSVersion: 10.0.17763.0
+InstallerType: msi
+Commands:
+  - shellwave
+Installers:
+  - Architecture: x64
+    InstallerUrl: REPLACE_WITH_APPROVED_HTTPS_CLI_MSI_URL
+    InstallerSha256: REPLACE_WITH_VERIFIED_CLI_MSI_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

@@ -1,0 +1,17 @@
+.tools/
+artifacts/
+*.log
+TestResults*.xml
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+*.pem
+*.publishsettings
+*.user
+/.vs/
+/sessions.json
+/config.json
+/shellwave.json

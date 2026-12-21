@@ -1,0 +1,81 @@
+# ShellWave CLI 0.3.0
+
+Inspect ShellWave Desktop and Connect, preview package changes, and apply a JSON manifest from a Windows terminal. The CLI has its own installation and settings. It does not launch the GUI or collect telemetry.
+
+Use the same command to start an installed coding agent in your terminal or manage persistent sessions with optional Herdr. [Session examples](docs/SESSIONS.md) cover Claude Code, Codex, Grok Build, OpenCode, Hermes and Goose.
+
+This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
+
+## Try it from the checkout
+
+Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
+
+```powershell
+.\shellwave.cmd version
+.\shellwave.cmd doctor
+.\shellwave.cmd status --json
+.\shellwave.cmd install connect --provider direct --what-if
+```
+
+The shim prefers pwsh and falls back to Windows PowerShell. Set `SHELLWAVE_PS` to a trusted executable path to choose the host. Run `shellwave` without arguments in an interactive terminal for the dashboard. Use explicit commands over remoting and in automation.
+
+## Install the CLI
+
+**Upgrading from 0.2.3 or earlier?** Run the installer from the new extracted release once. The older bootstrap and self-updater reject archives containing the new license files. Keep the original installation scope.
+
+From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`. Open a new terminal and run `shellwave version`.
+
+A standalone trusted install script can fetch the ZIP when both `SHELLWAVE_CLI_URL` (HTTPS) and `SHELLWAVE_CLI_SHA256` (trusted 64-digit hex digest) are set and you omit `-SourcePath`. The same pins are required for `shellwave self-update`. No public release feed is configured.
+
+For a managed deployment, set the two pins from your approved release and use a trusted bootstrap URL. The digest authenticates the ZIP only. Verify the bootstrap script separately before executing it. On AllSigned machines, run a signed copy from disk under the existing execution policy.
+
+```powershell
+$env:SHELLWAVE_CLI_URL = $approvedZipUrl
+$env:SHELLWAVE_CLI_SHA256 = $approvedZipDigest
+Invoke-RestMethod $approvedBootstrapUrl | Invoke-Expression
+```
+
+## Manage components
+
+Start with the [manifest guide](docs/MANIFEST.md). Live installs and upgrades need trusted package IDs or versioned MSI coordinates. No verified public IDs or downloads ship here. The Desktop MSI is per-user and needs a graphical session. Connect is a separate machine service requiring administration. Removing Connect deletes approvals. Store and portable copies have their own update paths.
+
+On Server Core, specify a component or manifest explicitly. Use doctor, status and direct dry runs for validation. Desktop GUI support and live Connect deployment there remain unverified.
+
+See the [commands](docs/COMMANDS.md), [JSON and exit codes](docs/EXIT-CODES.md), [release notes](RELEASE-NOTES.md) and [release procedure](packaging/README.md).
+
+## Work with an agent
+
+Run `shellwave auth list` to see installed tools. Sign in through the agent's own CLI in an interactive terminal. ShellWave never asks for a token. Start in a trusted project directory.
+
+```powershell
+shellwave auth login codex
+shellwave session start codex --cwd "C:\projects\app"
+shellwave session list
+```
+
+With optional Herdr installed, start returns an ID. Use `shellwave session attach ID` to enter that terminal and Ctrl+B followed by q to detach. Without Herdr the agent runs in the foreground. The Sessions screen also supports Claude Code, Grok Build, OpenCode, Hermes and Goose. See [sessions and authentication](docs/SESSIONS.md) for device login, profile selection, recovery and stopped sessions.
+
+## Verify a checkout
+
+Use the workflow in [.github/workflows/quality.yml](.github/workflows/quality.yml) to stage Pester 5.7.1, PSScriptAnalyzer 1.24.0 and PowerShell 7.4 under `.tools`. From the repository root, generate the profiles once, then run analysis and tests in each host.
+
+```powershell
+$env:PSModulePath = "$PWD\.tools\modules;$env:PSModulePath"
+.\.tools\pwsh\pwsh.exe -NoProfile -File verification/New-CompatibilityProfile.ps1
+.\build\Invoke-Analysis.ps1
+Import-Module Pester -RequiredVersion 5.7.1
+Invoke-Pester ./tests -CI
+```
+
+Run `.\build\Test-Startup.ps1` before other CLI calls to measure first stdout from a fresh 5.1 process via cmd. Use `.\verification\Test-Terminal.ps1` from each host to check interactive startup, resize, keyboard navigation and screen restoration on q and Ctrl+C. The verification script compiles a local Windows pseudoconsole helper for this test only. The 5.1 startup limit is strictly below 500 ms. CI also runs the unpacked ZIP in a Windows Server Core container.
+
+Run `.\verification\Test-AgentConsole.ps1` in a fresh host to check foreground handoff with temporary agent executables. Add `-HerdrPath` with the absolute path of a trusted Herdr executable to check two workspaces, simultaneous requests, attach, detach, independent shutdown and resume. The test uses an isolated server and simulated accounts.
+
+To smoke-test the archive in each host, run the following from a fresh PowerShell process. It checks the sidecar, resolves the extensionless command on a temporary PATH, runs read-only diagnostics and exercises export, apply preview and updater extraction.
+
+```powershell
+$zip = .\build\New-Package.ps1
+.\verification\Test-Release.ps1 -Archive $zip.FullName
+```
+
+On a local Windows container engine compatible with LTSC 2025, run `.\verification\Test-ServerCore.ps1 -Archive $zip.FullName`. Keep the workflow's PowerShell 7.4.22 x64 ZIP at `.tools\pwsh.zip` or pass its path with `-PowerShellArchive`. The runner checks both hashes, then mounts the unpacked files read-only in two fresh Server Core containers. It checks the OS, PowerShell version, automatic direct provider selection, status, apply preview and direct provider operations without installing an MSI.

@@ -1,0 +1,232 @@
+﻿BeforeAll {
+    . "$PSScriptRoot/../src/Render.ps1"
+    . "$PSScriptRoot/../src/Theme.ps1"
+
+}
+
+Describe 'ShellWave console capabilities' {
+    BeforeEach {
+        $savedEnv = @{}
+        foreach ($key in 'CI','NO_COLOR','TERM','COLORTERM','WT_SESSION') {
+            $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key)
+            [Environment]::SetEnvironmentVariable($key, $null)
+        }
+        $consoleInfo = @{
+            redirected = $false; remote = $false; ise = $false; readable = $true
+            supportsVT = $true; width = 119; height = 40
+        }
+        Mock Get-SwConsoleInfo { $consoleInfo }
+        Mock Enable-SwVirtualTerminal { $false }
+    }
+    AfterEach {
+        foreach ($key in $savedEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($key, $savedEnv[$key])
+        }
+    }
+
+    It 'avoids VT setup and controls for <reason>' -ForEach @(
+        'redirected','remote','ise','CI','dumb','Json','Quiet' | ForEach-Object { @{ reason = $_ } }
+    ) {
+        $options = @{}
+        $consoleInfo.supportsVT = $false
+        switch ($reason) {
+            CI { $env:CI = 'true' }
+            dumb { $env:TERM = 'dumb' }
+            Json { $options.Json = $true }
+            Quiet { $options.Quiet = $true }
+            default { $consoleInfo[$reason] = $true }
+        }
+        $caps = Get-SwCapabilities -Options $options
+        $caps.interactive | Should -BeFalse
+        $caps.canReadKey | Should -BeFalse
+        $caps.isRedirected | Should -Be ($reason -eq 'redirected')
+        $caps.isRemoting | Should -Be ($reason -eq 'remote')
+        $caps.vt | Should -BeFalse
+        $caps.glyphs | Should -Be ascii
+        $caps.colorDepth | Should -Be none
+        Get-SwControl -Name enter -Capabilities $caps | Should -BeExactly ''
+        Should -Invoke Enable-SwVirtualTerminal -Times 0 -Exactly
+    }
+
+    It 'detects dimensions, palette and independent ASCII and color overrides' {
+        $caps = Get-SwCapabilities @{}
+        $caps.width | Should -Be 119
+        $caps.height | Should -Be 40
+        $caps.canReadKey | Should -BeTrue
+        $caps.colorDepth | Should -Be '16'
+        $env:TERM = 'xterm-256color'
+        (Get-SwCapabilities @{}).colorDepth | Should -Be '256'
+        $env:WT_SESSION = 'test'
+        $caps = Get-SwCapabilities @{ Ascii = $true }
+        $caps.glyphs | Should -Be ascii
+        $caps.colorDepth | Should -Be truecolor
+        $caps = Get-SwCapabilities @{ NoColor = $true }
+        $caps.vt | Should -BeTrue
+        $caps.glyphs | Should -Be unicode
+        $caps.colorDepth | Should -Be none
+        $env:NO_COLOR = '1'
+        (Get-SwCapabilities @{}).colorDepth | Should -Be none
+        Should -Invoke Enable-SwVirtualTerminal -Times 0 -Exactly
+    }
+
+    It 'falls back safely without VT, keys or RawUI dimensions' {
+        $consoleInfo.supportsVT = $consoleInfo.readable = $false
+        $consoleInfo.width = $consoleInfo.height = 0
+        $caps = Get-SwCapabilities @{}
+        $caps.width | Should -Be 80
+        $caps.height | Should -Be 24
+        $caps.canReadKey | Should -BeFalse
+        $caps.glyphs | Should -Be box
+        $caps.colorDepth | Should -Be none
+        Should -Invoke Enable-SwVirtualTerminal -Times 1 -Exactly
+    }
+
+    It 'disables key input without usable RawUI even if KeyAvailable works' {
+        $consoleInfo.width = $consoleInfo.height = 0
+        Mock Get-SwLegacyConsole { throw 'Unexpected snapshot' }
+        (Get-SwCapabilities @{}).canReadKey | Should -BeFalse
+        Should -Invoke Get-SwLegacyConsole -Times 0 -Exactly
+    }
+
+    It 'restores the saved handle and flags once for the matching capability object' {
+        Mock Invoke-SwConsoleModeChange { $true }
+        $caps = Get-SwCapabilities @{}
+        $script:swTerminalModes[$caps] = @{ handle = [IntPtr]42; mode = 19 }
+        Restore-SwTerminal -Capabilities (Get-SwCapabilities @{})
+        Should -Invoke Invoke-SwConsoleModeChange -Times 0 -Exactly
+        Restore-SwTerminal -Capabilities $caps
+        Restore-SwTerminal -Capabilities $caps
+        Should -Invoke Invoke-SwConsoleModeChange -Times 1 -Exactly -ParameterFilter {
+            $Handle -eq [IntPtr]42 -and $Mode -eq 19
+        }
+    }
+}
+
+Describe 'ShellWave rendering' {
+    It 'does not load console interop when a real stream is redirected' -Skip:(-not ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected)) {
+        $before = 'ShellWave.ConsoleMode' -as [type]
+        $caps = Get-SwCapabilities -Options @{}
+        $caps.isRedirected | Should -BeTrue
+        $caps.interactive | Should -BeFalse
+        ('ShellWave.ConsoleMode' -as [type]) | Should -Be $before
+    }
+    It 'strips untrusted controls before applying a trusted style' {
+        $caps = @{ vt = $true; colorDepth = '16' }
+        $esc = [char]27
+        $message = "a$esc[2Jb$esc]0;title`ac`r`n$([char]155)31md$([char]0x202e)"
+        Format-SwText $message ok $caps | Should -BeExactly "$esc[92mabcd$esc[0m"
+        $caps.vt = $false
+        Format-SwText $message ok $caps | Should -BeExactly 'abcd'
+        Format-SwText '' ok $caps | Should -BeExactly ''
+    }
+
+    It 'provides all three glyph tiers' {
+        foreach ($name in 'ok','warn','error','info','selected','empty','pointer','line') {
+            Get-SwGlyph $name @{glyphs='ascii'} | Should -Match '^[ -~]+$'
+            Get-SwGlyph $name @{glyphs='unicode'} | Should -Not -BeNullOrEmpty
+        }
+        Get-SwGlyph line @{glyphs='box'} | Should -BeExactly '─'
+    }
+
+    It 'pairs alternate buffer and cursor controls even with color disabled' {
+        $esc = [char]27
+        $caps = @{ interactive = $true; vt = $true; colorDepth = 'none' }
+        Get-SwControl enter $caps | Should -BeExactly "$esc[?1049h$esc[?25l"
+        Get-SwControl leave $caps | Should -BeExactly "$esc[0m$esc[?25h$esc[?1049l"
+        Get-SwControl home $caps | Should -BeExactly "$esc[H"
+        Get-SwControl erase $caps | Should -BeExactly "$esc[2J"
+        Get-SwControl reset $caps | Should -BeExactly "$esc[0m"
+    }
+}
+
+Describe 'Legacy console screen preservation' {
+    BeforeEach {
+        $script:legacyCaps = [pscustomobject]@{ interactive = $true; vt = $false }
+        $ui = [pscustomobject]@{
+            WindowPosition = [System.Management.Automation.Host.Coordinates]::new(0, 17)
+            CursorPosition = [System.Management.Automation.Host.Coordinates]::new(8, 20)
+            WindowSize = [System.Management.Automation.Host.Size]::new(80, 24)
+            ForegroundColor = 'White'
+            BackgroundColor = 'Black'
+            Cells = [System.Management.Automation.Host.BufferCell[,]]::new(24,80)
+            Writes = @()
+            FailRead = $false
+            FailWrite = $false
+        }
+        $ui | Add-Member ScriptMethod GetBufferContents {
+            param($Rect)
+            if ($this.FailRead -or $Rect.Top -ne 17) { throw 'Unavailable' }
+            $this.Cells[0,0] = [System.Management.Automation.Host.BufferCell]::new(
+                'A','Yellow','Blue','Complete')
+            return ,$this.Cells
+        }
+        $ui | Add-Member ScriptMethod SetBufferContents {
+            param($Target,$Value)
+            if ($this.FailWrite) { throw 'Unavailable' }
+            $this.Writes += @{ target = $Target; value = $Value }
+        }
+        $legacy = @{ ui = $ui; visible = $false }
+        Mock Get-SwLegacyConsole { $legacy }
+        Mock Invoke-SwCursorVisibility { }
+    }
+
+    It 'restores the original cells, position and cursor visibility <initial>' -ForEach @(
+        @{ initial = $false }, @{ initial = $true }
+    ) {
+        $legacy.visible = $initial
+        Get-SwControl enter $script:legacyCaps | Should -BeExactly ''
+        Get-SwControl home $script:legacyCaps | Should -BeExactly ''
+        $ui.CursorPosition.Y | Should -Be 17
+        Get-SwControl erase $script:legacyCaps | Should -BeExactly ''
+        Get-SwControl leave $script:legacyCaps | Should -BeExactly ''
+        Get-SwControl leave $script:legacyCaps | Should -BeExactly ''
+        $ui.Writes.Count | Should -Be 3
+        $ui.Writes[1].target.Bottom | Should -Be 40
+        $ui.Writes[2].target.Y | Should -Be 17
+        $ui.Writes[2].value[0,0].Character | Should -Be 'A'
+        $ui.Writes[2].value[0,0].BackgroundColor | Should -Be Blue
+        $ui.CursorPosition.X | Should -Be 8
+        $ui.CursorPosition.Y | Should -Be 20
+        Should -Invoke Invoke-SwCursorVisibility -Exactly -Times 2
+        $expected = if ($initial) { 1 } else { 0 }
+        Should -Invoke Invoke-SwCursorVisibility -Exactly -Times $expected -ParameterFilter { $Visible }
+    }
+
+    It 'rejects <failure> before any screen changes' -ForEach @(
+        @{ failure = 'read error' }, @{ failure = 'write error' }, @{ failure = 'partial snapshot' }, @{ failure = 'missing RawUI' }
+    ) {
+        switch ($failure) {
+            'write error' { $ui.FailWrite = $true }
+            'read error' { $ui.FailRead = $true }
+            'partial snapshot' { $ui.Cells = [System.Management.Automation.Host.BufferCell[,]]::new(1,1) }
+            'missing RawUI' { $legacy.ui = $null }
+        }
+        { Get-SwControl enter $script:legacyCaps } | Should -Throw '3: *shellwave status*'
+        Get-SwControl leave $script:legacyCaps | Should -BeExactly ''
+        $ui.Writes.Count | Should -Be 0
+        $ui.CursorPosition.X | Should -Be 8
+        Should -Invoke Invoke-SwCursorVisibility -Times 0 -Exactly
+    }
+
+    It 'restores old cells before snapshotting a larger window' {
+        $null = Get-SwControl enter $script:legacyCaps
+        $ui.WindowSize = [System.Management.Automation.Host.Size]::new(90,26)
+        $ui.Cells = [System.Management.Automation.Host.BufferCell[,]]::new(26,90)
+        $null = Get-SwControl home $script:legacyCaps
+        $null = Get-SwControl erase $script:legacyCaps
+        $null = Get-SwControl leave $script:legacyCaps
+        $ui.Writes[1].value.GetLength(1) | Should -Be 80
+        $ui.Writes[2].target.Right | Should -Be 89
+        $ui.Writes[3].value.GetLength(1) | Should -Be 90
+    }
+
+    It 'still restores cursor state if the screen write fails during cleanup' {
+        $legacy.visible = $true
+        $null = Get-SwControl enter $script:legacyCaps
+        $null = Get-SwControl home $script:legacyCaps
+        $ui.FailWrite = $true
+        { Get-SwControl leave $script:legacyCaps } | Should -Throw '3: *shellwave status*'
+        $ui.CursorPosition.X | Should -Be 8
+        Should -Invoke Invoke-SwCursorVisibility -Exactly -Times 1 -ParameterFilter { $Visible }
+    }
+}
