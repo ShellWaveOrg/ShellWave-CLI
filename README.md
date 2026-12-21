@@ -16,9 +16,19 @@ Run this command in PowerShell to install ShellWave CLI for your Windows account
 irm https://shellwave.org/install.ps1 | iex
 ```
 
-The command downloads and runs [the installer from shellwave.org](https://shellwave.org/install.ps1). It checks the [v0.3.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.3.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/8b760c4ec094cfbdd55b87d2913332f9299adc6f/get.ps1) before installing.
+The command downloads and runs [the installer from shellwave.org](https://shellwave.org/install.ps1). It checks the [v0.3.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.3.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/0e0bc847b154f5e11b746d32eee98145db12db0b/get.ps1) before installing.
 
-Open a new terminal and run `shellwave version` to verify the installation. Run `shellwave` to open the dashboard or `shellwave auth list` to find installed agents. For a manual install, a preview of PATH changes or a machine-wide upgrade, see [Install the CLI](#install-the-cli).
+Run `shellwave version` in the same PowerShell window to verify the installation. Run `shellwave` to open the dashboard or `shellwave auth list` to find installed agents. For a manual install, a preview of PATH changes or a machine-wide upgrade, see [Install the CLI](#install-the-cli).
+
+If an older installer finished but PowerShell says `shellwave` is unrecognized, refresh just that window without reinstalling. This keeps your existing PATH entries.
+
+```powershell
+$bin = Join-Path $env:LOCALAPPDATA 'Programs\ShellWaveCLI'
+if ((Test-Path -LiteralPath "$bin\shellwave.cmd") -and $bin -notin ($env:Path -split ';')) {
+    $env:Path += ";$bin"
+}
+shellwave version
+```
 
 ## Try it from the checkout
 
