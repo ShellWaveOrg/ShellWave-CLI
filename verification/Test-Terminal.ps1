@@ -41,12 +41,14 @@ try {
     $terminal = [ShellWave.Verification.TestConsole]::new($Root,$true)
     try {
         if ($terminal.Finish() -ne 0) { throw 'Interactive version failed.' }
-        $ms = $terminal.FirstBannerMs
+        $ms = $terminal.FirstTitleMs
         $version = (Import-PowerShellDataFile "$Root\ShellWave.psd1").ModuleVersion
-        if ($ms -le 0 -or !$terminal.Read().Contains($version) -or !$terminal.Read().Contains('▄████▄')) {
+        $trace = $terminal.Read()
+        $titleAt = $trace.IndexOf("ShellWave CLI $version")
+        if ($ms -le 0 -or $titleAt -lt 0 -or $trace.IndexOf('▄████▄') -le $titleAt) {
             throw 'Missing interactive banner or version.'
         }
-        "PowerShell $($PSVersionTable.PSVersion) interactive banner in $ms ms"
+        "PowerShell $($PSVersionTable.PSVersion) interactive version in $ms ms, banner verified"
         if ($PSVersionTable.PSVersion.Major -eq 5 -and $ms -ge 500) { throw 'Interactive startup exceeded target.' }
     } finally {
         $terminal.Dispose()

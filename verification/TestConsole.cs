@@ -55,7 +55,7 @@ namespace ShellWave.Verification
         Thread reader;
         readonly StringBuilder transcript = new StringBuilder();
         readonly Stopwatch elapsed = new Stopwatch();
-        public long FirstBannerMs { get; private set; }
+        public long FirstTitleMs { get; private set; }
 
         static void Check(bool ok)
         {
@@ -136,8 +136,8 @@ namespace ShellWave.Verification
                     lock (transcript)
                     {
                         transcript.Append(data, 0, count);
-                        if (FirstBannerMs == 0 && transcript.ToString().Contains("ShellWave CLI"))
-                            FirstBannerMs = elapsed.ElapsedMilliseconds;
+                        if (FirstTitleMs == 0 && transcript.ToString().Contains("ShellWave CLI "))
+                            FirstTitleMs = elapsed.ElapsedMilliseconds;
                     }
                 }
             }

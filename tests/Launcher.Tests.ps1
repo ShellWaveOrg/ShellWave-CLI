@@ -206,7 +206,8 @@ function Get-SwConsoleInfo {
         $LASTEXITCODE | Should -Be 0
         $lines.Count | Should -BeGreaterThan 1
         ($lines -join '') | Should -Not -Match '[^\x20-\x7e]'
-        $lines[-1] | Should -BeExactly 'ShellWave CLI 1.23.4'
+        $lines[0] | Should -BeExactly 'ShellWave CLI 1.23.4'
+        @($lines -eq 'ShellWave CLI 1.23.4').Count | Should -Be 1
         $env:CI = 'true'
         $line = & "$interactive/shellwave.cmd" version
         $LASTEXITCODE | Should -Be 0

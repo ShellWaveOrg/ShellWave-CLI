@@ -1,6 +1,6 @@
 # ShellWave CLI 0.3.0 verification
 
-Local Windows x64 build 26300, 20 December 2026. This unsigned preview has an outstanding Server Core gate.
+Local Windows x64 build 26300, 20 December 2026. These results describe the unsigned 0.3.0 snapshot. Check the [Quality workflow](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/workflows/quality.yml) for current hosted results.
 
 | Check | Windows PowerShell 5.1.26100.10248 | PowerShell 7.4.22 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Local Windows x64 build 26300, 20 December 2026. This unsigned preview has an ou
 | Foreground and Herdr session fixtures | Passed | Passed |
 | Server Core LTSC 2025 | Blocked before container start | Blocked before container start |
 
-A new Windows PowerShell 5.1 process reached first stdout through cmd.exe in 235.8 ms. The limit is 500 ms. These are individual local measurements. [Interactive timing](../verification/Test-Terminal.ps1) uses a Windows pseudoconsole and waits for the banner text. The test helper ships only in the source tree.
+A new Windows PowerShell 5.1 process reached first stdout through cmd.exe in 235.8 ms. The limit is 500 ms. These are individual local measurements. The [interactive test](../verification/Test-Terminal.ps1) measures the first version line inside a Windows pseudoconsole and separately verifies the banner. The test helper ships only in the source tree.
 
 Both analyzer runs used command and syntax checks targeting 5.1 and 7.4. The generator collects a profile on 7.4.22. Pester commands are exempt from inbox command comparison in tests. Pester exercises all seven exit codes with mocked provider outcomes, six render samples, redaction, isolated configuration, bootstrap, update rejection when either license file is missing and constrained-language handling. PowerShell 7.7.0 also passed all 244 tests on the development checkout.
 
@@ -31,5 +31,5 @@ A separate test opened OpenCode 2.6.6 in isolated profiles. Both versions of the
 ## Outstanding checks
 
 * The [Server Core runner](../verification/Test-ServerCore.ps1) stopped with `Docker engine unavailable` on each host. A local Windows container engine compatible with LTSC 2025 is required. Mocked staging and cleanup tests cannot establish container compatibility.
-* Actionlint 1.7.12 passed locally. The hosted [GitHub Actions jobs](../.github/workflows/quality.yml) have not run. See [local reproduction](../README.md#verify-a-checkout).
+* Actionlint 1.7.12 passed locally. The [workflow](../.github/workflows/quality.yml) checks Docker readiness on the hosted runner and requires a Windows engine. See [local reproduction](../README.md#verify-a-checkout).
 * Signed AllSigned execution, remote bootstrap, live package changes, machine PATH, SYSTEM and remoting, legacy conhost and the full supported Windows matrix still require disposable targets and approved release inputs. See [open questions](QUESTIONS.md).

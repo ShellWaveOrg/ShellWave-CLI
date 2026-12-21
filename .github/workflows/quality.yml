@@ -80,6 +80,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Ensure the hosted Windows Docker engine is ready
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $engine = docker.exe info --format '{{.OSType}}'
+          if ($LASTEXITCODE -ne 0) {
+            # The hosted runner can start jobs before the Docker service is ready.
+            Get-Service -Name docker | Format-List Status, StartType
+            Restart-Service -Name docker -ErrorAction Stop
+            $deadline = [DateTime]::UtcNow.AddSeconds(90)
+            do {
+              Start-Sleep -Seconds 3
+              $engine = docker.exe info --format '{{.OSType}}'
+            } until ($LASTEXITCODE -eq 0 -or [DateTime]::UtcNow -ge $deadline)
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Docker failed to start on the Windows runner.' }
+          if ($engine -ne 'windows') { throw "Expected a Windows engine, got $engine." }
+          docker.exe version
       - name: Test release ZIP on Server Core using PowerShell 5.1 and 7.4
         shell: pwsh
         run: |
