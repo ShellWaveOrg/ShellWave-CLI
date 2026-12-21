@@ -1,5 +1,6 @@
 ﻿BeforeAll {
     . "$PSScriptRoot/../src/Tui.ps1"
+    . "$PSScriptRoot/../src/Screen.ps1"
     . "$PSScriptRoot/../src/Theme.ps1"
     . "$PSScriptRoot/../src/Render.ps1"
     function Invoke-SwCommand { param($Context) throw "Unexpected fixture call $($Context.Command)" }
@@ -40,6 +41,10 @@ function Invoke-SwCommand {
     }
     if ($Context.FixtureSessions) { $data.sessions = $Context.FixtureSessions }
     if ($Context.FixtureAgents) { $data.agents = $Context.FixtureAgents }
+    if ($Context.FixtureComponents) { $data.components = $Context.FixtureComponents }
+    if ($Context.FailCommand -eq $Context.Command) {
+        return [pscustomobject]@{ exitCode=5; message='Fixture read failed.'; data=$null }
+    }
     [pscustomobject]@{ exitCode=0; message=$message; data=$data }
 }
 '@ | Set-Content (Join-Path $TestDrive ShellWave.psm1) -Encoding UTF8
@@ -51,6 +56,14 @@ function Invoke-SwCommand {
         Receive-SwTuiWork -Job $work -State $state
         $state.Busy | Should -BeFalse
         $state.Percent | Should -Be 55
+    }
+    function Invoke-FixtureStep {
+        # Like Invoke-TestWorker, without assertions about success or progress.
+        $state.Busy = $true
+        $work = Start-SwTuiWork -Context $ctx -State $state
+        $state.Request = ''
+        $null = $work.Handle.AsyncWaitHandle.WaitOne(10000)
+        Receive-SwTuiWork -Job $work -State $state
     }
 }
 Describe 'ShellWave console' {
@@ -81,8 +94,12 @@ BeforeEach {
             $frame = Format-SwTuiFrame $state $ctx $width 24
             $lines = $frame -split '\r?\n'
             $lines.Count | Should -Be 24
-            $lines[6] | Should -Match "\[$number $($state.Tabs[$number - 1])\]"
-            $lines[22] | Should -Match 'q quit$'
+            # The heavy rule marks the page even when color is disabled.
+            $strong = Get-SwGlyph strong $ctx.Capabilities
+            $name = "$number $($state.Tabs[$number - 1])"
+            $lines[2].IndexOf($strong) | Should -Be $lines[1].IndexOf($name)
+            @($lines[2].ToCharArray() | Where-Object { $_ -eq $strong }).Count | Should -Be $name.Length
+            $lines[22] | Should -Match '\? Help +q Quit +ShellWave'
             @($lines | Where-Object { $_.Length -ge $width }).Count | Should -Be 0
             if ($tier -eq 'ascii') { $frame | Should -Not -Match '[^\x00-\x7f]' }
         }
@@ -97,7 +114,7 @@ BeforeEach {
         $change = Format-SwScreenUpdate $new $old $ctx.Capabilities
         $change | Should -Match 'Desktop'
         $change | Should -Match 'Connect'
-        $change | Should -Not -Match 'Install|Dashboard|\x1b\[2J'
+        $change | Should -Not -Match 'components|Dashboard|\x1b\[2J'
         [regex]::Matches($change,'\x1b\[\d+;1H').Count | Should -Be 2
         $state.Busy = $true
         $old = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
@@ -163,12 +180,16 @@ BeforeEach {
         $state.Message | Should -Be 'update connect test file.json True'
     }
     It 'chains dashboard reads and shows doctor and configuration data' {
-        Invoke-TestWorker
-        $state.Request | Should -Be stats
-        Invoke-TestWorker
-        ($state.Lines -join ',') | Should -Match 'desktop.*Usage.*unavailable'
+        foreach ($next in 'session','status','stats','') {
+            Invoke-TestWorker
+            $state.Request | Should -Be $next
+        }
         $state.Message | Should -Be ''
-        $state.Lines[-1] | Should -Match '^Usage\s+Unavailable in the CLI$'
+        $state.Reports | Should -Be 0
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Desktop not installed'
+        $frame | Should -Match 'Coding agents  2 installed'
+        $frame | Should -Match 'Sessions  1 active'
         foreach ($i in 1..3) { Send-TestKey Tab }
         Invoke-TestWorker
         ($state.Lines -join ',') | Should -Match repair
@@ -190,11 +211,11 @@ BeforeEach {
     }
     It 'keeps the quit hint visible at minimum width and defers busy exits' {
         Send-TestKey Tab
-        Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24 | Should -Match 'q quit'
+        Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24 | Should -Match 'q Quit'
         $state.Busy = $true
         Send-TestKey Help '?'
         $state.Help | Should -BeTrue
-        Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24 | Should -Match 'q or Ctrl\+C'
+        Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24 | Should -Match 'q Quit when finished'
         Send-TestKey Q q
         $state.CloseAfterWork | Should -BeTrue
         $state.Quit | Should -BeFalse
@@ -233,7 +254,8 @@ BeforeEach {
         $state.Action | Should -Be status
         Test-SwTuiHandoff -State $state | Should -BeFalse
         Invoke-TestWorker
-        $state.Message | Should -Match 'codex.*signed-out'
+        $state.Accounts.codex | Should -Be 'Signed out'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Account +Signed out'
         Send-TestKey L l
         $state.Request | Should -Be ''
         Send-TestKey Escape
@@ -292,8 +314,8 @@ BeforeEach {
         Send-TestKey X x
         $state.Request | Should -Be ''
         $frame = Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24
-        $frame | Should -Match 'Confirm stop 012345abcdef'
-        $frame | Should -Match 'y confirm'
+        $frame | Should -Match 'Stop Codex in mock\?'
+        $frame | Should -Match 'y Stop +Any other key Cancel'
         Send-TestKey Enter
         $state.Request | Should -Be ''
         Send-TestKey X x
@@ -320,7 +342,7 @@ BeforeEach {
         Send-TestKey N n
         $frame = Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24
         $frame | Should -Match 'Edits may conflict'
-        $frame | Should -Match 'Confirm start claude via foreground'
+        $frame | Should -Match 'Start Claude Code in mock in this console\?'
         ($frame -split "`n").Count | Should -BeLessOrEqual 24
         Send-TestKey Y y
         Test-SwTuiHandoff -State $state | Should -BeTrue
@@ -358,7 +380,8 @@ BeforeEach {
         Invoke-TestWorker
         Send-TestKey A a
         $ctx.FixtureAgents = @($state.Agents[1],$state.Agents[0])
-        $ctx.FixtureSessions = @($state.Sessions[1],$state.Sessions[0])
+        $ctx.FixtureSessions = @($state.Sessions[1],
+            @{id='aaaaaaaaaaaa';agent='codex';backend='herdr';cwd='C:\new';state='live'},$state.Sessions[0])
         Send-TestKey F f
         $state.Busy = $true
         Send-TestKey X x
@@ -456,11 +479,156 @@ BeforeEach {
         }
     }
     It 'clips long rows, sanitizes controls and fits 80x24' {
+        Send-TestKey Text '4'
         $state.Lines = @("line$([char]7)" + ('a' * 100)) * 30
+        $state.Index = 29
         $frame = Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24
         $frame | Should -Not -Match ([string][char]7)
         ($frame -split "`n").Count | Should -BeLessOrEqual 24
-        $frame | Should -Match 'Enter refresh'
+        $frame | Should -Match 'f Refresh'
         Format-SwTuiFrame -State $state -Context $ctx -Width 79 -Height 24 | Should -Match '80x24'
+    }
+
+    It 'opens a start confirmation from the dashboard only after a fresh inventory' {
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        Send-TestKey Enter
+        $state.Tab | Should -Be 6
+        $state.Request | Should -Be auth
+        $state.Action | Should -Be list
+        $state.Confirm | Should -Be ''
+        $state.Busy = $true
+        Send-TestKey Y y
+        Invoke-TestWorker
+        Invoke-TestWorker
+        $state.Confirm | Should -Be start
+        $state.Target | Should -Be claude
+        $state.Request | Should -Be ''
+        Send-TestKey Escape
+        $state.Confirm | Should -Be ''
+        $state.Request | Should -Be ''
+    }
+    It 'attaches to the selected dashboard session through the same confirmation' {
+        foreach ($i in 1..2) { Invoke-TestWorker }
+        # The lists are ready while the component check is still running.
+        $state.Busy = $true
+        Send-TestKey J j
+        Send-TestKey J j
+        Send-TestKey Enter
+        $state.NextTab | Should -Be 6
+        Invoke-TestWorker
+        $state.Tab | Should -Be 6
+        Invoke-TestWorker
+        Invoke-TestWorker
+        $state.Confirm | Should -Be attach
+        $state.Target | Should -Be '012345abcdef'
+    }
+    It 'forgets a deferred dashboard action when the user cancels' {
+        foreach ($i in 1..2) { Invoke-TestWorker }
+        $state.Busy = $true
+        Send-TestKey Enter
+        Send-TestKey Escape
+        Invoke-TestWorker
+        $state.Tab | Should -Be 0
+        $state.PendingSessionKey | Should -BeNullOrEmpty
+    }
+    It 'explains a missing agent without leaving the dashboard' {
+        $ctx.FixtureAgents = @(@{agent='goose';installed=$false})
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'No supported agent found'
+        Send-TestKey Enter
+        $state.Tab | Should -Be 0
+        $state.Request | Should -Be ''
+        $state.Message | Should -Match 'Goose is not installed'
+    }
+    It 'keeps loading the dashboard and clears stale rows when <command> fails' -ForEach @(
+        @{ command='auth'; next='session' }, @{ command='session'; next='status' }
+    ) {
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        $ctx.FailCommand = $command
+        Send-TestKey F f
+        while ($state.Request -ne $command) { Invoke-FixtureStep }
+        Invoke-FixtureStep
+        $state.Request | Should -Be $next
+        $state.Sessions.Count | Should -Be 0
+        $state.SessionsReady | Should -BeFalse
+        if ($command -eq 'auth') { $state.Agents.Count | Should -Be 0 }
+        while ($state.Request) { Invoke-FixtureStep }
+        $state.Components.Count | Should -Be 1
+        if ($command -eq 'session') {
+            $frame = Format-SwTuiFrame $state $ctx 80 24
+            $frame | Should -Match 'Session list unavailable'
+            $frame | Should -Match 'Fixture read failed'
+        }
+    }
+    It 'groups active sessions first and never claims an unchecked account state' {
+        $ctx.FixtureSessions = @(
+            @{id='aaaaaaaaaaaa';agent='claude';backend='herdr';cwd='C:\old';state='stopped';canResume=$true}
+            @{id='bbbbbbbbbbbb';agent='codex';backend='foreground';cwd='C:\gone';state='unknown'}
+            @{id='cccccccccccc';agent='codex';backend='herdr';cwd='C:\api';state='live';activity='blocked'}
+        )
+        Send-TestKey Text '7'
+        Invoke-TestWorker
+        Invoke-TestWorker
+        ($state.Sessions | ForEach-Object { $_.id[0] }) -join '' | Should -Be 'cba'
+        $frame = Format-SwTuiFrame $state $ctx 100 30
+        $frame | Should -Match 'Account +Not checked'
+        $frame | Should -Match '(?s)Active +1.*api +Blocked +Herdr.*Unverified +1.*gone +Unverified +Foreground.*Recent +1.*old +Can resume'
+        # An unverified session is never counted as active or offered for
+        # attach or stop.
+        $state.Tab = 0
+        Format-SwTuiFrame $state $ctx 100 30 | Should -Match 'Sessions  1 active, 1 unverified'
+        $state.Tab = 6
+        $state.Index = 1
+        $frame = Format-SwTuiFrame $state $ctx 100 30
+        $frame | Should -Not -Match 'Enter Attach|x Stop'
+    }
+    It 'keeps the selected session, its path and the columns intact in a long list' {
+        $wide = [string][char]0x6771 + [char]0x4eac
+        Send-TestKey Text '7'
+        $state.Request = ''
+        $state.Agents = @(@{agent='claude';installed=$true})
+        $state.Backend = 'foreground'
+        $state.SessionsReady = $true
+        $state.Sessions = @(foreach ($i in 1..60) {
+            @{id=('{0:x12}' -f $i);agent='claude';backend='herdr';state='live';activity='idle'
+                cwd="C:\$('deep\' * 30)$wide-project-$i"}
+        })
+        $state.Index = 44
+        foreach ($size in @(80,24),@(100,30),@(120,35),@(160,45),@(320,60)) {
+            $lines = (Format-SwTuiFrame $state $ctx $size[0] $size[1]) -split '\r?\n'
+            $lines.Count | Should -Be $size[1]
+            foreach ($line in $lines) { Get-SwTextWidth $line | Should -BeLessThan $size[0] }
+            $selected = @($lines | Where-Object { $_ -match "^ +> .*$wide-project-45 " })
+            $selected.Count | Should -Be 1
+            $lines[$size[1] - 5] | Should -Match "\.\..*$wide-project-45 +id 00000000002d$"
+            foreach ($tab in 0..6) {
+                $state.Tab = $tab
+                foreach ($line in ((Format-SwTuiFrame $state $ctx $size[0] $size[1]) -split '\r?\n')) {
+                    Get-SwTextWidth $line | Should -BeLessThan $size[0]
+                }
+            }
+            $state.Tab = 6
+        }
+    }
+    It 'drops whole footer hints and always keeps help and quit' {
+        $hints = @('Enter','Attach','x','Stop','f','Refresh everything','Tab','Pages')
+        $line = Format-SwTuiFooter -Hints $hints -Version 0.4.0 -Capabilities $ctx.Capabilities -Width 60
+        $line | Should -Be 'Enter Attach  x Stop  ? Help  q Quit         ShellWave 0.4.0'
+        $line.Length | Should -Be 60
+    }
+    It 'names the most urgent dashboard problem' {
+        $state.Components = @(@{name='connect';installed=$true;healthy=$false;detail='Service stopped'})
+        Get-SwTuiNotice $state | Should -Be 'Connect needs attention. Service stopped.'
+        $state.Sessions = @(@{agent='codex';cwd='C:\api';state='live';activity='blocked'})
+        Get-SwTuiNotice $state | Should -Be 'Codex is blocked in api.'
+        $state.SessionError = 'Registry unreadable.'
+        Get-SwTuiNotice $state | Should -Be 'Registry unreadable.'
+    }
+    It 'shows every shortcut in help at the minimum size' {
+        $state.Help = $true
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        foreach ($text in 'Open a page','Accept WinGet terms','Start a session','Edit the setting','Any key Close') {
+            $frame | Should -Match $text
+        }
     }
 }

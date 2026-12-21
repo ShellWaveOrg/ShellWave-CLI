@@ -59,7 +59,11 @@ Each managed launch creates a workspace in a dedicated local Herdr session. Shel
 
 ## Dashboard
 
-Press **7** in 0.4.0 or use Left from Dashboard to reach Sessions. Press **a** to cycle agents, **d** to choose a directory and **b** to switch backends. Use **s** for account status, **l** for login or **n** to start. Select a row with j/k or the arrows, then press Enter to attach, **r** to resume, **x** to close or **f** to refresh. Confirm prompts with **y**. Quitting ShellWave leaves managed sessions running.
+The 0.4.0 dashboard lists each supported agent and your saved sessions, with running sessions first. Select a row and press **Enter** to open it in Sessions. For an installed agent, ShellWave then offers to start a session. For a running Herdr session, it offers to attach. Nothing starts until you press **y**.
+
+Press **7** to open Sessions directly. Press **a** to change the agent, **d** to change the project and **b** to change where it runs. Use **s** to check the account, **l** to sign in or **n** to start. Select a row with j/k or the arrows, then press **Enter** to attach, **r** to resume, **x** to stop or **f** to refresh. Quitting ShellWave leaves managed sessions running.
+
+Discovery only checks for installed executables and reads session state. ShellWave shows an account as unchecked until you press **s**. A session whose state cannot be confirmed is listed as unverified, separate from the active count. Attach and stop stay unavailable for it.
 
 ## OpenCode and Herdr
 

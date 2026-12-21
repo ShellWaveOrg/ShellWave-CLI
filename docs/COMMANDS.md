@@ -2,7 +2,7 @@
 
 Run `shellwave help` for syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. In 0.4.0 press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs or **7** Sessions. Tab, Shift+Tab and the left and right arrows also switch pages.
 
-Use the up and down arrows or **j/k** to move, **/** to filter lists and **?** for help. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
+Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 
 | Command | Behavior |
 | --- | --- |
@@ -51,5 +51,9 @@ Precedence from lowest to highest is defaults, machine file, user file, environm
 | logLevel | info | SHELLWAVE_LOG_LEVEL |
 | noColor | false | SHELLWAVE_NO_COLOR |
 | ascii | false | SHELLWAVE_ASCII |
+
+Set `SHELLWAVE_THEME` to `light` or `dark` to choose the color palette. It is an environment variable only. Without it, ShellWave uses `COLORFGBG` or the legacy console background when available, then falls back to dark. Windows Terminal does not report its background, so set it there if you use a light scheme.
+
+Set `SHELLWAVE_MOTION` to `off` for a still logo, or `on` to play the opening when Windows Animation effects are off. Without it, ShellWave follows the Windows setting. The opening never plays over SSH or remoting, on legacy consoles or with `--quiet`.
 
 Use `shellwave config set ascii true --what-if` to preview a change. Provider and log level use the option values above. Boolean settings accept true or false.

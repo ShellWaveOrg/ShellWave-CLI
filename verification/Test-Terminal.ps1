@@ -24,12 +24,12 @@ $Root = (Get-Item -LiteralPath $Root).FullName
 $state = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $old = @{}
 foreach ($key in 'PATH','CI','TERM','APPDATA','LOCALAPPDATA','PROGRAMDATA','SHELLWAVE_PS',
-    'SHELLWAVE_PROVIDER','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_NO_COLOR') {
+    'NO_COLOR','SHELLWAVE_THEME','SHELLWAVE_MOTION','SHELLWAVE_PROVIDER','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_NO_COLOR') {
     $old[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 try {
     $null = [IO.Directory]::CreateDirectory($state)
-    $env:CI = $null
+    $env:CI = $env:NO_COLOR = $env:SHELLWAVE_THEME = $null
     $env:TERM = 'xterm-256color'
     $env:APPDATA = $env:LOCALAPPDATA = $env:PROGRAMDATA = $state
     $env:PATH = "$Root;$env:PATH"
@@ -45,7 +45,7 @@ try {
         $version = (Import-PowerShellDataFile "$Root\ShellWave.psd1").ModuleVersion
         $trace = $terminal.Read()
         $titleAt = $trace.IndexOf("ShellWave CLI $version")
-        if ($ms -le 0 -or $titleAt -lt 0 -or $trace.IndexOf('▄████▄') -le $titleAt) {
+        if ($ms -le 0 -or $titleAt -lt 0 -or $trace.IndexOf('▀▀▀█▄') -le $titleAt) {
             throw 'Missing interactive banner or version.'
         }
         "PowerShell $($PSVersionTable.PSVersion) interactive version in $ms ms, banner verified"
@@ -55,30 +55,40 @@ try {
     }
     $esc = [char]27
     foreach ($key in 'q',[string][char]3) {
+        # Play the opening once, then compare with motion turned off.
+        $env:SHELLWAVE_MOTION = if ($key -eq 'q') { 'on' } else { 'off' }
         $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
         try {
-            Wait-SwFrame -Terminal $terminal -Marker 'Installed components'
-            $offset = $terminal.Read().Length
+            # Refresh appears in the footer once every dashboard read is done.
+            Wait-SwFrame -Terminal $terminal -Marker 'f Refresh'
+            Start-Sleep -Milliseconds 2200
+            $opening = $terminal.Read()
+            $offset = $opening.Length
+            # The S settles first, so each later frame of the wave repaints it.
+            $frames = [regex]::Matches($opening,'▀▀▀█▄').Count
+            if (($key -eq 'q' -and $frames -lt 8) -or ($key -ne 'q' -and $frames -gt 2)) { throw "Unexpected opening frames: $frames." }
+            Start-Sleep -Milliseconds 1200
+            if ($terminal.Read().Length -ne $offset) { throw 'The idle dashboard wrote to the terminal.' }
             $terminal.Resize(74,20)
             Wait-SwFrame -Terminal $terminal -Marker 'Resize to at least 80x24' -Offset $offset
             $offset = $terminal.Read().Length
             $terminal.Resize(110,30)
-            Wait-SwFrame -Terminal $terminal -Marker '▄█████  ██  ██' -Offset $offset
-            Wait-SwFrame -Terminal $terminal -Marker 'Installed components' -Offset $offset
+            Wait-SwFrame -Terminal $terminal -Marker '▀▀▀█▄ ██  ██' -Offset $offset
+            Wait-SwFrame -Terminal $terminal -Marker 'Coding agents' -Offset $offset
             $navigationStart = $terminal.Read().Length
             $terminal.Send([string][char]9)
-            Wait-SwFrame -Terminal $terminal -Marker 'Space select'
+            Wait-SwFrame -Terminal $terminal -Marker 'Space Select'
             $terminal.Send(' j ')
-            Wait-SwFrame -Terminal $terminal -Marker '☑ Connect'
+            Wait-SwFrame -Terminal $terminal -Marker '[✓] Connect'
             $terminal.Send('?')
-            Wait-SwFrame -Terminal $terminal -Marker 'Press any key to return'
+            Wait-SwFrame -Terminal $terminal -Marker 'Any key Close'
             $offset = $terminal.Read().Length
             $terminal.Send([string]$esc)
-            Wait-SwFrame -Terminal $terminal -Marker 'Space select' -Offset $offset
+            Wait-SwFrame -Terminal $terminal -Marker 'Space Select' -Offset $offset
             $terminal.Send('3')
             Wait-SwFrame -Terminal $terminal -Marker 'Update components' -Offset $offset
             $change = $terminal.Read().Substring($navigationStart)
-            if ($change.Contains("$esc[2J") -or $change.Contains('▄████▄')) {
+            if ($change.Contains("$esc[2J") -or $change.Contains('▀▀▀█▄')) {
                 throw 'Navigation erased the viewport or repainted the banner.'
             }
             $terminal.Send($key)
@@ -91,7 +101,7 @@ try {
             if ($enter -lt 0 -or $leave -le $enter -or $hidden -lt 0 -or $shown -le $hidden) {
                 throw 'Missing alternate screen or cursor restoration.'
             }
-            "Dashboard resize, selection, help, direct navigation without full repaint and exit via key $([int][char]$key) passed"
+            "Opening $($env:SHELLWAVE_MOTION), $frames logo frames, idle silence, resize, selection, help, direct navigation without full repaint and exit via key $([int][char]$key) passed"
         } finally {
             $terminal.Dispose()
         }
@@ -100,13 +110,13 @@ try {
     $env:SHELLWAVE_NO_COLOR = 'true'
     $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
     try {
-        Wait-SwFrame -Terminal $terminal -Marker 'Installed components'
+        Wait-SwFrame -Terminal $terminal -Marker 'f Refresh'
         $terminal.Send('2')
-        Wait-SwFrame -Terminal $terminal -Marker 'Space select'
+        Wait-SwFrame -Terminal $terminal -Marker 'Space Select'
         $terminal.Send(' ')
         Wait-SwFrame -Terminal $terminal -Marker '[x] Desktop'
         $trace = $terminal.Read()
-        if ($trace.Contains('▄████▄') -or !$trace.Contains('\_|_/') -or $trace.Contains('☑')) {
+        if ($trace.Contains('▀▀▀█▄') -or !$trace.Contains('"""8o 88  88') -or $trace.Contains('[✓]')) {
             throw 'Expected plain ASCII banner and selection.'
         }
         $terminal.Send('q')

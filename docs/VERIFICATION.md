@@ -1,19 +1,24 @@
 # ShellWave CLI 0.4.0 local preview verification
 
-Local Windows x64 checks on 20 December 2026. The public installer remains on 0.3.0.
+Local Windows x64 checks on 21 December 2026. The public installer remains on 0.3.0.
 
 | Check | Windows PowerShell 5.1.26100.10248 | PowerShell 7.4.22 |
 | --- | --- | --- |
-| Pester 5.7.1 | 258 passed, no failures or skips | 258 passed, no failures or skips |
-| PSScriptAnalyzer and UTF-8 BOM | 45 files, zero findings | 45 files, zero findings |
-| Packaged interactive version, first line | 311 ms | 374 ms |
-| Resize, direct navigation, help, selection, q and Ctrl+C | Passed | Passed |
+| Pester 5.7.1 | 276 passed, no failures or skips | 276 passed, no failures or skips |
+| PSScriptAnalyzer and UTF-8 BOM | 46 files, zero findings | 46 files, zero findings |
+| Packaged interactive version, first line | 301 ms | 358 ms |
+| Resize, direct navigation, help, selection, q and Ctrl+C from the ZIP | Passed | Passed |
+| No output from an idle dashboard for 1.2 seconds | Passed | Passed |
+| Logo opening plays once, then no output | 16 frames | 20 frames |
+| Logo stays still with `SHELLWAVE_MOTION=off` | Passed | Passed |
 | Plain ASCII with color off | Passed | Passed |
-| Foreground and Herdr session fixtures | Passed | Passed |
+| Foreground and Herdr 0.9.5 session fixtures from the ZIP | Passed | Passed |
 | ZIP smoke, direct inventory and updater validation | Passed | Passed |
 | Server Core | Windows engine unavailable | Windows engine unavailable |
 
-The 5.1 startup check through cmd.exe measured 175 ms to first stdout. Timings are individual local measurements. The [pseudoconsole test](../verification/Test-Terminal.ps1) also checks for full clears and banner redraws during navigation. In an 80×24 Windows pseudoconsole, moving down one item on Install produced 71 characters of output compared with 634 before the change. These counts include terminal control sequences. Idle output was zero over a 400 ms sample.
+The 5.1 startup check through cmd.exe ranged from 194 to 203 ms to first stdout over 3 runs of this build. Earlier 0.4.0 builds ranged from 173 to 408 ms over 13 runs. The limit is 500 ms. Timings are local measurements and vary with machine load. The [pseudoconsole test](../verification/Test-Terminal.ps1) also checks for full clears and banner redraws during navigation.
+
+Layout tests build every page at 80×24, 100×30, 120×35, 160×45 and 320×60 with 60 sessions, long paths and wide characters. They check that no row exceeds the viewport. The dark, light, 16-color, box drawing and ASCII versions were also reviewed as rendered images.
 
 The session checks used fixture agents and a local Herdr executable. The legacy console rectangle was tested with a simulated RawUI. No live sign-ins, publication or hosted CI run were part of this check.
 

@@ -1,0 +1,5 @@
+ <ESC>[1;96mo8"888o          ooooo oo            oo oo<ESC>[0m  <ESC>[94moo      oo<ESC>[0m
+<ESC>[1;96m8o"8 888"88<ESC>[0m <ESC>[94moo8<ESC>[0m  <ESC>[1;96m88     88ooo   oooo  88 88<ESC>[0m  <ESC>[94m88  oo  88  oooo  oo  oo  oooo<ESC>[0m
+<ESC>[96m8"o8<ESC>[0m <ESC>[94m888o88o8"<ESC>[0m    <ESC>[1;96m"""8o 88  88 88oo88 88 88<ESC>[0m  <ESC>[94m88 o88o 88  ooo88 88  88 88oo88<ESC>[0m
+ <ESC>[96m""88o<ESC>[0m<ESC>[94m888oo8o""<ESC>[0m  <ESC>[1;96moooo8" 88  88 "8oooo 88 88<ESC>[0m  <ESC>[94m"88"  "88" "8oo88  "88"  "8oooo<ESC>[0m
+<ESC>[96m- #########----------  50%<ESC>[0m <ESC>[37mChecking<ESC>[0m

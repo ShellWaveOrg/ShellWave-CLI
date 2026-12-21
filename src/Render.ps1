@@ -5,6 +5,7 @@ $script:swLegacyScreens = @{}
 function Get-SwConsoleInfo {
     $inputRedirected = $outputRedirected = $true
     $supportsVT = $readable = $false
+    $background = ''
     $size = @{ Width = 0; Height = 0 }
     try {
         $inputRedirected = [Console]::IsInputRedirected
@@ -12,6 +13,7 @@ function Get-SwConsoleInfo {
     } catch { $outputRedirected = $true }
 
     if (-not ($inputRedirected -or $outputRedirected)) {
+        try { $background = [string]$Host.UI.RawUI.BackgroundColor } catch { $background = '' }
         try { $size = $Host.UI.RawUI.WindowSize } catch { $size = $null }
         try { $supportsVT = [bool]$Host.UI.SupportsVirtualTerminal } catch { $supportsVT = $false }
         try {
@@ -27,7 +29,21 @@ function Get-SwConsoleInfo {
         supportsVT = $supportsVT
         width = if ($null -eq $size) { 0 } else { [int]$size.Width }
         height = if ($null -eq $size) { 0 } else { [int]$size.Height }
+        background = $background
     }
+}
+
+function Get-SwTheme {
+    param([string]$Background)
+    # Terminals cannot report their background reliably, so an explicit choice
+    # wins. COLORFGBG and the legacy console color are the only passive hints.
+    if ($env:SHELLWAVE_THEME -in 'light','dark') { return $env:SHELLWAVE_THEME.ToLowerInvariant() }
+    if ($env:COLORFGBG -match ';(\d+)$') {
+        if ($Matches[1] -in '7','15') { return 'light' }
+        return 'dark'
+    }
+    if (!$env:WT_SESSION -and $Background -in 'White','Gray') { return 'light' }
+    return 'dark'
 }
 
 function Invoke-SwConsoleModeChange {
@@ -85,6 +101,7 @@ function Get-SwCapabilities {
         vt = $false
         colorDepth = 'none'
         glyphs = 'ascii'
+        theme = Get-SwTheme -Background $info.background
         width = 80
         height = 24
         isRemoting = $info.remote
@@ -102,6 +119,9 @@ function Get-SwCapabilities {
             $caps.colorDepth = 'truecolor'
         } elseif ($env:TERM -match '256color') {
             $caps.colorDepth = '256'
+        } elseif (!$env:TERM -and !$env:SSH_CONNECTION -and !$env:SSH_TTY) {
+            # Every console host on the minimum supported build accepts 24-bit color.
+            $caps.colorDepth = 'truecolor'
         }
     }
     if (-not $Options.Ascii) {
@@ -113,40 +133,104 @@ function Get-SwCapabilities {
     return $caps
 }
 
-function Format-SwText {
-    param(
-        [AllowEmptyString()][string]$Text,
-        [ValidateSet('accent','ok','warn','error','dim','heading')][string]$Token,
-        $Capabilities,
-        [int]$Limit = -1,
-        [switch]$Highlight
-    )
+# Two-cell characters, surrogate pairs, combining marks and joiners. A match
+# means the display width can differ from the string length.
+$script:SwWide = '[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe1f\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\ud800-\udbff]'
+$script:SwZero = '[\u0300-\u036f\u200b-\u200f\ufe00-\ufe0f\udc00-\udfff]'
+
+function ConvertTo-SwPlainText {
+    param([AllowEmptyString()][string]$Text)
+    if ($Text -notmatch '[^\x20-\x7e]') { return $Text }
     # Strip CSI, OSC and remaining control characters, including C1 and bidi overrides.
     $clean = $Text -replace '(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)', ''
     $clean = $clean -replace '(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]', ''
-    $clean = $clean -replace '[\p{Cc}\u2028-\u202e\u2066-\u2069]', ''
-    if ($Limit -ge 0) {
-        # Reserve two cells for wide characters in paths and log messages.
-        $wide = '[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6]'
-        if ($clean -match $wide) {
-            $cells = 0
-            for ($i = 0; $i -lt $clean.Length; $i++) {
-                $cells++
-                if ($clean[$i] -match $wide) { $cells++ }
-                if ($cells -gt $Limit) { $Limit = $i; break }
-            }
+    return $clean -replace '[\p{Cc}\u2028-\u202e\u2066-\u2069]', ''
+}
+
+function Get-SwTextWidth {
+    param([AllowEmptyString()][string]$Text)
+    if ($Text -notmatch "$SwWide|$SwZero") { return $Text.Length }
+    return $Text.Length + [regex]::Matches($Text,$SwWide).Count - [regex]::Matches($Text,$SwZero).Count
+}
+
+function Limit-SwText {
+    param([AllowEmptyString()][string]$Text, [int]$Limit, [string]$Mark = '', [switch]$Tail)
+    # Clip by display cells. Tail keeps the end, which identifies a long path.
+    if ((Get-SwTextWidth -Text $Text) -le $Limit) { return $Text }
+    if ($Limit -le $Mark.Length) { $Mark = '' }
+    $room = [Math]::Max(0,$Limit - $Mark.Length)
+    if ($Tail) {
+        $start = $Text.Length
+        $cells = 0
+        while ($start -gt 0) {
+            $step = 1
+            if ($start -gt 1 -and [char]::IsLowSurrogate($Text[$start - 1])) { $step = 2 }
+            $cells += Get-SwTextWidth -Text $Text.Substring($start - $step,$step)
+            if ($cells -gt $room) { break }
+            $start -= $step
         }
-        if ($clean.Length -gt $Limit) {
-            if ($Limit -gt 0 -and [char]::IsHighSurrogate($clean[$Limit - 1])) { $Limit-- }
-            $clean = $clean.Substring(0,$Limit)
-        }
+        return $Mark + $Text.Substring($start)
     }
-    if (-not $clean -or -not $Token -or -not $Capabilities.vt -or $Capabilities.colorDepth -eq 'none') { return $clean }
-    $style = Get-SwStyle -Token $Token -Depth $Capabilities.colorDepth
+    $end = 0
+    $cells = 0
+    while ($end -lt $Text.Length) {
+        $step = 1
+        if ([char]::IsHighSurrogate($Text[$end]) -and $end + 1 -lt $Text.Length) { $step = 2 }
+        $cells += Get-SwTextWidth -Text $Text.Substring($end,$step)
+        if ($cells -gt $room) { break }
+        $end += $step
+    }
+    return $Text.Substring(0,$end) + $Mark
+}
+
+function Format-SwText {
+    param(
+        [AllowEmptyString()][string]$Text,
+        [ValidateSet('accent','ok','warn','error','dim','heading','tide','line','text')][string]$Token,
+        $Capabilities,
+        [int]$Limit = -1,
+        [switch]$Highlight,
+        [string]$Behind
+    )
+    $clean = ConvertTo-SwPlainText -Text $Text
+    if ($Limit -ge 0) { $clean = Limit-SwText -Text $clean -Limit $Limit }
+    if (-not $clean -or (-not $Token -and -not $Highlight) -or -not $Capabilities.vt -or $Capabilities.colorDepth -eq 'none') { return $clean }
+    $style = Get-SwStyle -Token $Token -Depth $Capabilities.colorDepth -Theme $Capabilities.theme -Selected:$Highlight -Behind $Behind
     if ($style -notmatch '^[0-9;]+$') { return $clean }
-    if ($Highlight) { $style = "7;$style" }
     $esc = [char]27
     return "$esc[${style}m$clean$esc[0m"
+}
+
+function Format-SwRow {
+    param([object[]]$Cells, [int]$Width, $Capabilities, [switch]$Selected, [switch]$Fill)
+    # One row of aligned cells, each @(text, columns, token). Zero columns takes
+    # the rest of the row. Measure display cells so wide names never break the grid.
+    $mark = Get-SwGlyph -Name more -Capabilities $Capabilities
+    $color = $Capabilities.vt -and $Capabilities.colorDepth -ne 'none'
+    $esc = [char]27
+    $row = [Text.StringBuilder]::new()
+    $used = 0
+    foreach ($cell in $Cells) {
+        $room = $Width - $used
+        if ($room -le 0) { break }
+        $size = $room
+        $limit = $room
+        if ($cell[1] -gt 0 -and $cell[1] -lt $room) { $size = $cell[1]; $limit = [Math]::Max(1,$size - 1) }
+        $clean = Limit-SwText -Text (ConvertTo-SwPlainText -Text $cell[0]) -Limit $limit -Mark $mark
+        $length = Get-SwTextWidth -Text $clean
+        if ($cell[1] -gt 0) { $clean += ' ' * ($size - $length); $length = $size }
+        $used += $length
+        # The text is clean and measured here, so only add its style.
+        $style = ''
+        if ($color -and $clean -and ($cell[2] -or $Selected)) {
+            $style = Get-SwStyle -Token $cell[2] -Depth $Capabilities.colorDepth -Theme $Capabilities.theme -Selected:$Selected
+        }
+        if ($style) { $null = $row.Append("$esc[${style}m$clean$esc[0m") } else { $null = $row.Append($clean) }
+    }
+    if (($Selected -or $Fill) -and $used -lt $Width) {
+        $null = $row.Append((Format-SwText -Text (' ' * ($Width - $used)) -Capabilities $Capabilities -Highlight:$Selected))
+    }
+    return $row.ToString()
 }
 
 function Get-SwLineWidth {
@@ -174,7 +258,14 @@ function Write-SwScreen {
     $update = Format-SwScreenUpdate -Rows $Rows -Previous $Previous -Capabilities $Capabilities
     if (!$update) { return }
     if ($Capabilities.vt) {
-        [Console]::Out.Write($update)
+        # Console.Out splits text into 256-character writes, so a terminal can
+        # paint a partial frame. Send one write, bracketed as a synchronized
+        # update. Hosts without that mode ignore it.
+        $esc = [char]27
+        $bytes = [Console]::OutputEncoding.GetBytes("$esc[?2026h$update$esc[?2026l")
+        $stream = [Console]::OpenStandardOutput()
+        $stream.Write($bytes,0,$bytes.Length)
+        $stream.Flush()
         return
     }
     # Paint a complete, padded rectangle in a single call on legacy conhost.
@@ -191,16 +282,44 @@ function Write-SwScreen {
 
 function Get-SwGlyph {
     param(
-        [ValidateSet('ok','warn','error','info','selected','empty','pointer','line')][string]$Name,
+        [ValidateSet('ok','warn','error','info','selected','empty','pointer','line','strong','active','inactive','more')][string]$Name,
         $Capabilities
     )
-    $symbols = @{ ok = '+'; warn = '!'; error = 'x'; info = 'i'; selected = '[x]'; empty = '[ ]'; pointer = '>'; line = '-' }
+    # Only use characters found in Cascadia Mono, so a font fallback never
+    # changes their weight or width. The box set is limited to code page 437.
+    $symbols = @{
+        ok = '+'; warn = '!'; error = 'x'; info = 'i'; selected = '[x]'; empty = '[ ]'
+        pointer = '>'; line = '-'; strong = '='; active = '*'; inactive = '-'; more = '..'
+    }
     if ($Capabilities.glyphs -eq 'unicode') {
-        $symbols = @{ ok = '✓'; warn = '⚠'; error = '✗'; info = 'ℹ'; selected = '☑'; empty = '☐'; pointer = '›'; line = '─' }
+        $symbols = @{
+            ok = '✓'; warn = '!'; error = '×'; info = '•'; selected = '[✓]'; empty = '[ ]'
+            pointer = '▌'; line = '─'; strong = '━'; active = '●'; inactive = '○'; more = '…'
+        }
     } elseif ($Capabilities.glyphs -eq 'box') {
+        $symbols.ok = '√'
+        $symbols.pointer = '▌'
         $symbols.line = '─'
+        $symbols.strong = '═'
+        $symbols.active = '■'
+        $symbols.inactive = '·'
     }
     return $symbols[$Name]
+}
+
+function Get-SwMotionSetting {
+    # Windows stores Settings > Accessibility > Animation effects as one bit.
+    $mask = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Control Panel\Desktop','UserPreferencesMask',$null)
+    if ($mask -is [byte[]] -and $mask.Length -gt 4) { return [bool]($mask[4] -band 2) }
+    return $true
+}
+
+function Test-SwMotion {
+    param($Capabilities)
+    # Decoration only. Skip it where frames would crawl or motion is unwanted.
+    if (!$Capabilities.vt -or $Capabilities.isRemoting -or $env:SSH_CONNECTION -or $env:SSH_TTY) { return $false }
+    if ($env:SHELLWAVE_MOTION -in 'on','off') { return $env:SHELLWAVE_MOTION -eq 'on' }
+    return (Get-SwMotionSetting)
 }
 
 function Get-SwLegacyConsole {

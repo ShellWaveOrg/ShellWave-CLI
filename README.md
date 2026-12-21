@@ -10,9 +10,9 @@ This is an **unsigned preview**. The CLI, TUI, module, installer and tests are o
 
 Run `.\shellwave.cmd` from this checkout to try the new dashboard without changing your installed CLI. The PowerShell installer below still installs the published 0.3.0 preview.
 
-Press **7** to open Sessions, **1** to return to Dashboard, **?** for shortcuts and **q** to quit. Use **Tab** or the arrow keys to browse. Moving the selection leaves the rest of the screen in place.
+The dashboard lists your agents and sessions. Select one and press **Enter** to open it in Sessions, where ShellWave asks before it starts or attaches to anything. Press **1–7** or **Tab** to change pages, the up and down arrows to move, **?** for shortcuts and **q** to quit.
 
-For the wide lettering, try Windows Terminal at 100 columns or more with Cascadia Mono at 12–14 pt. ShellWave uses your terminal's font and works down to 80×24. If characters look broken, try plain ASCII for one launch in PowerShell.
+ShellWave uses your terminal's own font and background. Windows Terminal with Cascadia Mono shows the full logo. It works down to 80×24. On a light background, set `$env:SHELLWAVE_THEME = 'light'` before you launch it. The nautilus swims in once at launch, and any key skips it. Set `$env:SHELLWAVE_MOTION = 'off'` to keep the logo still. If characters look broken, try plain ASCII for one launch in PowerShell.
 
 ```powershell
 & {
