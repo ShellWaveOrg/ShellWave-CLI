@@ -10,25 +10,43 @@ This is an **unsigned preview**. The CLI, TUI, module, installer and tests are o
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
 
-Run this command in PowerShell to install ShellWave CLI for your Windows account. No administrator rights are required.
+**1. Install for your Windows account.** No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.3.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.3.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/0e0bc847b154f5e11b746d32eee98145db12db0b/get.ps1).
 
 ```powershell
 irm https://shellwave.org/install.ps1 | iex
 ```
 
-The command downloads and runs [the installer from shellwave.org](https://shellwave.org/install.ps1). It checks the [v0.3.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.3.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/0e0bc847b154f5e11b746d32eee98145db12db0b/get.ps1) before installing.
+**2. Check the installation in the same PowerShell window.**
 
-Run `shellwave version` in the same PowerShell window to verify the installation. Run `shellwave` to open the dashboard or `shellwave auth list` to find installed agents. For a manual install, a preview of PATH changes or a machine-wide upgrade, see [Install the CLI](#install-the-cli).
+```powershell
+shellwave version
+```
 
-If an older installer finished but PowerShell says `shellwave` is unrecognized, refresh just that window without reinstalling. This keeps your existing PATH entries.
+You should see `ShellWave CLI 0.3.0`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
+
+**3. Open the dashboard.**
+
+```powershell
+shellwave
+```
+
+Press `q` to quit. Run `shellwave auth list` to see which agents are installed. For manual or machine-wide installation, see [Install the CLI](#install-the-cli).
+
+### ShellWave is not recognized
+
+If the installer reported success, your current window may still be using the old PATH. Open a new PowerShell window from Start and run `shellwave version`, or paste this into the existing window to keep working without reinstalling. It only changes PATH for this session.
 
 ```powershell
 $bin = Join-Path $env:LOCALAPPDATA 'Programs\ShellWaveCLI'
-if ((Test-Path -LiteralPath "$bin\shellwave.cmd") -and $bin -notin ($env:Path -split ';')) {
-    $env:Path += ";$bin"
+if (Test-Path -LiteralPath "$bin\shellwave.cmd" -PathType Leaf) {
+    if ($bin -notin ($env:Path -split ';')) { $env:Path += ";$bin" }
+    shellwave version
+} else {
+    Write-Warning "No launcher found in $bin. Check the installer output for errors."
 }
-shellwave version
 ```
+
+Once the version appears, run `shellwave`. For a machine-wide installation, replace the first line with `$bin = Join-Path $env:ProgramFiles 'ShellWaveCLI'`.
 
 ## Try it from the checkout
 
@@ -45,7 +63,9 @@ The shim prefers pwsh and falls back to Windows PowerShell. Set `SHELLWAVE_PS` t
 
 **Upgrading from 0.2.3 or earlier?** Run the installer from the new extracted release once. The older bootstrap and self-updater reject archives containing the new license files. Keep the original installation scope.
 
-From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`. Open a new terminal and run `shellwave version`.
+From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`.
+
+The installer bundled in the v0.3.0 ZIP updates the saved PATH. Open a new PowerShell window from Start and run `shellwave version`, then `shellwave`. If you want to stay in the same window, [refresh its PATH](#shellwave-is-not-recognized).
 
 ### Managed deployments
 

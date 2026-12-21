@@ -1,5 +1,7 @@
 # ShellWave CLI 0.3.0 (unsigned preview)
 
+After the [PowerShell one-liner](README.md#install-from-powershell), run `shellwave version` in the same window. After a manual ZIP installation, open a new PowerShell window from Start first. When you see `ShellWave CLI 0.3.0`, run `shellwave` to open the dashboard. If the command is unrecognized, [refresh the current window's PATH](README.md#shellwave-is-not-recognized).
+
 * The CLI source and runtime include the Apache 2.0 license and attribution notice. The installer, update validator and release checks now require both files.
 * To upgrade from 0.2.3 or earlier, extract the verified new archive. From that folder run `.\install.ps1 -SourcePath $PWD -WhatIf`, review the plan, then repeat without `-WhatIf`. Add `-Scope Machine` in an elevated shell for an existing machine installation. Earlier updaters reject these new archive entries.
 * See [OpenCode integration](docs/SESSIONS.md#opencode-and-herdr) for an optional plugin fix. ShellWave does not install or upgrade Herdr, agents or their plugins.
