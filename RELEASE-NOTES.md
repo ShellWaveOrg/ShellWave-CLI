@@ -1,4 +1,6 @@
-# ShellWave CLI 0.4.0 (unreleased)
+# ShellWave CLI 0.4.0 (unsigned preview)
+
+To install or upgrade for your Windows account, quit ShellWave and run the [PowerShell one-liner](README.md#install-from-powershell). When `shellwave version` shows `ShellWave CLI 0.4.0`, run `shellwave` to open the dashboard.
 
 * The dashboard now opens on your agents and sessions. It shows which agents are installed, which sessions are running, the project each one belongs to and anything that needs attention. Desktop and Connect moved to a single line below.
 * Press **Enter** on an agent or session to open it in Sessions. ShellWave checks the inventory again and asks before it starts or attaches.
@@ -8,7 +10,7 @@
 * The logo has Unicode, box drawing and plain ASCII versions, with a larger nautilus in windows of at least 86 columns by 26 rows. Every symbol in the new screens is in Cascadia Mono or has a simpler fallback, so no special font is needed.
 * Colors are calmer and follow your terminal's background. Set `SHELLWAVE_THEME` to `light` or `dark` if ShellWave picks the wrong one.
 * Press **1–7** to jump to a page, including **7** for Sessions. Read-only discovery on Dashboard, Doctor and Sessions remembers the destination. Press **Esc** to cancel a pending switch.
-* Use the project checkout to test this build. The public installer still targets 0.3.0.
+* The installer in the ZIP now makes `shellwave` available in the PowerShell window you run it in, as well as in new windows.
 
 # ShellWave CLI 0.3.0 (unsigned preview)
 

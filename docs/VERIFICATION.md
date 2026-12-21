@@ -1,26 +1,26 @@
-# ShellWave CLI 0.4.0 local preview verification
+# ShellWave CLI 0.4.0 verification
 
-Local Windows x64 checks on 21 December 2026. The public installer remains on 0.3.0.
+Windows x64 checks on 21 December 2026. ZIP results are for the published `ShellWave.CLI-0.4.0-x64.zip`, SHA-256 `AAB4DB7D06DF0006D5FD3C5A1BBEAC80FD45F2D247DBFB02A1ACA51A6528605C`. It was built from a clean clone of commit `833d88c`.
 
 | Check | Windows PowerShell 5.1.26100.10248 | PowerShell 7.4.22 |
 | --- | --- | --- |
 | Pester 5.7.1 | 276 passed, no failures or skips | 276 passed, no failures or skips |
 | PSScriptAnalyzer and UTF-8 BOM | 46 files, zero findings | 46 files, zero findings |
-| Packaged interactive version, first line | 301 ms | 358 ms |
+| Packaged interactive version, first line | 283 ms | 333 ms |
 | Resize, direct navigation, help, selection, q and Ctrl+C from the ZIP | Passed | Passed |
 | No output from an idle dashboard for 1.2 seconds | Passed | Passed |
-| Logo opening plays once, then no output | 16 frames | 20 frames |
+| Logo opening plays once, then no output | 19 frames | 20 frames |
 | Logo stays still with `SHELLWAVE_MOTION=off` | Passed | Passed |
 | Plain ASCII with color off | Passed | Passed |
 | Foreground and Herdr 0.9.5 session fixtures from the ZIP | Passed | Passed |
 | ZIP smoke, direct inventory and updater validation | Passed | Passed |
-| Server Core | Windows engine unavailable | Windows engine unavailable |
+| Server Core LTSC 2025 container, [GitHub Actions](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/50926543460) | Passed | Passed |
 
 The 5.1 startup check through cmd.exe ranged from 194 to 203 ms to first stdout over 3 runs of this build. Earlier 0.4.0 builds ranged from 173 to 408 ms over 13 runs. The limit is 500 ms. Timings are local measurements and vary with machine load. The [pseudoconsole test](../verification/Test-Terminal.ps1) also checks for full clears and banner redraws during navigation.
 
 Layout tests build every page at 80×24, 100×30, 120×35, 160×45 and 320×60 with 60 sessions, long paths and wide characters. They check that no row exceeds the viewport. The dark, light, 16-color, box drawing and ASCII versions were also reviewed as rendered images.
 
-The session checks used fixture agents and a local Herdr executable. The legacy console rectangle was tested with a simulated RawUI. No live sign-ins, publication or hosted CI run were part of this check.
+The session checks used fixture agents and a local Herdr executable. The legacy console rectangle was tested with a simulated RawUI. No live sign-ins were part of these checks.
 
 # ShellWave CLI 0.3.0 verification
 

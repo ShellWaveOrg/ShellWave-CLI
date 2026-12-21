@@ -6,31 +6,11 @@ Use the same command to start an installed coding agent in your terminal or mana
 
 This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
 
-## Try the 0.4.0 dashboard from source
-
-Run `.\shellwave.cmd` from this checkout to try the new dashboard without changing your installed CLI. The PowerShell installer below still installs the published 0.3.0 preview.
-
-The dashboard lists your agents and sessions. Select one and press **Enter** to open it in Sessions, where ShellWave asks before it starts or attaches to anything. Press **1–7** or **Tab** to change pages, the up and down arrows to move, **?** for shortcuts and **q** to quit.
-
-ShellWave uses your terminal's own font and background. Windows Terminal with Cascadia Mono shows the full logo. It works down to 80×24. On a light background, set `$env:SHELLWAVE_THEME = 'light'` before you launch it. The nautilus swims in once at launch, and any key skips it. Set `$env:SHELLWAVE_MOTION = 'off'` to keep the logo still. If characters look broken, try plain ASCII for one launch in PowerShell.
-
-```powershell
-& {
-    $previous = $env:SHELLWAVE_ASCII
-    try {
-        $env:SHELLWAVE_ASCII = 'true'
-        .\shellwave.cmd
-    } finally {
-        $env:SHELLWAVE_ASCII = $previous
-    }
-}
-```
-
 ## Install from PowerShell
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
 
-**1. Install for your Windows account.** No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.3.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.3.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/0e0bc847b154f5e11b746d32eee98145db12db0b/get.ps1).
+**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.4.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.4.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/v0.4.0/get.ps1).
 
 ```powershell
 irm https://shellwave.org/install.ps1 | iex
@@ -42,7 +22,7 @@ irm https://shellwave.org/install.ps1 | iex
 shellwave version
 ```
 
-You should see `ShellWave CLI 0.3.0`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
+You should see `ShellWave CLI 0.4.0`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
 
 **3. Open the dashboard.**
 
@@ -68,6 +48,24 @@ if (Test-Path -LiteralPath "$bin\shellwave.cmd" -PathType Leaf) {
 
 Once the version appears, run `shellwave`. For a machine-wide installation, replace the first line with `$bin = Join-Path $env:ProgramFiles 'ShellWaveCLI'`.
 
+## Use the dashboard
+
+Run `shellwave` in an interactive terminal. The dashboard lists your agents and sessions. Select one and press **Enter** to open it in Sessions, where ShellWave asks before it starts or attaches to anything. Press **1–7** or **Tab** to change pages, the up and down arrows to move, **?** for shortcuts and **q** to quit.
+
+ShellWave uses your terminal's own font and background. Windows Terminal with Cascadia Mono shows the full logo. It works down to 80×24. On a light background, set `$env:SHELLWAVE_THEME = 'light'` before you launch it. The nautilus swims in once at launch, and any key skips it. Set `$env:SHELLWAVE_MOTION = 'off'` to keep the logo still. If characters look broken, try plain ASCII for one launch in PowerShell.
+
+```powershell
+& {
+    $previous = $env:SHELLWAVE_ASCII
+    try {
+        $env:SHELLWAVE_ASCII = 'true'
+        shellwave
+    } finally {
+        $env:SHELLWAVE_ASCII = $previous
+    }
+}
+```
+
 ## Try it from the checkout
 
 ```powershell
@@ -85,7 +83,7 @@ The shim prefers pwsh and falls back to Windows PowerShell. Set `SHELLWAVE_PS` t
 
 From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`.
 
-The installer bundled in the v0.3.0 ZIP updates the saved PATH. Open a new PowerShell window from Start and run `shellwave version`, then `shellwave`. If you want to stay in the same window, [refresh its PATH](#shellwave-is-not-recognized).
+The installer bundled in the v0.4.0 ZIP updates the saved PATH and the PowerShell window you run it in. Run `shellwave version`, then `shellwave`. In any other window that was already open, [refresh its PATH](#shellwave-is-not-recognized) or open a new one from Start.
 
 ### Managed deployments
 
