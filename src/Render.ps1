@@ -117,17 +117,76 @@ function Format-SwText {
     param(
         [AllowEmptyString()][string]$Text,
         [ValidateSet('accent','ok','warn','error','dim','heading')][string]$Token,
-        $Capabilities
+        $Capabilities,
+        [int]$Limit = -1,
+        [switch]$Highlight
     )
     # Strip CSI, OSC and remaining control characters, including C1 and bidi overrides.
     $clean = $Text -replace '(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)', ''
     $clean = $clean -replace '(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]', ''
     $clean = $clean -replace '[\p{Cc}\u2028-\u202e\u2066-\u2069]', ''
-    if (-not $clean -or -not $Capabilities.vt -or $Capabilities.colorDepth -eq 'none') { return $clean }
+    if ($Limit -ge 0) {
+        # Reserve two cells for wide characters in paths and log messages.
+        $wide = '[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6]'
+        if ($clean -match $wide) {
+            $cells = 0
+            for ($i = 0; $i -lt $clean.Length; $i++) {
+                $cells++
+                if ($clean[$i] -match $wide) { $cells++ }
+                if ($cells -gt $Limit) { $Limit = $i; break }
+            }
+        }
+        if ($clean.Length -gt $Limit) {
+            if ($Limit -gt 0 -and [char]::IsHighSurrogate($clean[$Limit - 1])) { $Limit-- }
+            $clean = $clean.Substring(0,$Limit)
+        }
+    }
+    if (-not $clean -or -not $Token -or -not $Capabilities.vt -or $Capabilities.colorDepth -eq 'none') { return $clean }
     $style = Get-SwStyle -Token $Token -Depth $Capabilities.colorDepth
     if ($style -notmatch '^[0-9;]+$') { return $clean }
+    if ($Highlight) { $style = "7;$style" }
     $esc = [char]27
     return "$esc[${style}m$clean$esc[0m"
+}
+
+function Get-SwLineWidth {
+    param([string]$Line)
+    # For trusted, single-cell banner and navigation art only.
+    return ($Line -replace '\x1b\[[0-9;]+m','').Length
+}
+
+function Format-SwScreenUpdate {
+    param([string[]]$Rows, [string[]]$Previous, $Capabilities)
+    # Address each changed row directly. Erase only the tail after its new
+    # content, so a shorter line never leaves stale characters or flashes blank.
+    $buffer = [Text.StringBuilder]::new()
+    $esc = [char]27
+    for ($i = 0; $i -lt $Rows.Count; $i++) {
+        if ($Previous -and [string]::Equals($Rows[$i],$Previous[$i],[StringComparison]::Ordinal)) { continue }
+        if (!$Capabilities.vt) { return $Rows -join [Environment]::NewLine }
+        $null = $buffer.Append("$esc[$($i + 1);1H").Append($Rows[$i]).Append("$esc[K")
+    }
+    return $buffer.ToString()
+}
+
+function Write-SwScreen {
+    param([string[]]$Rows, [string[]]$Previous, $Capabilities)
+    $update = Format-SwScreenUpdate -Rows $Rows -Previous $Previous -Capabilities $Capabilities
+    if (!$update) { return }
+    if ($Capabilities.vt) {
+        [Console]::Out.Write($update)
+        return
+    }
+    # Paint a complete, padded rectangle in a single call on legacy conhost.
+    $null = Get-SwControl -Name home -Capabilities $Capabilities
+    $saved = $script:swLegacyScreens[$Capabilities]
+    $ui = $saved.ui
+    $padded = [string[]]$Rows.Clone()
+    $padded[0] = $padded[0].PadRight($saved.view.size.Width)
+    $cells = $ui.NewBufferCellArray($padded, $ui.ForegroundColor, $ui.BackgroundColor)
+    if ($cells.GetLength(1) -le $saved.view.size.Width -and $cells.GetLength(0) -le $saved.view.size.Height) {
+        $ui.SetBufferContents($saved.view.origin, $cells)
+    }
 }
 
 function Get-SwGlyph {

@@ -1,25 +1,25 @@
 ﻿# Mint crest and blue shell from the Windows companion.
 $script:SwPalette = @{
     truecolor = @{
-        heading = '1;38;2;130;242;221'
-        accent  = '38;2;2;152;211'
-        dim     = '38;2;115;145;177'
-        ok      = '38;2;56;204;189'
+        heading = '1;38;2;152;249;223'
+        accent  = '38;2;100;192;255'
+        dim     = '38;2;151;170;192'
+        ok      = '38;2;70;222;202'
         warn    = '38;2;255;195;87'
         error   = '38;2;255;128;150'
     }
     '256' = @{
         heading = '1;38;5;122'
-        accent  = '38;5;32'
-        dim     = '38;5;67'
+        accent  = '38;5;75'
+        dim     = '38;5;146'
         ok      = '38;5;80'
         warn    = '38;5;221'
         error   = '38;5;210'
     }
     '16' = @{
         heading = '1;96'
-        accent  = '94'
-        dim     = '90'
+        accent  = '96'
+        dim     = '37'
         ok      = '92'
         warn    = '93'
         error   = '91'
@@ -44,52 +44,49 @@ function Get-SwBanner {
     }
 
     $title = 'ShellWave CLI'
-    if ($width -lt 70) {
+    if ($width -lt 78) {
         return Format-SwText -Text "~>  $title" -Token heading -Capabilities $Capabilities
     }
 
-    # Keep the wave and lettering on the same baseline in each font.
+    # The same four-line wordmark at two tracking widths. Each colon
+    # separates letters, with a larger gap between the crest and the name.
     switch ($Capabilities.glyphs) {
         'unicode' {
             $rows = @(
-                '     ▄████▄     ▄████ █   █ █████ █     █     █   █  ▄█▄  █   █ █████'
-                '   ▄██▀ ▄▀▀     ▀▀▀▀▄ █▄▄▄█ █▄▄   █     █     █ █ █ █▄▄▄█ █   █ █▄▄'
-                '▁▄███▄▂▁▂▄█▀    ████▀ █   █ █████ █████ █████ ▀█▀█▀ █   █  ▀█▀  █████'
+                '     ▄████▄  :▄█████:██  ██:██████:██    :██    :██   ██:▄████▄:██  ██:██████'
+                '   ▄██▀  ▀██ :██▄▄▄▄:██▄▄██:██▄▄  :██    :██    :██ ▄ ██:██▄▄██:██  ██:██▄▄  '
+                ' ▄███  ▄█▀   : ▀▀▀██:██▀▀██:██▀▀  :██    :██    :██ █ ██:██▀▀██:▀█▄▄█▀:██▀▀  '
+                '▀▀  ▀██████▀ :█████▀:██  ██:██████:██████:██████:▀██▀██▀:██  ██: ▀██▀ :██████'
             )
-            $rule = '━'
         }
         'box' {
             $rows = @(
-                '     ┌────┐     ┌──── │   │ ┌──── │     │     │   │ ┌───┐ │   │ ┌────'
-                '   ┌─┘ ┌──┘     └───┐ ├───┤ ├──   │     │     │ │ │ ├───┤ │   │ ├──'
-                '───┘   └────┘   ────┘ │   │ └──── └──── └──── └─┴─┘ │   │  ╲─╱  └────'
+                '     ╭────╮  :╭────:│   │:╭────:│    :│    :│     │:╭───╮:│   │:╭────'
+                '   ╭─╯ ╭──╯  :╰───╮:├───┤:├──  :│    :│    :│  │  │:├───┤:│   │:├──  '
+                ' ╭─╯   ╰╮    :    │:│   │:│    :│    :│    :│  │  │:│   │:╰╮ ╭╯:│    '
+                '─╯  ╰───┴──╯ :────╯:│   │:╰────:╰────:╰────:╰──┴──╯:│   │: ╰─╯ :╰────'
             )
-            $rule = '─'
         }
         default {
             $rows = @(
-                '      ___        ____ |   | _____ |     |     |   |  ___  \   / _____'
-                '    /   _\      |____ |___| |___  |     |     | | | /___\  \ /  |___'
-                '___/   \____/   ____| |   | |____ |____ |____ |_|_| |   |   V   |____'
+                '      ____   : ____:     :_____:     :     :       : ___ :     :_____'
+                '    /    _\  :/    :|   |:|    :|    :|    :|     |:/   \:\   /:|    '
+                '  /    /     :\___ :|---|:|--- :|    :|    :|  |  |:|---|: \ / :|--- '
+                '_/  \______/ :____/:|   |:|____:|____:|____: \_|_/ :|   |:  V  :|____'
             )
-            $rule = '-'
         }
     }
-    # Mint, teal, blue. Render owns the terminal control sequences.
-    $tokens = @('heading', 'ok', 'accent')
+    $gap = if ($width -ge 100) { '  ' } else { ' ' }
+    $tokens = @('heading', 'ok', 'accent', 'accent')
     $lines = for ($i = 0; $i -lt $rows.Count; $i++) {
-        Format-SwText -Text $rows[$i] -Token $tokens[$i] -Capabilities $Capabilities
+        $line = $rows[$i].Replace(':', $gap).TrimEnd()
+        Format-SwText -Text $line -Token $tokens[$i] -Capabilities $Capabilities
     }
-    if ($width -ge 100) {
-        $title += '    /    Desktop + Connect'
-    }
-    $footer = ($rule * 13) + '   ' + $title
-    $lines += Format-SwText -Text $footer -Token dim -Capabilities $Capabilities
     return $lines -join [Environment]::NewLine
 }
 
 function Format-SwProgress {
-    param($Capabilities, [string]$Message, [int]$Percent, [int]$Tick)
+    param($Capabilities, [string]$Message, [int]$Percent, [int]$Tick, [switch]$Indeterminate)
 
     $percent = [Math]::Max(0, [Math]::Min(100, $Percent))
     $label = '{0,3}%' -f $percent
@@ -104,10 +101,14 @@ function Format-SwProgress {
             $solid = '█'
             $empty = '░'
         }
-        $size = [Math]::Min(24, [int][Math]::Floor($width / 4))
-        $filled = [int][Math]::Floor($percent * $size / 100)
-        $bar = ($solid * $filled) + ($empty * ($size - $filled))
-        $prefix = '{0} [{1}] ' -f $frames[$Tick % $frames.Length], $bar
+        $spinner = $frames[$Tick % $frames.Length]
+        if ($Indeterminate) { $label = "$spinner" }
+        else {
+            $size = [Math]::Min(24, [int][Math]::Floor($width / 4))
+            $filled = [int][Math]::Floor($percent * $size / 100)
+            $bar = ($solid * $filled) + ($empty * ($size - $filled))
+            $prefix = "$spinner [$bar] "
+        }
     }
     $status = $prefix + $label
     if ($width -lt $status.Length) {
@@ -118,11 +119,7 @@ function Format-SwProgress {
     $space = $width - $status.Length - 1
     $message = ($Message -replace '\s+', ' ').Trim()
     if ($space -gt 0 -and $message) {
-        if ($message.Length -gt $space) {
-            if ([char]::IsHighSurrogate($message[$space - 1])) { $space-- }
-            $message = $message.Substring(0, $space)
-        }
-        $outputText += ' ' + (Format-SwText -Text $message -Token heading -Capabilities $Capabilities)
+        $outputText += ' ' + (Format-SwText -Text $message -Token heading -Capabilities $Capabilities -Limit $space)
     }
     return $outputText
 }

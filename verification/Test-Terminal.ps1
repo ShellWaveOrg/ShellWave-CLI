@@ -13,7 +13,7 @@ function Wait-SwFrame {
     param($Terminal, [string]$Marker, [int]$Offset = 0)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
-        $frame = $Terminal.Read().Substring($Offset)
+        $frame = $Terminal.Read().Substring($Offset) -replace '\x1b\[[0-9;:]*m',''
         if ($frame.Contains($Marker)) { return }
         Start-Sleep -Milliseconds 25
     } while ($watch.ElapsedMilliseconds -lt 15000)
@@ -63,7 +63,9 @@ try {
             Wait-SwFrame -Terminal $terminal -Marker 'Resize to at least 80x24' -Offset $offset
             $offset = $terminal.Read().Length
             $terminal.Resize(110,30)
-            Wait-SwFrame -Terminal $terminal -Marker 'Desktop + Connect' -Offset $offset
+            Wait-SwFrame -Terminal $terminal -Marker '▄█████  ██  ██' -Offset $offset
+            Wait-SwFrame -Terminal $terminal -Marker 'Installed components' -Offset $offset
+            $navigationStart = $terminal.Read().Length
             $terminal.Send([string][char]9)
             Wait-SwFrame -Terminal $terminal -Marker 'Space select'
             $terminal.Send(' j ')
@@ -73,6 +75,12 @@ try {
             $offset = $terminal.Read().Length
             $terminal.Send([string]$esc)
             Wait-SwFrame -Terminal $terminal -Marker 'Space select' -Offset $offset
+            $terminal.Send('3')
+            Wait-SwFrame -Terminal $terminal -Marker 'Update components' -Offset $offset
+            $change = $terminal.Read().Substring($navigationStart)
+            if ($change.Contains("$esc[2J") -or $change.Contains('▄████▄')) {
+                throw 'Navigation erased the viewport or repainted the banner.'
+            }
             $terminal.Send($key)
             if ($terminal.Finish() -ne 0) { throw 'Dashboard exit failed.' }
             $trace = $terminal.Read()
@@ -83,10 +91,29 @@ try {
             if ($enter -lt 0 -or $leave -le $enter -or $hidden -lt 0 -or $shown -le $hidden) {
                 throw 'Missing alternate screen or cursor restoration.'
             }
-            "Dashboard resize, selection, help and exit via key $([int][char]$key) passed"
+            "Dashboard resize, selection, help, direct navigation without full repaint and exit via key $([int][char]$key) passed"
         } finally {
             $terminal.Dispose()
         }
+    }
+    $env:SHELLWAVE_ASCII = 'true'
+    $env:SHELLWAVE_NO_COLOR = 'true'
+    $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
+    try {
+        Wait-SwFrame -Terminal $terminal -Marker 'Installed components'
+        $terminal.Send('2')
+        Wait-SwFrame -Terminal $terminal -Marker 'Space select'
+        $terminal.Send(' ')
+        Wait-SwFrame -Terminal $terminal -Marker '[x] Desktop'
+        $trace = $terminal.Read()
+        if ($trace.Contains('▄████▄') -or !$trace.Contains('\_|_/') -or $trace.Contains('☑')) {
+            throw 'Expected plain ASCII banner and selection.'
+        }
+        $terminal.Send('q')
+        if ($terminal.Finish() -ne 0) { throw 'ASCII exit failed.' }
+        'ASCII banner and keyboard selection passed with color disabled'
+    } finally {
+        $terminal.Dispose()
     }
 } finally {
     foreach ($key in $old.Keys) { [Environment]::SetEnvironmentVariable($key,$old[$key]) }

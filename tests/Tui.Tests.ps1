@@ -68,6 +68,76 @@ BeforeEach {
         $ctx.Capabilities.isRedirected=$true
         { Start-SwTui -Context $ctx } | Should -Throw '*shellwave status*'
     }
+    It 'fits each page at <width> columns with a fixed footer in <tier> mode' -ForEach @(
+        foreach ($tier in 'ascii','box','unicode') {
+            foreach ($width in 80,100) { @{ tier=$tier; width=$width } }
+        }
+    ) {
+        $ctx.Capabilities.width = $width
+        $ctx.Capabilities.glyphs = $tier
+        foreach ($number in 1..7) {
+            Send-TestKey Text ([string]$number)
+            $state.Tab | Should -Be ($number - 1)
+            $frame = Format-SwTuiFrame $state $ctx $width 24
+            $lines = $frame -split '\r?\n'
+            $lines.Count | Should -Be 24
+            $lines[6] | Should -Match "\[$number $($state.Tabs[$number - 1])\]"
+            $lines[22] | Should -Match 'q quit$'
+            @($lines | Where-Object { $_.Length -ge $width }).Count | Should -Be 0
+            if ($tier -eq 'ascii') { $frame | Should -Not -Match '[^\x00-\x7f]' }
+        }
+    }
+    It 'redraws only the selection or spinner and emits nothing for identical frames' {
+        $ctx.Capabilities.colorDepth = 'truecolor'
+        Send-TestKey Text '2'
+        $old = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        Format-SwScreenUpdate $old $old $ctx.Capabilities | Should -BeExactly ''
+        Send-TestKey DownArrow
+        $new = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        $change = Format-SwScreenUpdate $new $old $ctx.Capabilities
+        $change | Should -Match 'Desktop'
+        $change | Should -Match 'Connect'
+        $change | Should -Not -Match 'Install|Dashboard|\x1b\[2J'
+        [regex]::Matches($change,'\x1b\[\d+;1H').Count | Should -Be 2
+        $state.Busy = $true
+        $old = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        $state.Tick++
+        $new = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        $change = Format-SwScreenUpdate $new $old $ctx.Capabilities
+        [regex]::Matches($change,'\x1b\[\d+;1H').Count | Should -Be 1
+        $change | Should -Match '^\x1b\[21;1H.*\x1b\[K$'
+    }
+    It 'remembers a destination during discovery and never replays actions there' {
+        $state.Busy = $true
+        Send-TestKey Text '6'
+        Send-TestKey Tab
+        Send-TestKey N n
+        Send-TestKey Y y
+        $state.NextTab | Should -Be 6
+        Invoke-TestWorker
+        $state.Request | Should -Be auth
+        $state.Action | Should -Be list
+        $state.NextTab | Should -BeNullOrEmpty
+        $state.Busy = $true
+        Send-TestKey L l
+        Send-TestKey Text '2'
+        Send-TestKey Escape
+        Invoke-TestWorker
+        $state.Tab | Should -Be 6
+        $state.PendingSessionKey | Should -BeNullOrEmpty
+        $state.Confirm | Should -Be ''
+    }
+    It 'uses digits as text while editing and never queues them during an install' {
+        Send-TestKey Text '2'
+        Send-TestKey M m
+        Send-TestKey Text '7'
+        $state.Buffer | Should -Be '7'
+        Send-TestKey Escape
+        $state.Busy = $true
+        Send-TestKey Text '7'
+        $state.Tab | Should -Be 1
+        $state.NextTab | Should -BeNullOrEmpty
+    }
     It 'runs only selected components in a fresh fake module with independent options' {
         Send-TestKey Tab
         Send-TestKey Enter
@@ -98,7 +168,7 @@ BeforeEach {
         Invoke-TestWorker
         ($state.Lines -join ',') | Should -Match 'desktop.*Usage.*unavailable'
         $state.Message | Should -Be ''
-        $state.Lines[-1] | Should -Match '^Usage unavailable.*API\.$'
+        $state.Lines[-1] | Should -Match '^Usage\s+Unavailable in the CLI$'
         foreach ($i in 1..3) { Send-TestKey Tab }
         Invoke-TestWorker
         ($state.Lines -join ',') | Should -Match repair

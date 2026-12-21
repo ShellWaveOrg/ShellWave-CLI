@@ -1,10 +1,30 @@
-# ShellWave CLI 0.3.0
+# ShellWave CLI
 
 Inspect ShellWave Desktop and Connect, preview package changes, and apply a JSON manifest from a Windows terminal. The CLI has its own installation and settings. It does not launch the GUI or collect telemetry.
 
 Use the same command to start an installed coding agent in your terminal or manage persistent sessions with optional Herdr. [Session examples](docs/SESSIONS.md) cover Claude Code, Codex, Grok Build, OpenCode, Hermes and Goose.
 
 This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
+
+## Try the 0.4.0 dashboard from source
+
+Run `.\shellwave.cmd` from this checkout to try the new dashboard without changing your installed CLI. The PowerShell installer below still installs the published 0.3.0 preview.
+
+Press **7** to open Sessions, **1** to return to Dashboard, **?** for shortcuts and **q** to quit. Use **Tab** or the arrow keys to browse. Moving the selection leaves the rest of the screen in place.
+
+For the wide lettering, try Windows Terminal at 100 columns or more with Cascadia Mono at 12–14 pt. ShellWave uses your terminal's font and works down to 80×24. If characters look broken, try plain ASCII for one launch in PowerShell.
+
+```powershell
+& {
+    $previous = $env:SHELLWAVE_ASCII
+    try {
+        $env:SHELLWAVE_ASCII = 'true'
+        .\shellwave.cmd
+    } finally {
+        $env:SHELLWAVE_ASCII = $previous
+    }
+}
+```
 
 ## Install from PowerShell
 

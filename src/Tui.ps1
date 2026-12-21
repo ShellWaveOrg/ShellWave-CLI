@@ -3,6 +3,8 @@
     param($Context)
     @{
         Tabs = @('Dashboard','Install','Update','Doctor','Config','Logs','Sessions')
+        Version = [string]$ExecutionContext.SessionState.Module.Version
+        Capabilities = $Context.Capabilities
         Agents = @()
         AgentIndex = 0
         AgentName = ''
@@ -19,6 +21,7 @@
         Notice = ''
         Project = $PWD.Path
         Tab = 0
+        NextTab = $null
         Index = 0
         Selected = @($false,$false)
         Manifest = [string]$Context.Options.Manifest
@@ -193,24 +196,26 @@ function Receive-SwTuiWork {
             }
             status {
                 foreach ($item in $data.components) {
-                    $version = if ($item.installed) { "installed $($item.version)" } else { 'not installed' }
-                    $State.Lines += "$($item.name)   $version   $($item.detail)"
+                    $name = if ($item.name -eq 'desktop') { 'Desktop' } else { 'Connect' }
+                    $version = if ($item.installed) { $item.version } else { '-' }
+                    $mark = if ($item.healthy) { 'ok' } elseif ($item.installed) { 'error' } else { 'info' }
+                    $symbol = Get-SwGlyph $mark $State.Capabilities
+                    $State.Lines += '{0,-14}{1,-16}{2} {3}' -f $name,$version,$symbol,$item.detail
                 }
                 $State.Request = 'stats'
             }
             stats {
                 $reports = $data.updateFailureReports
                 if ($null -eq $reports) { $reports = 'unavailable' }
-                $note = [string]$data.usageNote -replace '^Usage\s+', ''
-                $State.Lines += @("Installed components   $($data.installedComponents)",
-                    "Retained update failure reports   $reports","Usage $note")
+                $State.Lines += @("Installed components          $($data.installedComponents)",
+                    "Saved update failure reports  $reports","Usage                         Unavailable in the CLI")
                 if (!$result.exitCode) { $State.Message = '' }
             }
             doctor {
                 $State.Lines += "Provider   $($data.provider)"
                 foreach ($check in $data.checks) {
-                    $State.Lines += "[$($check.state)] $($check.name)   $($check.detail)"
-                    if ($check.state -ne 'ok' -and $check.fix) { $State.Lines += "  Fix   $($check.fix)" }
+                    $State.Lines += '{0,-9}{1,-18}{2}' -f "[$($check.state)]",$check.name,$check.detail
+                    if ($check.state -ne 'ok' -and $check.fix) { $State.Lines += "  Fix    $($check.fix)" }
                 }
             }
             config {
@@ -224,7 +229,7 @@ function Receive-SwTuiWork {
                     foreach ($prop in $settings.PSObject.Properties) { $State.Settings[$prop.Name] = $prop.Value }
                 }
                 foreach ($key in ($State.Settings.Keys | Sort-Object)) {
-                    $State.Lines += "$key   $($State.Settings[$key])"
+                    $State.Lines += '{0,-22}{1}' -f $key,$State.Settings[$key]
                 }
             }
             default {
@@ -238,6 +243,9 @@ function Receive-SwTuiWork {
     } finally {
         $Job.Worker.Dispose()
         $State.Busy = $false
+        if ($null -ne $State.NextTab -and !$State.CloseAfterWork) {
+            Open-SwTuiPage $State $State.NextTab
+        }
         if (!$State.Request) {
             $State.PendingSessionKey = $null
             $State.Notice = ''
@@ -315,6 +323,23 @@ function Invoke-SwTuiSessionKey {
     }
 }
 
+function Open-SwTuiPage {
+    param($State,[int]$Tab)
+    $State.Tab = $Tab
+    $State.NextTab = $null
+    $State.PendingSessionKey = $null
+    if ($Tab -eq 6) {
+        $State.Sessions = @()
+        $State.Agents = @()
+    }
+    $State.Index = 0
+    $State.Filter = ''
+    $State.Lines = @()
+    $State.Message = ''
+    $State.Action = 'list'
+    $State.Request = @('status','','','doctor','config','logs','auth')[$Tab]
+}
+
 function Update-SwTuiKey {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
     param($State,$Key)
@@ -324,13 +349,30 @@ function Update-SwTuiKey {
         if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
         return
     }
+    $navigate = $char -match '^[1-7]$' -or $code -in 'Tab','RightArrow','LeftArrow'
+    if ($navigate -and !$State.Edit -and !$State.Confirm -and !$State.Help) {
+        $tab = $State.Tab
+        if ($null -ne $State.NextTab) { $tab = $State.NextTab }
+        $delta = 1
+        if ($code -eq 'LeftArrow' -or ($code -eq 'Tab' -and ($Key.Modifiers -band [ConsoleModifiers]::Shift))) { $delta = -1 }
+        if ($char -match '^[1-7]$') { $tab = [int]$char - 1 }
+        else { $tab = ($tab + $delta + $State.Tabs.Count) % $State.Tabs.Count }
+        if (!$State.Busy) { Open-SwTuiPage $State $tab }
+        elseif ($State.Tab -in 0,3 -or ($State.Tab -eq 6 -and $State.Action -eq 'list')) {
+            # Retain only the destination while inspecting this machine.
+            # Never buffer actions or carry a confirmation to another page.
+            $State.NextTab = $tab
+            $State.PendingSessionKey = $null
+        }
+        return
+    }
     if ($State.Busy) {
         if ($char -eq '?') { $State.Help = !$State.Help; $State.PendingSessionKey = $null }
         elseif ($char -eq 'q') { $State.CloseAfterWork = $true }
-        elseif ($code -eq 'Escape') { $State.Help = $false; $State.PendingSessionKey = $null }
+        elseif ($code -eq 'Escape') { $State.Help = $false; $State.PendingSessionKey = $null; $State.NextTab = $null }
         # Only defer a request to open a confirmation against the fresh inventory.
         # Never replay confirmation itself or a repeated mutation.
-        elseif ($State.Tab -eq 6 -and $State.Action -eq 'list' -and !$State.Help -and
+        elseif ($State.Tab -eq 6 -and $State.Action -eq 'list' -and !$State.Help -and $null -eq $State.NextTab -and
             !$State.PendingSessionKey -and (($code -eq 'Enter' -and $State.SessionId) -or $char -in 'l','n')) {
             $State.PendingSessionKey = $Key
         }
@@ -380,21 +422,8 @@ function Update-SwTuiKey {
     $packages = $State.Tab -in 1,2
     if ($char -eq '?') { $State.Help = $true }
     elseif ($char -eq 'q' -or $code -eq 'Escape') { $State.Quit = $true }
-    elseif ($code -in 'Tab','RightArrow','LeftArrow' -or ($code -eq 'Enter' -and !$packages -and $State.Tab -ne 6)) {
-        $delta = 0
-        if ($code -eq 'LeftArrow' -or ($code -eq 'Tab' -and ($Key.Modifiers -band [ConsoleModifiers]::Shift))) { $delta = -1 }
-        elseif ($code -ne 'Enter') { $delta = 1 }
-        $State.Tab = ($State.Tab + $delta + $State.Tabs.Count) % $State.Tabs.Count
-        if ($State.Tab -eq 6) {
-            $State.Sessions = @()
-            $State.Agents = @()
-        }
-        $State.Index = 0
-        $State.Filter = ''
-        $State.Lines = @()
-        $State.Message = ''
-        $State.Action = 'list'
-        $State.Request = @('status','','','doctor','config','logs','auth')[$State.Tab]
+    elseif ($code -eq 'Enter' -and !$packages -and $State.Tab -ne 6) {
+        Open-SwTuiPage $State $State.Tab
     } elseif ($char -eq 'k' -or $code -eq 'UpArrow') {
         $State.Index = [Math]::Max(0,$State.Index - 1)
     } elseif ($char -eq 'j' -or $code -eq 'DownArrow') {
@@ -427,40 +456,75 @@ function Update-SwTuiKey {
     }
 }
 
+function Format-SwTuiHint {
+    param([string]$Text,$Capabilities)
+    # Each action is separated by two or more spaces. Keep the original
+    # spacing when color is disabled so the shortcuts are still legible.
+    $parts = foreach ($part in ($Text -split '(  +)')) {
+        if ($part -match '^(\S+)(.*)$') {
+            (Format-SwText $Matches[1] accent $Capabilities) + (Format-SwText $Matches[2] -Capabilities $Capabilities)
+        } else { $part }
+    }
+    return $parts -join ''
+}
+
 function Format-SwTuiFrame {
     param($State,$Context,[int]$Width,[int]$Height)
     $caps = $Context.Capabilities
-    $frame = New-Object System.Text.StringBuilder
-    foreach ($name in 'home','erase') {
-        $null = $frame.Append((Get-SwControl -Name $name -Capabilities $caps))
-    }
-    $limit = [Math]::Max(1,$Width - 1)
-    $row = {
-        param([string]$Text,[string]$Token = 'heading')
-        if ($Text.Length -gt $limit) { $Text = $Text.Substring(0,$limit) }
-        $null = $frame.Append((Format-SwText -Text $Text -Token $Token -Capabilities $caps)).AppendLine()
-    }
+    $screen = [string[]]::new([Math]::Max(1,$Height))
     if ($Width -lt 80 -or $Height -lt 24) {
-        & $row 'Resize to at least 80x24. Press q to quit.' warn
-        return $frame.ToString()
+        $screen[0] = Format-SwText 'Resize to at least 80x24. Press q to quit.' warn $caps -Limit ([Math]::Max(0,$Width - 1))
+        return $screen -join [Environment]::NewLine
     }
-    if (!$Context.Options.Quiet) { $null = $frame.AppendLine((Get-SwBanner -Capabilities $caps).TrimEnd()) }
+    # Leave a gutter on both sides, even at 80 columns. Avoid long lines
+    # on ultrawide displays and leave the last cell free of line wraps.
+    $limit = [Math]::Min(108,$Width - 4)
+    $margin = ' ' * [Math]::Floor(($Width - $limit) / 2)
+    $rule = $margin + (Format-SwText ((Get-SwGlyph line $caps) * $limit) dim $caps)
+    $pointer = Get-SwGlyph pointer $caps
+    if (!$Context.Options.Quiet) {
+        $logo = (Get-SwBanner $caps) -split '\r?\n'
+        $span = Get-SwLineWidth $logo[0]
+        $indent = ' ' * [Math]::Floor(($Width - $span) / 2)
+        for ($i = 0; $i -lt $logo.Count; $i++) { $screen[1 + $i] = $indent + $logo[$i] }
+    }
     $tabs = for ($i = 0; $i -lt $State.Tabs.Count; $i++) {
-        if ($State.Tab -eq $i) { "[$($State.Tabs[$i])]" } else { $State.Tabs[$i] }
+        $label = "$($i + 1) $($State.Tabs[$i])"
+        if ($State.Tab -eq $i) { Format-SwText "[$label]" heading $caps -Highlight }
+        else { Format-SwText " $label " -Capabilities $caps }
     }
-    & $row ($tabs -join '   ') accent
-    $footer = 'Tab/Left/Right switch   j/k move   / filter   Enter refresh   ? help   q quit'
+    $gap = if ($Width -ge 100) { '   ' } else { '' }
+    $nav = $tabs -join $gap
+    $screen[6] = (' ' * [Math]::Floor(($Width - (Get-SwLineWidth $nav)) / 2)) + $nav
+    $screen[7] = $rule
+    $screen[$Height - 3] = $rule
+
+    $title = @('This PC','Install components','Update components','System checks','Settings','Recent activity','Agent sessions')[$State.Tab]
+    $caption = 'ShellWave CLI'
+    if ($State.Version) { $caption += "  v$($State.Version)" }
+    $body = [Collections.Generic.List[string]]::new()
+    $row = {
+        param([string]$Text,[string]$Token)
+        $params = @{ Text=$Text; Capabilities=$caps; Limit=$limit }
+        if ($Token) { $params.Token = $Token }
+        $body.Add($margin + (Format-SwText @params))
+    }
+    $capacity = $Height - 15
+    $footer = 'Tab switch   j/k move   / filter   Enter refresh   ? help   q quit'
     if ($State.Help) {
-        & $row 'Tab or Left/Right changes pages. Up/Down or j/k moves through rows.'
-        & $row 'Use / to filter rows. Save a blank filter to show everything.'
-        & $row 'Install and Update use Space to select and m to edit the manifest path.'
-        & $row 'y accepts WinGet agreements. Enter runs the selected action immediately.'
-        & $row 'Config: e edits the selected setting. Restart to use saved settings.'
-        & $row 'Sessions: a cycles agents, s checks status, l opens native login.'
-        & $row 'n starts a session. Foreground agents can exit when the terminal closes.'
-        & $row 'q or Ctrl+C quits after the current command finishes.'
+        $title = 'Keyboard shortcuts'
+        & $row '1-7    Open a page directly       Tab / Left / Right    Switch pages'
+        & $row 'j/k    Move down or up            /    Filter rows, save blank to reset'
+        & $row 'Space  Select a component         m    Edit the manifest path'
+        & $row 'y      Accept WinGet agreements   e    Edit the selected setting'
+        & $row 'Enter  Run Install or Update immediately, or refresh a list' warn
+        & $row ''
+        & $row 'Sessions' accent
+        & $row 'a agent   b backend   d directory   s status   l login   n new session'
+        & $row 'Enter attach   r resume   x stop   f refresh   q quit after work finishes'
         $footer = 'Press any key to return'
     } elseif ($State.Edit) {
+        $title = "Edit $($State.Edit)"
         if ($State.Edit -eq 'Config') {
             $choices = switch ($State.Setting) {
                 provider { 'auto, winget, direct' }
@@ -468,29 +532,33 @@ function Format-SwTuiFrame {
                 default { 'true, false' }
             }
             & $row "$($State.Setting) ($($Context.Options.Scope))   $choices" accent
-        } else { & $row $State.Edit accent }
-        $start = [Math]::Max(0,$State.Buffer.Length - $limit + 1)
-        & $row ($State.Buffer.Substring($start) + '_')
+        } elseif ($State.Edit -eq 'Filter') { & $row 'Leave blank to show all rows.' dim }
+        else { & $row 'Enter a path.' dim }
+        $start = [Math]::Max(0,$State.Buffer.Length - $limit + 3)
+        & $row "$pointer $($State.Buffer.Substring($start))_"
         $footer = 'Enter save   Esc cancel   Backspace delete'
     } elseif ($State.Tab -eq 6) {
         if ($State.Agents.Count) {
             $agent = $State.Agents[$State.AgentIndex]
             $availability = if ($agent.installed) { 'installed' } else { 'missing' }
-            & $row "Agent   $($agent.agent) ($availability)    Backend   $($State.Backend)" accent
+            & $row "Agent     $($agent.agent) ($availability)      Backend   $($State.Backend)" accent
         }
-        & $row "Project   $($State.Project)" dim
-        & $row 'a agent   b backend   d directory   s status   l login   n start'
-        $count = $Height - 20
+        & $row "Project   $($State.Project)"
+        & $row 'a agent   b backend   d directory   s status   l login   n start' dim
+        & $row ''
+        $count = $capacity - 5
+        if ($State.Confirm) { $count -= 2 }
         $first = [Math]::Max(0,$State.Index - $count + 1)
         for ($i = $first; $i -lt [Math]::Min($first + $count,$State.Sessions.Count); $i++) {
             $item = $State.Sessions[$i]
-            $marker = if ($i -eq $State.Index) { Get-SwGlyph -Name pointer -Capabilities $caps } else { ' ' }
-            & $row "$marker $($item.id)  $($item.agent)  $($item.backend)  $($item.state)  $($item.activity)  $($item.cwd)"
+            $line = '{0,-14}{1,-12}{2,-13}{3,-10}{4}' -f $item.id,$item.agent,$item.backend,$item.state,$item.activity
+            if ($i -eq $State.Index) { & $row "$pointer $line" heading }
+            else { & $row "  $line" }
         }
-        if ($State.Sessions.Count -and $State.Index -ge 0) { & $row $State.Sessions[$State.Index].cwd dim }
+        if ($State.Sessions.Count -and $State.Index -ge 0) { & $row "  $($State.Sessions[$State.Index].cwd)" dim }
         elseif ($State.Sessions.Count) { & $row 'Use j/k to select a session.' dim }
-        elseif (!$State.Busy) { & $row 'No managed sessions.' dim }
-        $footer = 'Tab   j/k move   Enter attach   r resume   x stop   f refresh   ? help   q quit'
+        elseif (!$State.Busy) { & $row 'No managed sessions. Press n to start one.' dim }
+        $footer = 'Tab  j/k move  Enter attach  r resume  x stop  f refresh  ? help  q quit'
         if ($State.Confirm) {
             $via = if ($State.Confirm -in 'start','resume') { " via $($State.Backend)" } else { '' }
             if ($State.Confirm -in 'start','resume') {
@@ -508,35 +576,63 @@ function Format-SwTuiFrame {
         }
     } elseif ($State.Tab -in 1,2) {
         foreach ($i in 0,1) {
-            $marker = if ($State.Index -eq $i) { Get-SwGlyph -Name pointer -Capabilities $caps } else { ' ' }
             $box = if ($State.Selected[$i]) { 'selected' } else { 'empty' }
-            & $row "$marker $(Get-SwGlyph -Name $box -Capabilities $caps) $(@('Desktop','Connect (administrator required)')[$i])"
+            $label = "$(Get-SwGlyph $box $caps) $(@('Desktop','Connect (administrator required)')[$i])"
+            if ($State.Index -eq $i) { & $row "$pointer $label" heading }
+            else { & $row "  $label" }
         }
-        & $row "Manifest   $($State.Manifest)" dim
-        & $row "Accept WinGet agreements   $($State.Yes)    What-if   $($Context.Options.WhatIf)" warn
+        & $row ''
+        $path = if ($State.Manifest) { $State.Manifest } else { 'Default' }
+        & $row "Manifest             $path"
+        & $row "WinGet agreements    $($State.Yes)"
+        & $row "What-if              $($Context.Options.WhatIf)"
+        & $row ''
         foreach ($line in $State.Lines) { & $row $line }
-        $footer = "Tab  j/k  Space select  m manifest  y agreements  Enter $($State.Tabs[$State.Tab])  ? help  q quit"
+        $footer = "Tab  j/k  Space select  m path  y agreements  Enter $($State.Tabs[$State.Tab])  ? help  q quit"
     } else {
-        & $row "Filter   $($State.Filter)" dim
-        if ($State.Tab -eq 4) {
-            $footer = 'Tab  j/k move  / filter  e edit  Enter refresh  ? help  q quit'
+        if ($State.Filter) {
+            & $row "Filter   $($State.Filter)" dim
+        } elseif ($State.Tab -eq 0) {
+            & $row '  Component     Version         Status' dim
+        } elseif ($State.Tab -eq 4) {
             & $row 'Saved settings take effect on the next launch.' dim
         }
+        if ($State.Tab -eq 4) { $footer = 'Tab switch   j/k move   / filter   e edit   Enter refresh   ? help   q quit' }
         $rows = @(Get-SwTuiRow $State)
-        $count = $Height - 14
+        $count = $capacity - $body.Count
         $first = [Math]::Max(0,$State.Index - $count + 1)
         for ($i = $first; $i -lt [Math]::Min($rows.Count,$first + $count); $i++) {
-            if ($i -eq $State.Index) { & $row "$(Get-SwGlyph -Name pointer -Capabilities $caps) $($rows[$i])" accent }
-            else { & $row "  $($rows[$i])" }
+            $line = $rows[$i]
+            if ($State.Tab -eq 0 -and !$State.Filter -and $i -eq 2 -and $rows.Count -le 5) { & $row '' }
+            if ($i -eq $State.Index) { & $row "$pointer $line" heading }
+            elseif ($line -match '^\[(warn|error|ok)\]') { & $row "  $line" $Matches[1] }
+            else { & $row "  $line" }
+        }
+        if (!$rows.Count -and !$State.Busy) {
+            if ($State.Filter) { & $row 'No matches. Press / and clear the filter.' dim }
+            else { & $row 'No entries.' dim }
+        }
+        if ($State.Tab -eq 0 -and !$State.Filter -and !$State.Busy -and $body.Count -le $capacity - 1) {
+            & $row ''
+            & $row '  7 Sessions    Start a coding agent or return to a running session.' accent
         }
     }
+    $screen[9] = $margin + (Format-SwText $title heading $caps) +
+        (' ' * ($limit - $title.Length - $caption.Length)) + (Format-SwText $caption dim $caps)
+    for ($i = 0; $i -lt [Math]::Min($body.Count,$capacity); $i++) { $screen[11 + $i] = $body[$i] }
     if ($State.Busy) {
-        $null = $frame.AppendLine((Format-SwProgress -Capabilities $caps -Message $State.Message -Percent $State.Percent -Tick $State.Tick))
+        $progressCaps = $caps.PSObject.Copy()
+        $progressCaps.width = $limit
+        $waiting = $State.Tab -notin 1,2 -and $State.Percent -eq 0
+        $screen[$Height - 4] = $margin + (Format-SwProgress $progressCaps $State.Message $State.Percent $State.Tick -Indeterminate:$waiting)
         $footer = if ($State.CloseAfterWork) { 'Quitting after this command finishes.' }
+            elseif ($null -ne $State.NextTab) { "Next page   $($State.Tabs[$State.NextTab])     Esc cancel   q quit" }
             else { '? toggle help   q or Ctrl+C quit after this command finishes' }
-    } elseif ($State.Message) { & $row $State.Message warn }
-    & $row $footer dim
-    $frame.ToString()
+    } elseif ($State.Message -and !$State.Edit -and !$State.Help -and !$State.Confirm) {
+        $screen[$Height - 4] = $margin + (Format-SwText $State.Message warn $caps -Limit $limit)
+    }
+    $screen[$Height - 2] = $margin + (Format-SwTuiHint $footer $caps)
+    return $screen -join [Environment]::NewLine
 }
 
 function Test-SwTuiHandoff {
@@ -583,6 +679,7 @@ function Invoke-SwTuiHandoff {
         }
     } finally {
         $Context.Capabilities = Get-SwCapabilities -Options $Context.Options
+        $State.Capabilities = $Context.Capabilities
         if (!(Test-SwTuiConsole -Capabilities $Context.Capabilities)) {
             throw '3: Console unavailable after handoff. Use shellwave session list.'
         }
@@ -601,12 +698,15 @@ function Start-SwTui {
     $previous = [Console]::TreatControlCAsInput
     $job = $null
     $dirty = $true
+    $previousRows = $null
+    $animation = [Diagnostics.Stopwatch]::StartNew()
     try {
         Write-SwTuiMode -Capabilities $caps -Active $true -Previous $previous
         while (!$state.Quit) {
             if (Test-SwTuiHandoff -State $state) {
                 try { Invoke-SwTuiHandoff -Context $Context -State $state -Previous $previous }
                 finally { $caps = $Context.Capabilities }
+                $previousRows = $null
                 $dirty = $true
             }
             $width = [Console]::WindowWidth
@@ -614,6 +714,7 @@ function Start-SwTui {
             if ($width -ne $caps.width -or $height -ne $caps.height) {
                 $caps.width = $width
                 $caps.height = $height
+                $previousRows = $null
                 $dirty = $true
             }
             if ($width -lt 80 -or $height -lt 24) {
@@ -621,6 +722,7 @@ function Start-SwTui {
                 $state.PendingSessionKey = $null
             }
             if ($state.Request) {
+                $dirty = $true
                 if ($state.Request -eq 'logs') {
                     $state.Lines = @(foreach ($line in (Get-SwLogTail -Count 100)) {
                         Format-SwTuiLog -Line $line
@@ -640,9 +742,13 @@ function Start-SwTui {
             }
             if ($state.Busy) {
                 Receive-SwTuiWork $job $state
-                $state.Tick++
-                $dirty = $true
+                if ($animation.ElapsedMilliseconds -ge 140) {
+                    $state.Tick++
+                    $animation.Restart()
+                    $dirty = $true
+                }
                 if (!$state.Busy) {
+                    $dirty = $true
                     $job = $null
                     if ($state.CloseAfterWork) { break }
                 }
@@ -658,7 +764,9 @@ function Start-SwTui {
                     if ($early.KeyChar -ne 'y') { $state.Confirm = '' }
                     continue
                 }
-                [Console]::Out.Write($frame)
+                $rows = $frame -split '\r?\n'
+                Write-SwScreen -Rows $rows -Previous $previousRows -Capabilities $caps
+                $previousRows = $rows
                 $dirty = $false
             }
             if ([Console]::KeyAvailable) {
@@ -671,8 +779,7 @@ function Start-SwTui {
                     Update-SwTuiKey $state $key
                     $dirty = $true
                 }
-            } elseif ($state.Busy) { Start-Sleep -Milliseconds 90 }
-            else { Start-Sleep -Milliseconds 30 }
+            } else { Start-Sleep -Milliseconds 25 }
         }
         return 0
     } finally {

@@ -23,8 +23,14 @@ Describe 'ShellWave theme' {
         $plain = $banner -replace '\x1b\[[0-9;]+m', ''
         $lines = $plain -split '\r?\n'
         $lines.Count | Should -Be 4
-        foreach ($line in $lines) { $line.Length | Should -BeLessThan 80 }
-        $lines[3].IndexOf('ShellWave CLI') | Should -Be 16
+        $maxWidth = if ($columns -lt 100) { 80 } else { 100 }
+        foreach ($line in $lines) { $line.Length | Should -BeLessThan $maxWidth }
+        if ($columns -eq 100) {
+            $caps.width = 99
+            $narrow = (Get-SwBanner $caps) -replace '\x1b\[[0-9;]+m', ''
+            $plain.Length | Should -BeGreaterThan $narrow.Length
+            $caps.width = $columns
+        }
         if ($tier -eq 'ascii') { $plain | Should -Not -Match '[^\x00-\x7f]' }
         if ($columns -eq 99) {
             $caps.width = 80
@@ -54,6 +60,7 @@ Describe 'ShellWave theme' {
     It 'fits narrow terminals and clamps incomplete progress' {
         $caps = @{ interactive = $true; width = 24; vt = $true; colorDepth = 'none'; glyphs = 'ascii' }
         Format-SwProgress $caps 'Checking Desktop' -1 4 | Should -BeExactly '| [------]   0% Checking'
+        Format-SwProgress $caps 'Checking Desktop' 0 4 -Indeterminate | Should -BeExactly '| Checking Desktop'
         $caps.width = 9
         Get-SwBanner $caps | Should -BeExactly 'ShellWave'
         Format-SwProgress $caps 'Checking Desktop' 100 1 | Should -BeExactly '100% Chec'

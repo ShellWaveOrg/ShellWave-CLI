@@ -1,4 +1,10 @@
-# ShellWave CLI 0.3.0 contracts
+# ShellWave CLI 0.4.0 contracts
+
+## Terminal updates
+
+Format-SwTuiFrame builds a viewport with a fixed footer and a free last column. Render.ps1 owns positioning and terminal escapes. Write-SwScreen compares sanitized rendered rows ordinally, writes changed rows in a single VT update, and skips identical frames. Invalidate the previous rows on entry, resize or return from an agent. Legacy consoles use a padded RawUI rectangle and restore their saved viewport on exit. Do not erase the screen between frames.
+
+The numbered tabs accept 1 through 7 outside prompts. During dashboard, doctor and session inventory reads, retain only the requested destination. Discard pending session shortcuts when changing pages. Never queue a mutation or confirmation.
 
 ## Managed session extension
 
@@ -17,7 +23,7 @@ Session state lives in src/Sessions.ps1 and the optional terminal backend in src
 ShellWave.psm1 is the root module. It dot-sources src/*.ps1 into one scope. Internal calls use named parameters as spelled below. No work on import apart from definitions and constants. Module exports Invoke-SwCli -Arguments [string[]] -Root <repoDir> returning one integer, and Invoke-SwCommand -Context <ctx> returning one result (safe in fresh runspaces). No exit outside entry point. src/Core.ps1 provides the following interfaces.
 
 * New-SwResult -Command <str> -ExitCode <int> -Message <str> [-Data <object>] [-Changed <bool>] returns PSCustomObject exactly {schemaVersion:1,command:string,exitCode:int,message:string,changed:bool,data:object}. Default data {}, changed false. This is the single stdout JSON envelope even for errors, export puts the manifest in data. Human messages are plain single-line summaries. No native output leakage. Only the dispatcher writes CLI output. Errors inside modules throw a safe message prefixed "2: " for usage, "3: " prerequisite, "6: " elevation or return a result. Codes 0 OK, 1 failure, 2 usage, 3 missing prerequisite, 4 partial success, 5 reboot, 6 elevation. Successful what-if never reports changed. Never prompt or start elevation. Explicit mutating commands are consent, --yes accepts agreements. Require --yes for live WinGet agreement acceptance and Connect removal. Logging allowed on dry runs.
-* Context is a hashtable with Command (lowercase, empty for no args), Operands (string[]), Options (hashtable, keys Json Quiet Yes NoColor Ascii WhatIf booleans, LogLevel info|debug|warn|error, Manifest path or empty, Provider auto|winget|direct, Scope User|Machine), Root (absolute module dir), Capabilities, Config (resolved hashtable), Provider (selected string), Progress (optional scriptblock, invoke with positional string message and int percent 0..100, suppress output). The dispatcher adds everything after Options and merges defaults, machine, user, environment then explicit options. The dispatcher handles version {version:"0.3.0"}, help {text:string}, dispatch, logging boundaries and provider selection via Resolve-SwWinget plus OS InstallationType. Auto prefers direct on Server Core or absent WinGet, and for MSI-only manifest entries. All component names lowercase desktop|connect.
+* Context is a hashtable with Command (lowercase, empty for no args), Operands (string[]), Options (hashtable, keys Json Quiet Yes NoColor Ascii WhatIf booleans, LogLevel info|debug|warn|error, Manifest path or empty, Provider auto|winget|direct, Scope User|Machine), Root (absolute module dir), Capabilities, Config (resolved hashtable), Provider (selected string), Progress (optional scriptblock, invoke with positional string message and int percent 0..100, suppress output). The dispatcher adds everything after Options and merges defaults, machine, user, environment then explicit options. The dispatcher handles version {version:"0.4.0"}, help {text:string}, dispatch, logging boundaries and provider selection via Resolve-SwWinget plus OS InstallationType. Auto prefers direct on Server Core or absent WinGet, and for MSI-only manifest entries. All component names lowercase desktop|connect.
 
 ## Repository layout and signatures
 
