@@ -1,0 +1,2 @@
+<ESC>[96m~<ESC>[0m <ESC>[1;96mShell<ESC>[0m<ESC>[94mWave<ESC>[0m
+<ESC>[96m- #########---------  50%<ESC>[0m <ESC>[37mChecking<ESC>[0m

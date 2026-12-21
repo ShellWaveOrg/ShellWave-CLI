@@ -1,7 +1,12 @@
 # ShellWave CLI 0.4.0 (unreleased)
 
-* The dashboard keeps the banner and keyboard hints in place. On VT terminals, selection changes and progress updates repaint only changed rows. Older consoles receive one complete screen per update.
-* A new wave and four-line wordmark adapt to plain ASCII, box drawing and Unicode. Wider lettering starts at 100 columns. The palette uses brighter blues and mint highlights.
+* The dashboard now opens on your agents and sessions. It shows which agents are installed, which sessions are running, the project each one belongs to and anything that needs attention. Desktop and Connect moved to a single line below.
+* Press **Enter** on an agent or session to open it in Sessions. ShellWave checks the inventory again and asks before it starts or attaches.
+* Sessions shows the agent, project and next action together, and puts running sessions first. The list stays on screen while it refreshes.
+* Flicker is fixed at its source. Each update now reaches the terminal as one write containing only the rows that changed. An idle screen writes nothing. Older consoles receive one complete screen per update.
+* The logo is now the ShellWave nautilus. It swims in once at launch, its wave lifts the name into place, and then the screen stays still. Any key skips it. ShellWave follows the Windows Animation effects setting, and `SHELLWAVE_MOTION=off` turns it off.
+* The logo has Unicode, box drawing and plain ASCII versions, with a larger nautilus in windows of at least 86 columns by 26 rows. Every symbol in the new screens is in Cascadia Mono or has a simpler fallback, so no special font is needed.
+* Colors are calmer and follow your terminal's background. Set `SHELLWAVE_THEME` to `light` or `dark` if ShellWave picks the wrong one.
 * Press **1–7** to jump to a page, including **7** for Sessions. Read-only discovery on Dashboard, Doctor and Sessions remembers the destination. Press **Esc** to cancel a pending switch.
 * Use the project checkout to test this build. The public installer still targets 0.3.0.
 

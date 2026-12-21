@@ -241,22 +241,22 @@ class AgentFixture {
     $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
     $script:position = 0
     try {
-        Wait-SwAgentFrame 'Installed components'
+        Wait-SwAgentFrame 'f Refresh'
         $terminal.Send(([string][char]27 + '[D'))
-        Wait-SwAgentFrame 'No managed sessions.'
+        Wait-SwAgentFrame 'Press n to start one.'
         $terminal.Send('l')
-        Wait-SwAgentFrame 'Confirm login claude'
+        Wait-SwAgentFrame 'Sign in to Claude Code?'
         $terminal.Send('y')
         Wait-SwAgentFrame 'Fixture sign-in'
         $terminal.Send('y')
         Wait-SwAgentFrame 'login finished'
         $terminal.Send('n')
-        Wait-SwAgentFrame 'Confirm start claude'
+        Wait-SwAgentFrame 'Start Claude Code in'
         $terminal.Send('y')
         if ($HerdrPath) {
             Wait-SwAgentFrame 'Started claude in'
             $terminal.Send([string][char]13)
-            Wait-SwAgentFrame 'Confirm attach'
+            Wait-SwAgentFrame 'Attach to Claude Code in'
             $terminal.Send('y')
         }
         Wait-SwAgentFrame 'Fixture agent ready'
@@ -264,7 +264,7 @@ class AgentFixture {
             $terminal.Send(([string][char]2 + 'q'))
             Wait-SwAgentFrame 'Returned from'
             $terminal.Send('x')
-            Wait-SwAgentFrame 'Confirm stop'
+            Wait-SwAgentFrame 'Stop Claude Code in'
             $terminal.Send('y')
             Wait-SwAgentFrame 'Closed terminal'
         } else {

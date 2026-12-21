@@ -19,10 +19,28 @@ Describe 'Terminal row updates' {
     }
 }
 
+Describe 'Terminal row layout' {
+    It 'aligns cells by display width and fills a selected row' {
+        $caps = @{ vt=$true; colorDepth='none'; glyphs='ascii' }
+        Format-SwRow -Width 14 -Capabilities $caps -Cells @(@('東京',6,'dim'),@('end',0,'')) | Should -BeExactly '東京  end'
+        Format-SwRow -Width 14 -Capabilities $caps -Selected -Cells @(@('東京東京',6,''),@('end',0,'')) | Should -BeExactly '東..  end     '
+        Format-SwRow -Width 6 -Capabilities $caps -Cells @(,@('abcdefgh',0,'')) | Should -BeExactly 'abcd..'
+        $caps.colorDepth = '16'
+        $esc = [char]27
+        Format-SwRow -Width 4 -Capabilities $caps -Selected -Cells @(,@("a$esc[31mb",0,'ok')) |
+            Should -BeExactly "$esc[30;46mab$esc[0m$esc[30;46m  $esc[0m"
+    }
+    It 'keeps the end of a long path and never splits a character' {
+        Limit-SwText -Text 'C:\one\two\project' -Limit 10 -Mark '..' -Tail | Should -BeExactly '..\project'
+        Limit-SwText -Text ('ab' + [char]::ConvertFromUtf32(128512)) -Limit 1 -Tail | Should -BeExactly ''
+        Limit-SwText -Text 'short' -Limit 5 -Mark '..' -Tail | Should -BeExactly 'short'
+    }
+}
+
 Describe 'ShellWave console capabilities' {
     BeforeEach {
         $savedEnv = @{}
-        foreach ($key in 'CI','NO_COLOR','TERM','COLORTERM','WT_SESSION') {
+        foreach ($key in 'CI','NO_COLOR','TERM','COLORTERM','WT_SESSION','SSH_CONNECTION','SSH_TTY','COLORFGBG','SHELLWAVE_THEME') {
             $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key)
             [Environment]::SetEnvironmentVariable($key, $null)
         }
@@ -68,7 +86,11 @@ Describe 'ShellWave console capabilities' {
         $caps.width | Should -Be 119
         $caps.height | Should -Be 40
         $caps.canReadKey | Should -BeTrue
-        $caps.colorDepth | Should -Be '16'
+        $caps.colorDepth | Should -Be truecolor
+        $caps.theme | Should -Be dark
+        # A remote terminal is not the local console host. Make no assumption.
+        $env:SSH_CONNECTION = 'test'
+        (Get-SwCapabilities @{}).colorDepth | Should -Be '16'
         $env:TERM = 'xterm-256color'
         (Get-SwCapabilities @{}).colorDepth | Should -Be '256'
         $env:WT_SESSION = 'test'
@@ -82,6 +104,42 @@ Describe 'ShellWave console capabilities' {
         $env:NO_COLOR = '1'
         (Get-SwCapabilities @{}).colorDepth | Should -Be none
         Should -Invoke Enable-SwVirtualTerminal -Times 0 -Exactly
+    }
+
+    It 'chooses a light theme only from an explicit setting or a passive hint' {
+        Get-SwTheme -Background 'Black' | Should -Be dark
+        Get-SwTheme -Background 'White' | Should -Be light
+        $env:WT_SESSION = 'test'
+        Get-SwTheme -Background 'White' | Should -Be dark
+        $env:COLORFGBG = '0;15'
+        Get-SwTheme | Should -Be light
+        $env:SHELLWAVE_THEME = 'dark'
+        Get-SwTheme | Should -Be dark
+        $env:SHELLWAVE_THEME = 'other'
+        Get-SwTheme | Should -Be light
+    }
+
+    It 'plays motion only on a capable local terminal and honors both preferences' {
+        $caps = [pscustomobject]@{ vt=$true; isRemoting=$false }
+        $saved = $env:SHELLWAVE_MOTION
+        try {
+            $env:SHELLWAVE_MOTION = $env:SSH_CONNECTION = $env:SSH_TTY = $null
+            Mock Get-SwMotionSetting { $true }
+            Test-SwMotion $caps | Should -BeTrue
+            Mock Get-SwMotionSetting { $false }
+            Test-SwMotion $caps | Should -BeFalse
+            $env:SHELLWAVE_MOTION = 'on'
+            Test-SwMotion $caps | Should -BeTrue
+            $env:SHELLWAVE_MOTION = 'off'
+            Mock Get-SwMotionSetting { $true }
+            Test-SwMotion $caps | Should -BeFalse
+            $env:SHELLWAVE_MOTION = 'on'
+            $env:SSH_CONNECTION = 'test'
+            Test-SwMotion $caps | Should -BeFalse
+            $env:SSH_CONNECTION = $null
+            $caps.vt = $false
+            Test-SwMotion $caps | Should -BeFalse
+        } finally { $env:SHELLWAVE_MOTION = $saved; $env:SSH_CONNECTION = $env:SSH_TTY = $null }
     }
 
     It 'falls back safely without VT, keys or RawUI dimensions' {
@@ -136,7 +194,7 @@ Describe 'ShellWave rendering' {
     }
 
     It 'provides all three glyph tiers' {
-        foreach ($name in 'ok','warn','error','info','selected','empty','pointer','line') {
+        foreach ($name in 'ok','warn','error','info','selected','empty','pointer','line','strong','active','inactive','more') {
             Get-SwGlyph $name @{glyphs='ascii'} | Should -Match '^[ -~]+$'
             Get-SwGlyph $name @{glyphs='unicode'} | Should -Not -BeNullOrEmpty
         }
