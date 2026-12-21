@@ -17,7 +17,16 @@
         }
         Expand-Archive -LiteralPath $zip -DestinationPath $source
         & "$source\install.ps1" -SourcePath $source -Scope User
-        'ShellWave CLI 0.3.0 installed. Open a new terminal and run shellwave version.'
+        # The v0.3.0 ZIP updates the saved user PATH only. Preserve this shell's
+        # existing entries, including virtual environments and temporary tools.
+        $bin = Join-Path $env:LOCALAPPDATA 'Programs\ShellWaveCLI'
+        if (![IO.File]::Exists("$bin\shellwave.cmd")) { throw 'ShellWave CLI launcher missing after installation.' }
+        $entries = foreach ($part in ($env:Path -split ';')) { $part.Trim().Trim('"').TrimEnd('\') }
+        if ($bin -notin $entries) {
+            if ($env:Path) { $env:Path = $env:Path.TrimEnd(';') + ';' + $bin }
+            else { $env:Path = $bin }
+        }
+        'ShellWave CLI 0.3.0 installed. Run shellwave version or shellwave in this terminal.'
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force
     }

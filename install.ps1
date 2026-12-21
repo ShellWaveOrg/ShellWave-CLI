@@ -123,6 +123,12 @@
             throw
         }
         if ([IO.Directory]::Exists($backup)) { [IO.Directory]::Delete($backup, $true) }
+        # Registry changes do not refresh the PowerShell process running this script.
+        $entries = foreach ($part in ($env:Path -split ';')) { $part.Trim().Trim('"').TrimEnd('\') }
+        if ($destination -notin $entries) {
+            if ($env:Path) { $env:Path = $env:Path.TrimEnd(';') + ';' + $destination }
+            else { $env:Path = $destination }
+        }
     } finally {
         if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     }

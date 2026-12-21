@@ -159,8 +159,8 @@ Describe 'Launcher bootstrap and shim' {
     It 'resolves the extensionless command to the shim in the repository and installation' {
         $env:PATH = "$root;$env:PATH"
         (Get-Command shellwave).Path | Should -Be (Join-Path $root 'shellwave.cmd')
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
         & $installer -SourcePath $release
-        $env:PATH = "$target;$env:PATH"
         $env:SHELLWAVE_PS = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         (Get-Command shellwave).Path | Should -Be (Join-Path $target 'shellwave.cmd')
         $line = shellwave version
@@ -235,12 +235,16 @@ function Get-SwConsoleInfo {
         Test-Path $target | Should -BeFalse
     }
     It 'skips filesystem and network work on dry runs' {
+        $before = $env:Path
         & $installer -WhatIf
+        $env:Path | Should -BeExactly $before
         Test-Path $target | Should -BeFalse
     }
     It 'installs twice, adds PATH once and rolls back failures' {
+        $before = $env:Path
         & $installer -SourcePath $release
         & $installer -SourcePath $release
+        $env:Path | Should -BeExactly ($before.TrimEnd(';') + ';' + $target)
         $fakeKey.Path | Should -Be ("%SystemRoot%\System32;" + $target)
         Test-Path "$target/src/Arguments.ps1" | Should -BeTrue
         foreach ($file in 'LICENSE','NOTICE') {
@@ -249,7 +253,9 @@ function Get-SwConsoleInfo {
         Set-Content "$target/ShellWave.psm1" 'prior version'
         $fakeKey.Path = 'old'
         $fakeKey.Fail = $true
+        $env:Path = $before
         { & $installer -SourcePath $release } | Should -Throw '*PATH failure*'
+        $env:Path | Should -BeExactly $before
         Get-Content "$target/ShellWave.psm1" | Should -Be 'prior version'
     }
     It 'bootstraps from script text with a mocked download and registry' {
