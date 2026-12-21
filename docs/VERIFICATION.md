@@ -1,3 +1,22 @@
+# ShellWave CLI 0.4.0 local preview verification
+
+Local Windows x64 checks on 20 December 2026. The public installer remains on 0.3.0.
+
+| Check | Windows PowerShell 5.1.26100.10248 | PowerShell 7.4.22 |
+| --- | --- | --- |
+| Pester 5.7.1 | 258 passed, no failures or skips | 258 passed, no failures or skips |
+| PSScriptAnalyzer and UTF-8 BOM | 45 files, zero findings | 45 files, zero findings |
+| Packaged interactive version, first line | 311 ms | 374 ms |
+| Resize, direct navigation, help, selection, q and Ctrl+C | Passed | Passed |
+| Plain ASCII with color off | Passed | Passed |
+| Foreground and Herdr session fixtures | Passed | Passed |
+| ZIP smoke, direct inventory and updater validation | Passed | Passed |
+| Server Core | Windows engine unavailable | Windows engine unavailable |
+
+The 5.1 startup check through cmd.exe measured 175 ms to first stdout. Timings are individual local measurements. The [pseudoconsole test](../verification/Test-Terminal.ps1) also checks for full clears and banner redraws during navigation. In an 80×24 Windows pseudoconsole, moving down one item on Install produced 71 characters of output compared with 634 before the change. These counts include terminal control sequences. Idle output was zero over a 400 ms sample.
+
+The session checks used fixture agents and a local Herdr executable. The legacy console rectangle was tested with a simulated RawUI. No live sign-ins, publication or hosted CI run were part of this check.
+
 # ShellWave CLI 0.3.0 verification
 
 Local Windows x64 build 26300, 20 December 2026. These results describe the unsigned 0.3.0 snapshot. Check the [Quality workflow](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/workflows/quality.yml) for current hosted results.

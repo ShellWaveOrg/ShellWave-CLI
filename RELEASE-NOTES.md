@@ -1,3 +1,10 @@
+# ShellWave CLI 0.4.0 (unreleased)
+
+* The dashboard keeps the banner and keyboard hints in place. On VT terminals, selection changes and progress updates repaint only changed rows. Older consoles receive one complete screen per update.
+* A new wave and four-line wordmark adapt to plain ASCII, box drawing and Unicode. Wider lettering starts at 100 columns. The palette uses brighter blues and mint highlights.
+* Press **1–7** to jump to a page, including **7** for Sessions. Read-only discovery on Dashboard, Doctor and Sessions remembers the destination. Press **Esc** to cancel a pending switch.
+* Use the project checkout to test this build. The public installer still targets 0.3.0.
+
 # ShellWave CLI 0.3.0 (unsigned preview)
 
 After the [PowerShell one-liner](README.md#install-from-powershell), run `shellwave version` in the same window. After a manual ZIP installation, open a new PowerShell window from Start first. When you see `ShellWave CLI 0.3.0`, run `shellwave` to open the dashboard. If the command is unrecognized, [refresh the current window's PATH](README.md#shellwave-is-not-recognized).

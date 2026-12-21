@@ -1,6 +1,6 @@
 # Agent sessions on Windows
 
-ShellWave CLI 0.3.0 opens installed Windows agents in your current console or in a persistent [Herdr workspace](https://herdr.dev/tui/docs/windows-beta/). Herdr is optional. The CLI does not install agents, grant permissions, run account setup automatically or open a network listener.
+ShellWave CLI opens installed Windows agents in your current console or in a persistent [Herdr workspace](https://herdr.dev/tui/docs/windows-beta/). Herdr is optional. The CLI does not install agents, grant permissions, run account setup automatically or open a network listener.
 
 ## Sign in
 
@@ -59,7 +59,7 @@ Each managed launch creates a workspace in a dedicated local Herdr session. Shel
 
 ## Dashboard
 
-Use Left from Dashboard to reach Sessions. Press **a** to cycle agents, **d** to choose a directory and **b** to switch backends. Use **s** for account status, **l** for login or **n** to start. Select a row with j/k or the arrows, then press Enter to attach, **r** to resume, **x** to close or **f** to refresh. Confirm prompts with **y**. Quitting ShellWave leaves managed sessions running.
+Press **7** in 0.4.0 or use Left from Dashboard to reach Sessions. Press **a** to cycle agents, **d** to choose a directory and **b** to switch backends. Use **s** for account status, **l** for login or **n** to start. Select a row with j/k or the arrows, then press Enter to attach, **r** to resume, **x** to close or **f** to refresh. Confirm prompts with **y**. Quitting ShellWave leaves managed sessions running.
 
 ## OpenCode and Herdr
 

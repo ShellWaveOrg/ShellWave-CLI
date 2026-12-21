@@ -1,6 +1,6 @@
 # Draft only. Requires a standalone CLI MSI. Do not use the Desktop or Connect MSI.
 PackageIdentifier: ShellWave.CLI
-PackageVersion: 0.3.0
+PackageVersion: 0.4.0
 PackageLocale: en-US
 Publisher: REPLACE_WITH_APPROVED_PUBLISHER
 PackageName: ShellWave CLI

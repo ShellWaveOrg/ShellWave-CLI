@@ -4,6 +4,21 @@
 
 }
 
+Describe 'Terminal row updates' {
+    It 'clears stale tails and invalidates the entire viewport on a fresh screen' {
+        $caps = @{ vt=$true }
+        $esc = [char]27
+        $rows = @('one','','x')
+        Format-SwScreenUpdate $rows @('one','two','xyz') $caps | Should -BeExactly "$esc[2;1H$esc[K$esc[3;1Hx$esc[K"
+        Format-SwScreenUpdate $rows $null $caps | Should -BeExactly "$esc[1;1Hone$esc[K$esc[2;1H$esc[K$esc[3;1Hx$esc[K"
+    }
+    It 'clips wide paths and surrogate pairs after removing terminal controls' {
+        $caps = @{ vt=$false }
+        Format-SwText "a$([char]27)[2J東京b" -Capabilities $caps -Limit 4 | Should -BeExactly 'a東'
+        Format-SwText ('a' + [char]::ConvertFromUtf32(128512)) -Capabilities $caps -Limit 2 | Should -BeExactly 'a'
+    }
+}
+
 Describe 'ShellWave console capabilities' {
     BeforeEach {
         $savedEnv = @{}
@@ -168,6 +183,22 @@ Describe 'Legacy console screen preservation' {
         $legacy = @{ ui = $ui; visible = $false }
         Mock Get-SwLegacyConsole { $legacy }
         Mock Invoke-SwCursorVisibility { }
+    }
+
+    It 'paints the entire legacy viewport once without a separate erase or idle writes' {
+        $ui | Add-Member ScriptMethod NewBufferCellArray {
+            param($Lines,$Foreground,$Background)
+            if ($Foreground -ne $this.ForegroundColor -or $Background -ne $this.BackgroundColor) { throw 'Unexpected palette.' }
+            return ,([System.Management.Automation.Host.BufferCell[,]]::new($Lines.Count,$Lines[0].Length))
+        }
+        $null = Get-SwControl enter $script:legacyCaps
+        $rows = @('') + @('Hello') * 23
+        Write-SwScreen $rows $null $script:legacyCaps
+        Write-SwScreen $rows $rows $script:legacyCaps
+        $ui.Writes.Count | Should -Be 2
+        $ui.Writes[1].value.GetLength(0) | Should -Be 24
+        $ui.Writes[1].value.GetLength(1) | Should -Be 80
+        $null = Get-SwControl leave $script:legacyCaps
     }
 
     It 'restores the original cells, position and cursor visibility <initial>' -ForEach @(
