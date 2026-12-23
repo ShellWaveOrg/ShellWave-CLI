@@ -4,6 +4,28 @@
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         throw 'ShellWave requires FullLanguage mode.'
     }
+    # The installer and the shellwave command run script files. Stop before
+    # downloading if Windows would block them. Never change the policy here.
+    $policy = try { "$(Get-ExecutionPolicy)" } catch { '' }
+    if ($policy -in 'Restricted','AllSigned') {
+        $managed = Get-ExecutionPolicy -List | Where-Object {
+            "$($_.Scope)" -in 'MachinePolicy','UserPolicy' -and "$($_.ExecutionPolicy)" -ne 'Undefined'
+        }
+        if ($managed) {
+            throw "ShellWave CLI was not installed. Your organization's PowerShell policy ($policy) blocks it. Ask your administrator."
+        }
+        if ($policy -eq 'AllSigned') {
+            throw 'ShellWave CLI was not installed. This PC only runs signed scripts, and this preview is unsigned. Wait for a signed release.'
+        }
+        throw @'
+ShellWave CLI was not installed. PowerShell is set to block scripts on this PC.
+To allow local scripts for your Windows account, run this command and answer Y if asked:
+
+    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+Then run the install command again.
+'@
+    }
     $url = 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.4.0/ShellWave.CLI-0.4.0-x64.zip'
     $expected = 'AAB4DB7D06DF0006D5FD3C5A1BBEAC80FD45F2D247DBFB02A1ACA51A6528605C'
     $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))

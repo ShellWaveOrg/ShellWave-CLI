@@ -8,6 +8,8 @@
         $env:LOCALAPPDATA = Join-Path $TestDrive 'Local Profile'
         $env:Path = "$TestDrive\session-only;$env:Path"
         $result = @{}
+        # Pin the policy the script sees so results don't depend on the test host.
+        Mock Get-ExecutionPolicy { 'RemoteSigned' }
         Mock Invoke-WebRequest {
             $result.url = $Uri
             $result.work = Split-Path $OutFile
@@ -28,6 +30,34 @@
     AfterEach {
         $env:Path = $script:previousPath
         $env:LOCALAPPDATA = $script:previousLocal
+    }
+    It 'stops before downloading and explains how to allow scripts when the policy is Restricted' {
+        Mock Get-ExecutionPolicy { 'Restricted' }
+        Mock Get-ExecutionPolicy { [pscustomobject]@{ Scope='MachinePolicy'; ExecutionPolicy='Undefined' } } -ParameterFilter { $List }
+        { & $bootstrap } | Should -Throw '*Set-ExecutionPolicy -Scope CurrentUser RemoteSigned*'
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+    It 'waits for a signed release when the policy is AllSigned' {
+        Mock Get-ExecutionPolicy { 'AllSigned' }
+        Mock Get-ExecutionPolicy { [pscustomobject]@{ Scope='LocalMachine'; ExecutionPolicy='AllSigned' } } -ParameterFilter { $List }
+        { & $bootstrap } | Should -Throw '*Wait for a signed release*'
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+    It 'refers to the administrator when <Scope> sets <Policy>' -TestCases @(
+        @{ Scope='MachinePolicy'; Policy='Restricted' }
+        @{ Scope='UserPolicy'; Policy='AllSigned' }
+    ) {
+        param($Scope, $Policy)
+        $managedScope = $Scope
+        $managedPolicy = $Policy
+        Mock Get-ExecutionPolicy { $managedPolicy }
+        Mock Get-ExecutionPolicy { [pscustomobject]@{ Scope=$managedScope; ExecutionPolicy=$managedPolicy } } -ParameterFilter { $List }
+        { & $bootstrap } | Should -Throw '*Ask your administrator*'
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+    It 'continues when the policy cannot be read' {
+        Mock Get-ExecutionPolicy { throw 'Module unavailable' }
+        { & $bootstrap } | Should -Throw '*checksum mismatch*'
     }
     It 'rejects a mismatched download before extracting and cleans up' {
         $before = $env:Path

@@ -2,6 +2,8 @@
 
 To install or upgrade for your Windows account, quit ShellWave and run the [PowerShell one-liner](README.md#install-from-powershell). When `shellwave version` shows `ShellWave CLI 0.4.0`, run `shellwave` to open the dashboard.
 
+**Public installer update, 23 December 2026.** The one-liner now checks the PowerShell execution policy before downloading. If scripts are blocked, it explains [how to allow local scripts](README.md#powershell-blocks-scripts). The v0.4.0 ZIP is unchanged.
+
 * The dashboard now opens on your agents and sessions. It shows which agents are installed, which sessions are running, the project each one belongs to and anything that needs attention. Desktop and Connect moved to a single line below.
 * Press **Enter** on an agent or session to open it in Sessions. ShellWave checks the inventory again and asks before it starts or attaches.
 * Sessions shows the agent, project and next action together, and puts running sessions first. The list stays on screen while it refreshes.

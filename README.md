@@ -10,11 +10,13 @@ This is an **unsigned preview**. The CLI, TUI, module, installer and tests are o
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
 
-**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.4.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.4.0) against the SHA-256 in the [bootstrap source](https://github.com/ShellWaveOrg/ShellWave-CLI/blob/v0.4.0/get.ps1).
+**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.4.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.4.0) against the SHA-256 in the [bootstrap source](get.ps1).
 
 ```powershell
 irm https://shellwave.org/install.ps1 | iex
 ```
+
+If PowerShell blocks scripts, [allow local scripts](#powershell-blocks-scripts) and run the install command again.
 
 **2. Check the installation in the same PowerShell window.**
 
@@ -31,6 +33,16 @@ shellwave
 ```
 
 Press `q` to quit. Run `shellwave auth list` to see which agents are installed. For manual or machine-wide installation, see [Install the CLI](#install-the-cli).
+
+### PowerShell blocks scripts
+
+Windows PowerShell 5.1 blocks script files by default on Windows clients. The public installer checks this before downloading and never changes the setting. To allow local scripts for your Windows account, run this command and answer **Y** if asked. Then run the install command again.
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+Scripts marked as downloaded still need a trusted signature. If your organization manages this setting, ask your administrator. If your PC only runs signed scripts, wait for a signed release.
 
 ### ShellWave is not recognized
 
