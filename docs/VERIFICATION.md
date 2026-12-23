@@ -1,3 +1,21 @@
+# ShellWave CLI 0.4.1 verification
+
+Windows x64 checks on 23 December 2026. ZIP results are for the published `ShellWave.CLI-0.4.1-x64.zip`, SHA-256 `87583778D4734AA6D3A3D760BE35F3C3FFAA270235CCBC1737499E2D9351C7A9`. It was built from a clean clone of commit `f051c1d`. Apart from the version number, `src/Entry.ps1` is the only file in it that changed since 0.4.0.
+
+| Check | Windows PowerShell 5.1.26100.10248 | PowerShell 7.4.22 |
+| --- | --- | --- |
+| Pester 5.7.1 | 282 passed, no failures or skips | 282 passed, no failures or skips |
+| PSScriptAnalyzer and UTF-8 BOM | 46 files, zero findings | 46 files, zero findings |
+| Packaged interactive version, first line | 291 ms | 418 ms |
+| Resize, direct navigation, help, selection, q and Ctrl+C from the ZIP | Passed | Passed |
+| Foreground and Herdr 0.9.5 session fixtures from the ZIP | Passed | Passed |
+| ZIP smoke, direct inventory and updater validation | Passed | Passed |
+| Server Core LTSC 2025 container, [GitHub Actions](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/51372012298) | Passed | Passed |
+
+A new test starts the 5.1 launcher with PowerShell 7's module folders in `PSModulePath`. It failed in both editions before the fix and passes after it. With `SHELLWAVE_PS` set to 5.1, `doctor` and `self-update --what-if` also ran from a PowerShell 7.7.1 window on the development checkout. No live update or MSI install was part of these checks.
+
+The 5.1 startup check through cmd.exe measured 230 ms to first stdout with the fix and 216 ms without it. The limit is 500 ms. Timings are local measurements and vary with machine load.
+
 # ShellWave CLI 0.4.0 verification
 
 Windows x64 checks on 21 December 2026. ZIP results are for the published `ShellWave.CLI-0.4.0-x64.zip`, SHA-256 `AAB4DB7D06DF0006D5FD3C5A1BBEAC80FD45F2D247DBFB02A1ACA51A6528605C`. It was built from a clean clone of commit `833d88c`.

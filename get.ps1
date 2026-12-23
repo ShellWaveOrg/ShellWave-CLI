@@ -26,8 +26,8 @@ To allow local scripts for your Windows account, run this command and answer Y i
 Then run the install command again.
 '@
     }
-    $url = 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.4.0/ShellWave.CLI-0.4.0-x64.zip'
-    $expected = 'AAB4DB7D06DF0006D5FD3C5A1BBEAC80FD45F2D247DBFB02A1ACA51A6528605C'
+    $url = 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.4.1/ShellWave.CLI-0.4.1-x64.zip'
+    $expected = '87583778D4734AA6D3A3D760BE35F3C3FFAA270235CCBC1737499E2D9351C7A9'
     $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work
     try {
@@ -48,7 +48,7 @@ Then run the install command again.
             if ($env:Path) { $env:Path = $env:Path.TrimEnd(';') + ';' + $bin }
             else { $env:Path = $bin }
         }
-        'ShellWave CLI 0.4.0 installed. Run shellwave version or shellwave in this terminal.'
+        'ShellWave CLI 0.4.1 installed. Run shellwave version or shellwave in this terminal.'
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force
     }
