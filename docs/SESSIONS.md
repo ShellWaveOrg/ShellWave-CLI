@@ -59,7 +59,7 @@ Each managed launch creates a workspace in a dedicated local Herdr session. Shel
 
 ## Dashboard
 
-The 0.4.0 dashboard lists each supported agent and your saved sessions, with running sessions first. Select a row and press **Enter** to open it in Sessions. For an installed agent, ShellWave then offers to start a session. For a running Herdr session, it offers to attach. Nothing starts until you press **y**.
+The 0.4.1 dashboard lists each supported agent and your saved sessions, with running sessions first. Select a row and press **Enter** to open it in Sessions. For an installed agent, ShellWave then offers to start a session. For a running Herdr session, it offers to attach. Nothing starts until you press **y**.
 
 Press **7** to open Sessions directly. Press **a** to change the agent, **d** to change the project and **b** to change where it runs. Use **s** to check the account, **l** to sign in or **n** to start. Select a row with j/k or the arrows, then press **Enter** to attach, **r** to resume, **x** to stop or **f** to refresh. Quitting ShellWave leaves managed sessions running.
 

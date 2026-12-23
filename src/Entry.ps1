@@ -41,6 +41,11 @@ try {
         Write-SwLog -Event start -Fields @{ command='version'; arguments=@() }
         Write-SwLog -Event end -Fields @{ command='version'; exitCode=$code; changed=$false }
     } else {
+        # cmd.exe passes PowerShell 7's own module folder on to 5.1, which cannot load those built-in modules.
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            $env:PSModulePath = @($env:PSModulePath -split ';' |
+                Where-Object { ![IO.File]::Exists("$_\..\pwsh.dll") }) -join ';'
+        }
         Import-Module -Name $manifestPath -ErrorAction Stop
         $code = Invoke-SwCli -Arguments $args -Root $cliRoot
     }

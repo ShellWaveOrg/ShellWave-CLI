@@ -1,6 +1,6 @@
 # Command reference
 
-Run `shellwave help` for syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. In 0.4.0 press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs or **7** Sessions. Tab, Shift+Tab and the left and right arrows also switch pages.
+Run `shellwave help` for syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. In 0.4.1 press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs or **7** Sessions. Tab, Shift+Tab and the left and right arrows also switch pages.
 
 Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 

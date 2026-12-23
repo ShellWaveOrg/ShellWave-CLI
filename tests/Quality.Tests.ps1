@@ -55,7 +55,7 @@
     It 'returns version without decoration' {
         $value = Invoke-QualityCli '--json version' 0
         $value.command | Should -BeExactly 'version'
-        $value.data.version | Should -BeExactly '0.4.0'
+        $value.data.version | Should -BeExactly '0.4.1'
     }
 
     It 'exposes agent inventory and session preview in one JSON document' {

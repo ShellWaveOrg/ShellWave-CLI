@@ -1,3 +1,7 @@
+# ShellWave CLI 0.4.1 (unreleased)
+
+* Commands no longer fail when `SHELLWAVE_PS` selects Windows PowerShell 5.1 and you start ShellWave from PowerShell 7. This affected `doctor`, `self-update` and direct MSI installs. Version 5.1 was picking up PowerShell 7's built-in modules.
+
 # ShellWave CLI 0.4.0 (unsigned preview)
 
 To install or upgrade for your Windows account, quit ShellWave and run the [PowerShell one-liner](README.md#install-from-powershell). When `shellwave version` shows `ShellWave CLI 0.4.0`, run `shellwave` to open the dashboard.

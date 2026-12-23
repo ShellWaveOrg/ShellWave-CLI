@@ -2,7 +2,7 @@
 
 From the checkout root run `.\build\New-Package.ps1`. It stages the shim, installer, module manifest and module at the archive root. The PowerShell entry point and command implementations live under src so that `shellwave` resolves to the same shim in every shell. The ZIP and a SHA-256 sidecar go to artifacts. Use `-OutputDirectory` for a separate destination. The build never signs, installs or publishes.
 
-The runtime archive must contain `LICENSE` and `NOTICE` at its root. Preserve both files when redistributing. Build a separate source snapshot from a clean, reviewed commit. For example, use `git archive --format=zip --prefix=ShellWave.CLI-0.4.0/ --output=artifacts/ShellWave.CLI-0.4.0-source.zip HEAD`. Inspect the extracted snapshot for secrets, local paths and non-redistributable files. Keep history, credentials, build tools and test logs outside the snapshot. Use the runtime ZIP for updates.
+The runtime archive must contain `LICENSE` and `NOTICE` at its root. Preserve both files when redistributing. Build a separate source snapshot from a clean, reviewed commit. For example, use `git archive --format=zip --prefix=ShellWave.CLI-0.4.1/ --output=artifacts/ShellWave.CLI-0.4.1-source.zip HEAD`. Inspect the extracted snapshot for secrets, local paths and non-redistributable files. Keep history, credentials, build tools and test logs outside the snapshot. Use the runtime ZIP for updates.
 
 ## Release checklist for the publisher
 

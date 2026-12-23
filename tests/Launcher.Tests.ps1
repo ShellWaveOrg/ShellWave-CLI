@@ -137,7 +137,7 @@ Describe 'Launcher bootstrap and shim' {
     }
     BeforeEach {
         $saved = @{}
-        foreach ($key in 'PATH','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256') {
+        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256') {
             $saved[$key] = [Environment]::GetEnvironmentVariable($key)
         }
         $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -220,6 +220,37 @@ function Get-SwConsoleInfo {
         $line = & "$release/shellwave.cmd" apply 'with space.json' --json
         $LASTEXITCODE | Should -Be 4
         $line | Should -BeExactly 'apply|with space.json|--json'
+    }
+    It 'uses the built-in 5.1 modules when cmd passes on PowerShell 7 module folders' {
+        # Model a PowerShell 7 folder so the check runs the same in either test host.
+        $seven = Join-Path $TestDrive 'PowerShell 7'
+        $custom = Join-Path $TestDrive 'Custom Modules'
+        $exports = @{ Security="CmdletsToExport='Get-ExecutionPolicy'"; Utility="FunctionsToExport=@()" }
+        foreach ($name in $exports.Keys) {
+            $folder = "$seven\Modules\Microsoft.PowerShell.$name"
+            $null = New-Item -ItemType Directory -Path $folder -Force
+            Set-Content "$folder\Microsoft.PowerShell.$name.psd1" "@{ModuleVersion='7.0.0.0';PowerShellVersion='7.0';$($exports[$name])}"
+        }
+        $null = New-Item -ItemType Directory -Path $custom
+        Set-Content "$seven\pwsh.dll" 'fixture'
+        $mixed = Join-Path $TestDrive 'mixed hosts'
+        Copy-Item -LiteralPath $release -Destination $mixed -Recurse
+        Set-Content "$mixed/ShellWave.psm1" 'function Invoke-SwCli { param([string[]]$Arguments,$Root)
+            $ErrorActionPreference = "Stop"
+            $version = (Import-PowerShellDataFile "$Root\ShellWave.psd1").ModuleVersion
+            $digest = (Get-FileHash "$Root\ShellWave.psd1").Hash.Length
+            [Console]::WriteLine("$(Get-ExecutionPolicy)|$version|$digest|$env:PSModulePath")
+            return 0 }'
+        $env:SHELLWAVE_PS = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $env:PSModulePath = "$seven\Modules;$custom;$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+        $line = & "$mixed/shellwave.cmd" doctor
+        $LASTEXITCODE | Should -Be 0
+        $policy, $version, $digest, $folders = $line -split '\|'
+        $policy | Should -Not -BeNullOrEmpty
+        $version | Should -BeExactly '1.23.4'
+        $digest | Should -Be 64
+        $folders -split ';' | Should -Not -Contain "$seven\Modules"
+        $folders -split ';' | Should -Contain $custom
     }
     It 'rejects constrained language before importing the module' {
         $hostExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
