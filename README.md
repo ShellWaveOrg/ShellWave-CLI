@@ -32,6 +32,8 @@ You should see `ShellWave CLI 0.4.1`. If PowerShell says **“The term 'shellwav
 shellwave
 ```
 
+**Prefer [Scoop](https://scoop.sh)?** Use the [ShellWave bucket](https://github.com/ShellWaveOrg/scoop-shellwave) to install, update and uninstall the CLI. Update it with `scoop update shellwave-cli`, not `shellwave self-update`.
+
 Press `q` to quit. Run `shellwave auth list` to see which agents are installed. For manual or machine-wide installation, see [Install the CLI](#install-the-cli).
 
 ### PowerShell blocks scripts
