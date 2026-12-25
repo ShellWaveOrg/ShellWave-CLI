@@ -243,15 +243,40 @@ function Read-SwPipedText {
     return $text
 }
 
+function Read-SwFileEnd {
+    param([string]$Path,[int]$Limit)
+    # Another program may still be writing a log, so share it.
+    $stream = [IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]'ReadWrite,Delete')
+    try {
+        $store = [IO.MemoryStream]::new()
+        $mark = "$($stream.ReadByte()) $($stream.ReadByte())"
+        $start = [Math]::Max(0,$stream.Length - $Limit)
+        # Start on a whole character, or the decoder would misread everything after it.
+        if ($start -and $mark -in '255 254','254 255') {
+            foreach ($byte in $mark -split ' ') { $store.WriteByte([byte]$byte) }
+            $start += $start % 2
+        } elseif ($start) {
+            $stream.Position = $start
+            while ($start -lt $stream.Length -and ($stream.ReadByte() -band 0xC0) -eq 0x80) { $start++ }
+        }
+        $stream.Position = $start
+        $stream.CopyTo($store)
+        return ,$store.ToArray()
+    } finally { $stream.Dispose() }
+}
+
 function Read-SwTextFile {
-    param([string]$Path,[string]$Base,[int]$Limit=1MB)
+    param([string]$Path,[string]$Base,[int]$Limit=1MB,[switch]$Tail)
+    # Tail returns the end of a large file instead of refusing it.
     if (![IO.Path]::IsPathRooted($Path)) { $Path = [IO.Path]::Combine($Base,$Path) }
     try { $file = [IO.FileInfo]::new([IO.Path]::GetFullPath($Path)) }
     catch { throw '2: Choose an existing text file.' }
     if (!$file.Exists) { throw '2: Choose an existing text file.' }
-    if ($file.Length -gt $Limit) { throw "2: That file is larger than $([int]($Limit / 1KB)) KB. Send a smaller part." }
-    try { $bytes = [IO.File]::ReadAllBytes($file.FullName) }
-    catch { throw '2: Cannot read that file. Check that it is not open elsewhere.' }
+    if (!$Tail -and $file.Length -gt $Limit) { throw "2: That file is larger than $([int]($Limit / 1KB)) KB. Send a smaller part." }
+    try {
+        if ($Tail) { $bytes = Read-SwFileEnd -Path $file.FullName -Limit $Limit }
+        else { $bytes = [IO.File]::ReadAllBytes($file.FullName) }
+    } catch { throw '2: Cannot read that file. Check that it is not open elsewhere.' }
     return ConvertFrom-SwTextByte -Bytes $bytes
 }
 

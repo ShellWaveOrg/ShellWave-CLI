@@ -1,0 +1,302 @@
+﻿Describe 'Explain command' {
+    BeforeAll {
+        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
+        Enter-SwFixture
+        function Get-Seen { param([string]$Agent='claude') [IO.File]::ReadAllText("$env:SWFAKE_LOG\$Agent.prompt.txt") }
+    }
+    AfterAll { Exit-SwFixture }
+    BeforeEach { Remove-Item "$env:SWFAKE_LOG\*" }
+    AfterEach { $env:SWFAKE_MODE = $env:SWFAKE_TEXT = $null }
+
+    It 'sends the text as material, without tools or a project' {
+        $result = Invoke-SwTestCommand -Words 'explain','error','MSB1003','--agent','claude'
+        $result.exitCode | Should -Be 0
+        $result.command | Should -Be explain
+        $result.changed | Should -BeFalse
+        $result.data.text | Should -BeExactly 'Answer from claude'
+        $result.data.access | Should -Be text
+        $result.data.redactions | Should -Be 0
+        $result.message | Should -Match 'removed before sending: 0\.'
+        $seen = Get-Seen
+        $seen | Should -Match 'What happened\nMost likely cause\nWhat to try'
+        $seen | Should -Match 'changes the system'
+        $seen | Should -Match '(?s)<shellwave-error>\nerror MSB1003\n</shellwave-error>'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.args.txt") | Should -Match '--tools\n\n'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.cwd.txt") | Should -Not -Be $work
+    }
+
+    It 'treats words as a note when a file or a pipe supplies the log' {
+        [IO.File]::WriteAllText("$work\build.log","$([char]27)[31mfile body$([char]27)[0m")
+        $null = Invoke-SwTestCommand -Words 'explain','started','today','--file','build.log' -Piped 'piped body'
+        $seen = Get-Seen
+        $seen | Should -Match 'The person adds: started today'
+        $seen | Should -Match '(?s)<shellwave-file>\nfile body\n</shellwave-file>.*<shellwave-input>\npiped body\n</shellwave-input>'
+        $seen | Should -Not -Match 'shellwave-error'
+    }
+
+    It 'removes secrets everywhere before sending and counts them' {
+        [IO.File]::WriteAllText("$work\secret.log","start`npassword=FILESECRET1`nend")
+        $result = Invoke-SwTestCommand -Words 'explain','why','secret=WORDSECRET1','--file','secret.log' -Piped 'Authorization: Bearer PIPESECRET1'
+        $result.data.redactions | Should -Be 3
+        $result.message | Should -Match 'removed before sending: 3\.'
+        Get-Seen | Should -Not -Match 'SECRET1'
+        Get-Seen | Should -Match 'start\npassword=\[removed-by-shellwave\]\nend'
+    }
+
+    It 'removes <name>' -TestCases @(
+        @{name='an OpenAI style key';text='key sk-proj-abcDEF0123456789abcd used';keep='key * used'}
+        @{name='a GitHub token';text='ghp_abcdefghijklmnopqrstuvwxyz0123456789';keep='*'}
+        @{name='a fine-grained GitHub token';text='x github_pat_11ABCDEFG0abcdefghij_xyz y';keep='x * y'}
+        @{name='an AWS key';text='id AKIAIOSFODNN7EXAMPLE';keep='id *'}
+        @{name='a Slack token';text='xoxb-123456789012-abcdef';keep='*'}
+        @{name='a JWT';text='got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc-DEF_123 end';keep='got * end'}
+        @{name='a bearer value';text='sent bearer abc123def456 ok';keep='sent bearer * ok'}
+        @{name='an authorization header';text="Authorization: Basic dXNlcjpwYXNz`nnext";keep="Authorization: *`nnext"}
+        @{name='a header inside a command';text='curl -H "Authorization: token abc" https://example.com';keep='curl -H "Authorization: *" https://example.com'}
+        @{name='a JSON header';text='{"Authorization":"Bearer abc","a":1}';keep='{"Authorization":"*","a":1}'}
+        @{name='a cookie';text="Set-Cookie: sid=abc; Path=/`nnext";keep="Set-Cookie: *`nnext"}
+        @{name='a connection string';text='Server=db;User Id=sa;Pwd=p@ss,1;Timeout=5';keep='Server=db;User Id=sa;Pwd=*;Timeout=5'}
+        @{name='an environment line';text='DB_PASSWORD=hunter2';keep='DB_PASSWORD=*'}
+        @{name='a JSON value';text='{"password": "a \"b\" c", "x": 1}';keep='{"password": *, "x": 1}'}
+        @{name='escaped JSON';text='{\"client_secret\":\"abc\",\"x\":1}';keep='{\"client_secret\":*,\"x\":1}'}
+        @{name='an unclosed quote';text='password="abc def';keep='password=* def'}
+        @{name='an API key';text="api key: abc`nX-Api-Key: def";keep="api key: *`nX-Api-Key: *"}
+        @{name='an AWS secret';text='aws_secret_access_key = abc/def+1';keep='aws_secret_access_key = *'}
+        @{name='an XML value';text='<password>abc</password> x';keep='<password>* x'}
+        @{name='a PowerShell parameter';text='Connect-Thing -Password hunter2 -Name x';keep='Connect-Thing -Password * -Name x'}
+        @{name='a secure string';text="ConvertTo-SecureString 'a b' -AsPlainText";keep='ConvertTo-SecureString * -AsPlainText'}
+        @{name='a token setting';text='GITHUB_TOKEN=abc12345';keep='GITHUB_TOKEN=*'}
+        @{name='credentials in a URL';text='clone https://me:p%40ss@example.com/x.git';keep='clone https://*@example.com/x.git'}
+        @{name='a signed URL';text='https://a.example/x?sv=1&sig=ab%2Fc&se=2';keep='https://a.example/x?sv=1&sig=*&se=2'}
+        @{name='a private key';text="a`n-----BEGIN RSA PRIVATE KEY-----`nMIIabc`n-----END RSA PRIVATE KEY-----`nb";keep="a`n*`nb"}
+        @{name='an unfinished private key';text="-----BEGIN PRIVATE KEY-----`n$('A' * 64)`n$('B' * 64)`nnext line";keep="*`nnext line"}
+    ) {
+        param($text,$keep)
+        $part = Get-SwExplainPart -Text $text
+        $part.text | Should -BeExactly $keep.Replace('*',$script:SwRedactionMark)
+        $part.redactions | Should -Be ([regex]::Matches($keep,'\*').Count)
+        (Get-SwExplainPart -Text $part.text).text | Should -BeExactly $part.text
+    }
+
+    It 'keeps useful text: <text>' -TestCases @(
+        @{text='SyntaxError: Unexpected token: StringLiteral'}
+        @{text="Unexpected token '}' in expression or statement."}
+        @{text='Error: secret "db" not found'}
+        @{text='SecretNotFoundException: the vault is empty'}
+        @{text='WWW-Authenticate: Bearer realm="x"'}
+        @{text='git clone ssh://git@github.com/a/b'}
+        @{text='GET http://localhost:3000/@vite/client 404'}
+        @{text='Login failed for user ''sa''. password=""'}
+        @{text='Tests pass: 12, fail: 1'}
+        @{text='Connect-Thing -Password $password'}
+    ) {
+        param($text)
+        $part = Get-SwExplainPart -Text $text
+        $part.text | Should -BeExactly $text
+        $part.redactions | Should -Be 0
+    }
+
+    It 'finds a secret split by terminal colors' {
+        (Get-SwExplainPart -Text "pass$([char]27)[31mword=hunter2").text | Should -BeExactly 'password=[removed-by-shellwave]'
+    }
+
+    It 'keeps the end of a large <kind> file that is still being written' -TestCases @(
+        @{kind='UTF-8';encoding='utf-8'},@{kind='UTF-16';encoding='utf-16'}
+    ) {
+        param($encoding)
+        $path = "$work\large.log"
+        $line = "caf$([char]0xE9) $([char]0x2603) step`n"
+        $writer = [IO.StreamWriter]::new($path,$false,[Text.Encoding]::GetEncoding($encoding))
+        try {
+            $writer.Write("FIRST`n" + ($line * 160000) + 'x password=hunter2 LAST')
+            $writer.Flush()
+            $result = Invoke-SwTestCommand -Words 'explain','--file','large.log'
+        } finally { $writer.Dispose() }
+        $result.exitCode | Should -Be 0 -Because $result.message
+        $result.data.truncated | Should -BeTrue
+        $result.message | Should -Match 'Only the last 64 KB'
+        $seen = Get-Seen
+        $seen.Length | Should -BeLessThan 68000
+        $seen | Should -Match "<shellwave-file>\n$line"
+        $seen | Should -Match 'LAST\n</shellwave-file>'
+        $seen | Should -Match 'Only the end of the log'
+        $seen | Should -Not -MatchExactly 'FIRST|hunter2'
+    }
+
+    It 'starts on a whole character at every cut' {
+        $path = "$work\cut.log"
+        foreach ($name in 'utf-8','utf-16','utf-16BE') {
+            $encoding = [Text.Encoding]::GetEncoding($name)
+            [IO.File]::WriteAllText($path,("$([char]0x2603)$([char]0xE9)" * 20),$encoding)
+            foreach ($limit in 20..32) {
+                Read-SwTextFile -Path $path -Base $work -Tail -Limit $limit | Should -Match "\A[$([char]0x2603)$([char]0xE9)]+\z"
+            }
+        }
+        { Read-SwTextFile -Path $path -Base $work -Limit 20 } | Should -Throw '2: *larger*'
+        [IO.File]::WriteAllText($path,'')
+        Read-SwTextFile -Path $path -Base $work -Tail | Should -BeNullOrEmpty
+    }
+
+    It 'plans without reading or sending anything' {
+        $result = Invoke-SwTestCommand -Words 'explain','boom','--what-if'
+        $result.exitCode | Should -Be 0
+        $result.data.status | Should -Be planned
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'refuses <words>' -TestCases @(
+        @{words=@('explain')},@{words=@('explain','x','--quiet')},@{words=@('explain','x','--cwd','.')},@{words=@('explain','x','--edit')}
+        @{words=@('explain','--file','none.log')},@{words=@('explain','--file','binary.log')},@{words=@('shell-init','x')},@{words=@('shell-init','--quiet')}
+    ) {
+        param($words)
+        [IO.File]::WriteAllBytes("$work\binary.log",[byte[]](65,0,1))
+        $result = Invoke-SwTestCommand -Words $words
+        $result.exitCode | Should -Be 2 -Because $result.message
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'reports a failed agent without native text' {
+        $env:SWFAKE_MODE = 'auth'
+        $result = Invoke-SwTestCommand -Words 'explain','password=hunter2'
+        $result.exitCode | Should -Be 1
+        $result.data.redactions | Should -Be 1
+        ConvertTo-Json $result -Depth 5 | Should -Not -Match 'example\.com|hunter2'
+    }
+
+    It 'keeps the error and the answer out of the log' {
+        $env:SWFAKE_TEXT = 'PRIVATE_ANSWER'
+        $null = Invoke-SwTestCommand -Words 'explain','PRIVATE_ERROR'
+        Get-ChildItem "$env:LOCALAPPDATA\ShellWave\cli\logs" -File | Get-Content -Raw | Should -Not -Match 'PRIVATE'
+    }
+}
+
+Describe 'Profile script' {
+    BeforeAll {
+        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
+        Enter-SwFixture
+        $text = (Invoke-SwTestCommand -Words 'shell-init').data.text
+        $path = "$work\shell-init.ps1"
+        [IO.File]::WriteAllText($path,$text)
+        # Tests must see only what a user's strict profile would see.
+        $runner = [powershell]::Create()
+        function Invoke-InShell {
+            param([string]$Script)
+            $runner.Commands.Clear()
+            $runner.Streams.ClearStreams()
+            $result = $runner.AddScript($Script).Invoke()
+            if ($runner.Streams.Error.Count) { throw "$($runner.Streams.Error[0])" }
+            return $result
+        }
+        function Get-Completion {
+            param([string]$Line,[int]$At=$Line.Length)
+            @(Invoke-InShell "(TabExpansion2 -inputScript '$($Line.Replace("'","''"))' -cursorColumn $At).CompletionMatches | ForEach-Object CompletionText")
+        }
+        $null = Invoke-InShell "Set-StrictMode -Version Latest; . '$path'; . '$path'; [IO.File]::ReadAllText('$path') | Invoke-Expression"
+        $null = [IO.Directory]::CreateDirectory("$env:LOCALAPPDATA\ShellWave\cli\prompts")
+        foreach ($name in 'fix-tests.md','plan.md','bad;name.md','other.txt') { [IO.File]::WriteAllText("$env:LOCALAPPDATA\ShellWave\cli\prompts\$name",'x') }
+    }
+    AfterAll {
+        $runner.Dispose()
+        Exit-SwFixture
+    }
+
+    It 'parses, stays ASCII and holds no user path' {
+        $problems = $null
+        $null = [Management.Automation.Language.Parser]::ParseInput($text,[ref]$null,[ref]$problems)
+        $problems | Should -BeNullOrEmpty
+        $text | Should -Not -Match '[^\x0a\x20-\x7e]'
+        $text | Should -Not -Match '[A-Za-z]:\\|<(options|values|words)>'
+        $text.Contains($env:USERNAME) | Should -BeFalse
+    }
+
+    It 'completes <line>' -TestCases @(
+        @{line='shellwave ex';expected='explain','export'}
+        @{line='cd x; shellwave.cmd shell';expected=@('shell-init')}
+        @{line='shellwave --json us';expected=@('usage')}
+        @{line='shellwave --log-level debug us';expected=@('usage')}
+        @{line='shellwave session st';expected='start','stop'}
+        @{line='shellwave session start g';expected='goose','grok'}
+        @{line='shellwave auth login ';expected='claude','codex','goose','grok','hermes','opencode'}
+        @{line='shellwave prompt ';expected='list','remove','save','show'}
+        @{line='shellwave prompt show ';expected='fix-tests','plan'}
+        @{line='shellwave ask "why not" --prompt p';expected=@('plan')}
+        @{line='shellwave ask hi --agent c';expected='claude','codex'}
+        @{line='shellwave compare hi --agents claude,co';expected=@('codex')}
+        @{line='shellwave install desktop c';expected=@('connect')}
+        @{line='shellwave config set provider w';expected=@('winget')}
+        @{line='shellwave ask --a';expected='--agent','--ascii'}
+        @{line='shellwave ask --agent codex --a';expected=@('--ascii')}
+        @{line='shellwave review --st';expected=@('--staged')}
+        @{line='shellwave --j';expected=@('--json')}
+    ) {
+        param($line,$expected)
+        (Get-Completion $line | Sort-Object) -join ' ' | Should -BeExactly (($expected | Sort-Object) -join ' ')
+    }
+
+    It 'offers options after a space and completes in the middle of a line' {
+        Get-Completion 'shellwave review ' | Should -Contain '--base'
+        Get-Completion 'shellwave review ' | Should -Not -Contain '--quiet'
+        Get-Completion 'shellwave rev --json' -At 13 | Should -Be 'review'
+    }
+
+    It 'leaves paths to PowerShell' {
+        [IO.File]::WriteAllText("$work\trace.log",'x')
+        $found = Invoke-InShell "Set-Location -LiteralPath '$work'; (TabExpansion2 'shellwave explain --file tr' 27).CompletionMatches | ForEach-Object CompletionText"
+        "$found" | Should -Match 'trace\.log'
+        Get-Completion 'shellwave ask -- --js' | Should -Not -Contain '--json'
+    }
+
+    It 'offers only words the parser accepts' {
+        $table = Get-SwCompletionTable
+        foreach ($name in (Get-SwCommandSpec).Keys) { $table.options.Contains($name) | Should -BeTrue }
+        $known = @($table.values.Keys)
+        foreach ($command in $table.options.Keys) {
+            foreach ($word in $table.options[$command] -split ' ') {
+                $problem = ''
+                # Only an option that takes a value complains about a missing one.
+                try { $null = ConvertFrom-SwArguments -Arguments 'version',$word } catch { $problem = $_.Exception.Message }
+                $problem | Should -Not -Match 'Unknown option'
+                ($problem -match 'Missing value') | Should -Be ($word -in $known) -Because $word
+            }
+        }
+        foreach ($line in 'config set logLevel debug','config set ascii true','auth logout hermes --yes','session start goose','install desktop connect') {
+            { ConvertFrom-SwArguments -Arguments ($line -split ' ') } | Should -Not -Throw
+        }
+    }
+
+    It 'sends the last error as UTF-8 and keeps the encoding setting' {
+        # The simulated agent stands in for shellwave and records its input.
+        [IO.File]::Copy("$work\agents\fixture.exe","$work\agents\shellwave.exe",$true)
+        $env:PATH = "$work\agents;$env:PATH"
+        $snow = [string][char]0x2603
+        $out = Invoke-InShell @"
+`$global:OutputEncoding = [Text.Encoding]::ASCII
+`$Error.Clear()
+function Test-Broken { Write-Error 'broken $snow thing' -Category InvalidData -ErrorAction SilentlyContinue }
+Test-Broken
+`$done = [Management.Automation.Runspaces.PipelineState]::Completed
+Add-History -InputObject ([pscustomobject]@{CommandLine='Test-Broken $snow';ExecutionStatus=`$done;StartExecutionTime=[datetime]::Now;EndExecutionTime=[datetime]::Now})
+Add-History -InputObject ([pscustomobject]@{CommandLine='explain-last';ExecutionStatus=`$done;StartExecutionTime=[datetime]::Now;EndExecutionTime=[datetime]::Now})
+`$null = explain-last --agent codex
+`$OutputEncoding.WebName
+"@
+        $out | Should -Be 'us-ascii'
+        $seen = [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.prompt.txt")
+        $seen | Should -Match "Error: broken $snow thing"
+        $seen | Should -Match 'Category: InvalidData'
+        $seen | Should -Match 'Position: At line:'
+        $seen | Should -Match 'Script stack trace:\r?\nat Test-Broken'
+        $seen | Should -Match "Last command line: Test-Broken $snow\s*\z"
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.args.txt") | Should -BeExactly "explain`n--agent`ncodex"
+    }
+
+    It 'explains errors stored as exceptions and says when there is none' {
+        $env:PATH = "$work\agents;$env:PATH"
+        $null = Invoke-InShell '$Error.Clear(); try { Invoke-Expression "if (" } catch { $null = $_ }; $null = $Error.Add((New-Object Management.Automation.RuntimeException "stored one")); $Error.RemoveAt(0); $null = explain-last'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.prompt.txt") | Should -Match 'Error: stored one'
+        Remove-Item "$env:SWFAKE_LOG\*"
+        $null = Invoke-InShell '$Error.Clear(); explain-last'
+        "$($runner.Streams.Warning)" | Should -Match 'no PowerShell error'
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+}
