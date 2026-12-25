@@ -4,8 +4,8 @@
         $hostPath = "$PSHOME\powershell.exe"
         if ($PSVersionTable.PSVersion.Major -ge 7) { $hostPath = "$PSHOME\pwsh.exe" }
 
-        function Invoke-QualityCli {
-            param([string]$CommandLine, [int]$Expected)
+        function Open-QualityCli {
+            param([string]$CommandLine)
             $process = [Diagnostics.Process]::new()
             $start = $process.StartInfo
             $start.FileName = $env:ComSpec
@@ -24,13 +24,16 @@
             foreach ($key in 'LOCALAPPDATA','APPDATA','PROGRAMDATA') {
                 $start.EnvironmentVariables[$key] = $TestDrive
             }
+            $null = $process.Start()
+            $process.StandardInput.Close()
+            return @{line=$CommandLine;process=$process;stdout=$process.StandardOutput.ReadToEndAsync();stderr=$process.StandardError.ReadToEndAsync()}
+        }
+        function Read-QualityCli {
+            param($Run, [int]$Expected)
+            $process,$stdout,$stderr = $Run.process,$Run.stdout,$Run.stderr
             try {
-                $started = $process.Start()
-                $process.StandardInput.Close()
-                $stdout = $process.StandardOutput.ReadToEndAsync()
-                $stderr = $process.StandardError.ReadToEndAsync()
                 $process.WaitForExit(20000) | Should -BeTrue
-                if ($CommandLine -notlike 'apply *') { $stderr.Result | Should -BeNullOrEmpty }
+                if ($Run.line -notlike 'apply *') { $stderr.Result | Should -BeNullOrEmpty }
                 $process.ExitCode | Should -Be $Expected
                 $stdout.Result | Should -Not -Match ([char]27).ToString()
                 $result = ConvertFrom-Json -InputObject $stdout.Result -ErrorAction Stop
@@ -46,9 +49,13 @@
                 $result.data | Should -BeOfType [pscustomobject]
                 return $result
             } finally {
-                if ($started -and -not $process.HasExited) { $process.Kill() }
+                if (-not $process.HasExited) { $process.Kill() }
                 $process.Dispose()
             }
+        }
+        function Invoke-QualityCli {
+            param([string]$CommandLine, [int]$Expected)
+            Read-QualityCli (Open-QualityCli $CommandLine) $Expected
         }
     }
 
@@ -59,10 +66,15 @@
     }
 
     It 'exposes agent inventory and session preview in one JSON document' {
-        (Invoke-QualityCli 'auth list --json' 0).data.agents.Count | Should -Be 6
-        (Invoke-QualityCli 'session start codex --backend herdr --what-if --json' 0).data.backend | Should -Be herdr
-        (Invoke-QualityCli 'auth login codex --device-auth --what-if --json' 0).data.status | Should -Be unknown
-        (Invoke-QualityCli 'auth login claude --device-auth --json' 2).message | Should -Match 'device-auth'
+        # These commands do not depend on each other, so run them at the same time.
+        $list,$start,$login,$refused = @(
+            'auth list --json','session start codex --backend herdr --what-if --json'
+            'auth login codex --device-auth --what-if --json','auth login claude --device-auth --json'
+        ) | ForEach-Object { Open-QualityCli $_ }
+        (Read-QualityCli $list 0).data.agents.Count | Should -Be 6
+        (Read-QualityCli $start 0).data.backend | Should -Be herdr
+        (Read-QualityCli $login 0).data.status | Should -Be unknown
+        (Read-QualityCli $refused 2).message | Should -Match 'device-auth'
     }
 
     It 'propagates usage errors through both exit channels' {

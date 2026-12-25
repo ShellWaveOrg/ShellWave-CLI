@@ -46,7 +46,20 @@ function Test-SwSessionQuestion {
     # Herdr reports an approval screen it does not recognize as idle. Look for a
     # menu or a yes/no question near the bottom, so send never answers one.
     $lines = @($Text -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 20)
-    return ($lines -join "`n") -match '(?im)[(\[]y(es)?/no?[)\]]|^[\s|\u2502\u2503]*[>\u276f\u203a\u25b8\u25b6\u2192]\s*\d+[.)]\s|\ballow once\b|\benter to (confirm|select|approve)\b|\bpermission required\b'
+    if (($lines -join "`n") -match '(?i)[(\[]y(es)?/no?[)\]]|\ballow once\b|\benter to (confirm|select|approve)\b|\bpermission required\b') { return $true }
+    # An earlier message can look like one selected option. A menu also shows the option
+    # before or after it, often below a line of description.
+    $options = @(foreach ($line in $lines) {
+        if ($line -match '^\W*(\d{1,4})[.)](\s|$)') {
+            @{number=[int]$Matches[1];selected=$line -match '^[\s|\u2502\u2503]*[>\u276f\u203a\u25b8\u25b6\u2192]\s*\d'}
+        }
+    })
+    for ($i = 0; $i -lt $options.Count; $i++) {
+        if (!$options[$i].selected) { continue }
+        if ($i -and $options[$i - 1].number -eq $options[$i].number - 1) { return $true }
+        if ($i + 1 -lt $options.Count -and $options[$i + 1].number -eq $options[$i].number + 1) { return $true }
+    }
+    return $false
 }
 
 function Send-SwSessionText {
@@ -62,7 +75,9 @@ function Send-SwSessionText {
     if ($live.activity -cnotin 'idle','done' -or $live.pane.agent -cne $Record.agent) {
         throw "2: Herdr cannot tell whether $label is ready. Run shellwave session attach $id to reply."
     }
-    if (Test-SwSessionQuestion -Text (Read-SwSessionScreen -Server $Database.server -Pane $live.pane -Options '--source','visible')) { throw $blocked }
+    if (Test-SwSessionQuestion -Text (Read-SwSessionScreen -Server $Database.server -Pane $live.pane -Options '--source','visible')) {
+        throw "2: $label may be waiting for your answer. Run shellwave session read $id to check, or shellwave session attach $id to reply."
+    }
     if ($Preview) { return New-SwResult session 0 "Would send $($Text.Length) characters to $label in $id. Nothing was sent." @{id=$id;activity=$live.activity} }
     # Herdr reads --session, --remote and similar words anywhere on its command line.
     if ($Text.StartsWith('-')) { $Text = " $Text" }
@@ -144,6 +159,7 @@ function Invoke-SwSessionTool {
         if ($action -ne 'find' -and $record.backend -ne 'herdr') {
             throw '2: This session runs in its own console. Read, send and wait need a Herdr session.'
         }
+        if ($action -eq 'wait' -and $record.agent -eq 'goose') { throw "2: Herdr cannot tell when Goose is finished. Run shellwave session read $id to check." }
         if ($action -eq 'send') {
             # Keep the lock until the text is delivered, so two senders cannot overlap.
             $before = Send-SwSessionText -Record $record -Database $db -Text $text -Preview $preview
@@ -184,6 +200,8 @@ function Invoke-SwSessionTool {
                 'working' { "It is working. Run shellwave session wait $id." }
                 'blocked' { "It needs your answer. Run shellwave session attach $id." }
                 'stopped' { 'The session has stopped since.' }
+                # After an earlier done, this can still be the old state.
+                { $_ -eq 'done' -and $before -eq 'idle' } { "It has finished. Run shellwave session read $id." }
                 default { "No activity seen yet. Run shellwave session read $id." }
             }
             return New-SwResult session 0 "Sent to $label in $id. $next" @{id=$id;activity=$seen} $true

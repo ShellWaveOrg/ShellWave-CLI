@@ -80,10 +80,10 @@ if (($raw | ConvertFrom-Json).data.state -in 'idle','done') { shellwave session 
 * `rename`, `note`, `find`, `read`, `send` and `wait` accept the session ID or a name that only one session has. The other actions need the ID. Names and notes are saved in the local session file, so do not put passwords in them. They appear in `session list` and in its JSON as `name` and `note`.
 * `read`, `send` and `wait` need a running Herdr session. ShellWave checks the server, the terminal and the agent before it reads or sends. A foreground session belongs to its own console and returns exit code 2.
 * `read` prints terminal text without colors or control sequences. Herdr may scroll an idle full-screen agent for a few seconds to collect older lines. While an agent works, you may get only the visible screen.
-* `send` works only when Herdr reports the agent as `idle` or `done`. It refuses when the agent is working, waiting for an answer or in an unknown state. It also refuses when the screen shows a menu or a yes/no question. This check is a safeguard and cannot recognize every dialog. Use `session attach` to answer questions and approvals yourself.
+* `send` works only when Herdr reports the agent as `idle` or `done`. It refuses when the agent is working, waiting for an answer or in an unknown state. It also refuses when the screen seems to show a menu or a yes/no question. This check is a safeguard. It cannot recognize every dialog, and an answer that contains such text can also trigger it. Use `session attach` to answer questions and approvals yourself.
 * `send` takes text on one line and submits it once. ShellWave refuses a line break on the command line with exit code 2. With the [profile script](COMMANDS.md#add-tab-completion-and-explain-last), several lines are accepted and joined into one. If delivery cannot be confirmed, it returns exit code 1 with `changed: true`. Read the session before sending again. ShellWave never repeats the text on its own.
 * `wait` returns `data.state` as `idle`, `done`, `blocked` or `stopped` with exit code 0. When the time runs out, it returns exit code 1 with `data.timedOut` set to `true`. An agent that is already idle ends the wait at once. Stopping a wait does not stop the agent.
-* Herdr does not report the state of Goose. You can read a Goose session, but `send` refuses it and `wait` ends only when the session stops or the time runs out.
+* Herdr does not report the state of Goose. You can read a Goose session, but `send` and `wait` refuse it with exit code 2.
 
 ## Dashboard
 
