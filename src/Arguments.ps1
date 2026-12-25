@@ -14,6 +14,10 @@
         '--whatif' = 'WhatIf'
         '--device-auth' = 'DeviceAuth'
         '--check' = 'Check'
+        '--edit' = 'Edit'
+        '--staged' = 'Staged'
+        '--notify' = 'Notify'
+        '--no-input' = 'NoInput'
     }
     $values = @{
         '--log-level' = 'LogLevel'
@@ -24,14 +28,29 @@
         '--cwd' = 'Cwd'
         '--conversation' = 'Conversation'
         '--request-id' = 'RequestId'
+        '--agent' = 'Agent'
+        '--agents' = 'Agents'
+        '--file' = 'File'
+        '--prompt' = 'Prompt'
+        '--timeout' = 'Timeout'
+        '--base' = 'Base'
+        '--worktree' = 'Worktree'
+        '--days' = 'Days'
+        '--lines' = 'Lines'
     }
     $options = @{}
     $duplicateFlag = $false
     $command = ''
+    $spec = $null
     [string[]]$operands = @()
     for ($i = 0; $i -lt $Arguments.Count; $i++) {
         $word = $Arguments[$i]
         if ([string]::IsNullOrWhiteSpace($word)) { throw '2: Empty argument.' }
+        if ($word -eq '--' -and $spec.words -eq 'text') {
+            # Everything after -- is text, even words that look like options.
+            if ($i + 1 -lt $Arguments.Count) { $operands += $Arguments[($i + 1)..($Arguments.Count - 1)] }
+            break
+        }
         if ($flags.ContainsKey($word)) {
             if ($options.ContainsKey($flags[$word])) { $duplicateFlag = $true }
             $options[$flags[$word]] = $true
@@ -73,16 +92,39 @@
                     elseif ($value -eq 'user') { $value = 'User' }
                     else { throw '2: Invalid scope.' }
                 }
+                'Agents' {
+                    $list = ''
+                    # PowerShell turns claude,codex into two words before we see it.
+                    while (!$value.Contains(',') -and $i + 1 -lt $Arguments.Count -and $Arguments[$i + 1] -in 'claude','codex','grok','opencode') {
+                        $list += ",$value"
+                        $i++
+                        $value = $Arguments[$i]
+                    }
+                    $value = ConvertTo-SwOptionValue -Key Agents -Value "$list,$value"
+                }
+                { $_ -in 'Agent','File','Prompt','Timeout','Base','Worktree','Days','Lines' } { $value = ConvertTo-SwOptionValue -Key $key -Value $value }
             }
             $options[$key] = $value
         } elseif ($word.StartsWith('-')) {
             throw '2: Unknown option or empty argument. Run shellwave help.'
         } elseif (!$command) {
             $command = $word.ToLowerInvariant()
+            $spec = Get-SwCommandSpec -Name $command
         } else {
-            if ($operands.Count -ge 3) { throw '2: Too many arguments.' }
+            if ($operands.Count -ge 3 -and $spec.words -ne 'text') { throw '2: Too many arguments.' }
             $operands += $word
         }
+    }
+
+    if ($spec) {
+        if ($duplicateFlag) { throw '2: Duplicate flag.' }
+        $operands = @(Assert-SwCommandInput -Command $command -Operands $operands -Options $options)
+        return @{ Command = $command; Operands = $operands; Options = $options }
+    }
+    foreach ($key in 'Agent','Agents','File','Prompt','Timeout','Base','Days','Lines','Edit','Staged','Notify','NoInput','Worktree') {
+        if (!$options.ContainsKey($key)) { continue }
+        if ($key -eq 'Worktree' -and $command -eq 'session' -and $operands[0] -eq 'start') { continue }
+        throw "2: $((Get-SwOptionWord)[$key]) is not available for this command. Run shellwave help."
     }
 
     $sessionOptions = $options.Backend -or $options.Conversation -or $options.Cwd -or $options.RequestId

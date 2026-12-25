@@ -38,7 +38,8 @@ function Invoke-SwCommand {
     $script:SwLogLevel = $Context.Options.LogLevel
     $logged = $Context.Operands
     if ($Context.Arguments) { $logged = $Context.Arguments }
-    if ($command -in 'auth','session') { $logged = @($command) }
+    $spec = Get-SwCommandSpec -Name $command
+    if ($spec -or $command -in 'auth','session') { $logged = @($command) }
     Write-SwLog -Event start -Fields @{ command=$command; arguments=$logged }
     if ($script:SwLogLevel -eq 'debug') {
         Write-SwLog -Event dispatch -Level debug -Fields @{command=$command;provider=$Context.Provider}
@@ -75,6 +76,8 @@ Options
   --log-level debug|info|warn|error
   --json  --quiet  --no-color  --ascii
 '@
+                $assist = "Ask your agents`n" + ((Get-SwCommandHelp) -join "`n")
+                $usage = $usage.Replace("`r`n","`n").Replace("`nOptions`n","`n$assist`n`nOptions`n")
                 New-SwResult -Command help -ExitCode 0 -Message 'ShellWave CLI' -Data @{text=$usage}
             }
             { $_ -in 'status','doctor','stats' } { Invoke-SwInspect -Context $Context }
@@ -82,6 +85,7 @@ Options
             { $_ -in 'config','self-update' } { Invoke-SwState -Context $Context }
             'session' { Invoke-SwSession -Context $Context }
             'auth' { Invoke-SwAuth -Context $Context }
+            { $spec } { & $spec.run -Context $Context }
             default { throw '2: Unknown command. Run shellwave help.' }
         }
     } catch {
@@ -100,6 +104,11 @@ function Format-SwSummary {
     }
     if ($Result.command -eq 'version' -and $Capabilities.interactive) {
         Get-SwBanner -Capabilities $Capabilities
+    }
+    $spec = Get-SwCommandSpec -Name $Result.command
+    if ($spec) {
+        if ($Result.exitCode -in 0,4) { return & $spec.format $Result $Capabilities }
+        return Format-SwText -Text $Result.message -Token error -Capabilities $Capabilities
     }
     $token = 'heading'
     if ($Result.exitCode) { $token = 'error' }
@@ -155,8 +164,11 @@ function Invoke-SwCli {
     [OutputType([int])]
     param([AllowEmptyCollection()][string[]]$Arguments = @(), [string]$Root)
     $ErrorActionPreference = 'Stop'
-    $json = $Arguments -contains '--json'
-    $quiet = $Arguments -contains '--quiet'
+    $flags = $Arguments
+    $end = [Array]::IndexOf($Arguments,'--')
+    if ($end -ge 0) { $flags = @($Arguments | Select-Object -First $end) }
+    $json = $flags -contains '--json'
+    $quiet = $flags -contains '--quiet'
     $caps = $null
     $name = ''
     try {
@@ -193,8 +205,11 @@ function Invoke-SwCli {
             }
             if (!$name) { $name = 'help'; $ctx.Command = $name }
             $ctx.Progress = {
-                param($Message, $Percent)
-                if (!$quiet) {
+                param($Message, [int]$Percent)
+                if (!$quiet -and $Percent -lt 0) {
+                    # No percentage is known while an agent works.
+                    [Console]::Error.WriteLine((Format-SwText -Text $Message -Token dim -Capabilities $caps))
+                } elseif (!$quiet) {
                     $line = Format-SwProgress -Capabilities $caps -Message $Message -Percent $Percent -Tick $Percent
                     [Console]::Error.WriteLine($line)
                 }
@@ -202,7 +217,10 @@ function Invoke-SwCli {
             $result = Invoke-SwCommand -Context $ctx
         } catch {
             $result = ConvertTo-SwFailure $name $_.Exception.Message
-            Write-SwLog -Event end -Fields @{command=$name;arguments=$Arguments;exitCode=$result.exitCode} -Level error
+            # Words of a question must not reach the log, even known ones.
+            $logged = $Arguments
+            if ($Arguments | Where-Object { $_ -and (Get-SwCommandSpec -Name $_) }) { $logged = @() }
+            Write-SwLog -Event end -Fields @{command=$name;arguments=$logged;exitCode=$result.exitCode} -Level error
         }
         if ($json) {
             [Console]::Out.WriteLine((ConvertTo-Json -InputObject $result -Depth 12 -Compress))
@@ -211,6 +229,11 @@ function Invoke-SwCli {
             $text = (Format-SwSummary $result $caps) -join [Environment]::NewLine
             if ($result.exitCode -in 1,2,3,6) { [Console]::Error.WriteLine($text) }
             else { [Console]::Out.WriteLine($text) }
+            # Keep the answer alone on stdout, so it can go to a file or another command.
+            $spec = Get-SwCommandSpec -Name $result.command
+            if ($spec.note -and !$result.exitCode -and $result.data.status -ne 'planned') {
+                [Console]::Error.WriteLine((Format-SwText -Text $result.message -Token dim -Capabilities $caps))
+            }
         }
         return [int]$result.exitCode
     } finally {
