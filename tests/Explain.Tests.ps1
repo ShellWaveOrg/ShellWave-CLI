@@ -192,7 +192,8 @@ Describe 'Profile script' {
             [Console]::OutputEncoding = $utf8
             [IO.File]::WriteAllText("$env:SWFAKE_LOG\shellwave.args.txt",($args -join "`n"),$utf8)
             $bytes = [IO.MemoryStream]::new()
-            if ([Console]::IsInputRedirected) { [Console]::OpenStandardInput().CopyTo($bytes) }
+            # Other tests give no input, and on a build server that input may never close.
+            if ($args[0] -in "compare","explain") { [Console]::OpenStandardInput().CopyTo($bytes) }
             [IO.File]::WriteAllBytes("$env:SWFAKE_LOG\shellwave.prompt.txt",$bytes.ToArray())
             "caf$([char]0xE9)"
             if ($args -contains "bad") { exit 3 }')

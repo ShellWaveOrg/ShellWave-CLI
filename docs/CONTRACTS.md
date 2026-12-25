@@ -28,7 +28,7 @@ src/Commands.ps1 holds one row per command. The parser, dispatcher, help, comple
 * A run belongs to a job object that ends the whole process tree on timeout, Esc or exit. Output is bounded. Report agent failures by kind and never show native text.
 * `data` of a run holds agent, status, text, conversation, directory, seconds, tokens, cost and refused. Unknown numbers are null, never zero.
 * src/History.ps1 records metadata only, in runs.jsonl and runs.1.jsonl. SHELLWAVE_HISTORY=off writes nothing.
-* Run Git through Invoke-SwGit. It turns off fsmonitor, pagers, credential prompts and optional locks. Pass `--no-ext-diff` and `--no-textconv` to diffs. Add Get-SwGitFilterOverride when Git compares the work tree.
+* Run Git through Invoke-SwGit. It turns off fsmonitor, pagers, credential prompts, optional locks and downloads. Only the checkout in `worktree add` passes -AllowFetch. Read the state of a work tree with Read-SwGitStatus, which also turns off filters the project defines. Pass `--no-ext-diff` and `--no-textconv` to diffs.
 * Tests use the simulated agents in tests/AssistFixture.ps1. Never start a real agent from a test.
 
 ## Common calls

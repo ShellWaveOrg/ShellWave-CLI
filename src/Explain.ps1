@@ -76,7 +76,7 @@ function Invoke-SwExplain {
     $options = $Context.Options
     $agent = Select-SwRunAgent -Agent $options.Agent
     if ($options.WhatIf) {
-        return New-SwResult explain 0 "Would ask $($agent.label) to explain the text, without tools. Nothing was sent." @{agent=$agent.agent;status='planned';text='';access='text';redactions=0}
+        return New-SwResult explain 0 "Would ask $($agent.label) to explain the text, without file or shell tools. Nothing was sent." @{agent=$agent.agent;status='planned';text='';access='text';redactions=0}
     }
     $words = Get-SwExplainPart -Text ($Context.Operands -join ' ')
     $file = ''
