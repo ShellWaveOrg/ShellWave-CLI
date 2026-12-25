@@ -46,7 +46,8 @@
     for ($i = 0; $i -lt $Arguments.Count; $i++) {
         $word = $Arguments[$i]
         if ([string]::IsNullOrWhiteSpace($word)) { throw '2: Empty argument.' }
-        if ($word -eq '--' -and $spec.words -eq 'text') {
+        $freeText = $spec.words -eq 'text' -or ($command -eq 'session' -and $operands[0] -in 'rename','note','find','send')
+        if ($word -eq '--' -and $freeText) {
             # Everything after -- is text, even words that look like options.
             if ($i + 1 -lt $Arguments.Count) { $operands += $Arguments[($i + 1)..($Arguments.Count - 1)] }
             break
@@ -111,7 +112,7 @@
             $command = $word.ToLowerInvariant()
             $spec = Get-SwCommandSpec -Name $command
         } else {
-            if ($operands.Count -ge 3 -and $spec.words -ne 'text') { throw '2: Too many arguments.' }
+            if ($operands.Count -ge 3 -and !$freeText) { throw '2: Too many arguments.' }
             $operands += $word
         }
     }
@@ -130,6 +131,7 @@
         if ($command -eq 'session' -and $key -eq 'Base' -and $options.Worktree) {
             throw '2: To choose a starting point, run shellwave worktree add NAME --base REF first.'
         }
+        if ($command -eq 'session' -and (($key -eq 'Lines' -and $operands[0] -eq 'read') -or ($key -in 'Timeout','Notify' -and $operands[0] -eq 'wait'))) { continue }
         throw "2: $((Get-SwOptionWord)[$key]) is not available for this command. Run shellwave help."
     }
 
@@ -147,12 +149,23 @@
         }
         $actions = if ($command -eq 'session') { 'start','resume','stop','attach','forget' } else { 'login','logout','status' }
         $action = [string]$operands[0]
-        if ($command -cnotmatch '\A[a-z]+\z' -or $action -cnotmatch '\A[A-Za-z]+\z' -or
+        $tool = $null
+        if ($command -eq 'session') {
+            $tool = @{
+                rename='rename ID NAME'; note='note ID TEXT'; find='find TEXT'; send='send ID TEXT'
+                read='read ID [--lines N]'; wait='wait ID [--timeout S] [--notify]'
+            }[$action]
+        }
+        if ($tool) {
+            $least = if ($action -in 'rename','note','send') { 3 } else { 2 }
+            if ($operands.Count -lt $least -or ($action -in 'read','wait' -and $operands.Count -ne 2)) { throw "2: Expected session $tool." }
+            if ($options.Quiet -and $action -in 'find','read') { throw "2: --quiet would hide the output of session $($action.ToLowerInvariant()). Use --json instead." }
+        } elseif ($command -cnotmatch '\A[a-z]+\z' -or $action -cnotmatch '\A[A-Za-z]+\z' -or
             !(($action -eq 'list' -and $operands.Count -eq 1) -or ($action -in $actions -and $operands.Count -eq 2))) {
             throw '2: Invalid action or arguments. Run shellwave help.'
         }
         $operands[0] = $action.ToLowerInvariant()
-        if ($action -ne 'list') {
+        if ($action -ne 'list' -and !$tool) {
             $target = $operands[1]
             if ($command -eq 'auth' -or $action -eq 'start') {
                 if ($target -cnotmatch '\A[A-Za-z]+\z' -or $target -notin 'claude','codex','grok','opencode','hermes','goose') {

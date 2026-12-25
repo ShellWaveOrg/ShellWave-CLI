@@ -61,6 +61,11 @@ function Read-SwRegistryFile {
                     $item.terminal -cnotmatch '^term_[a-zA-Z0-9_-]{1,128}\z' -or $null -ne $item.owner) { throw 'terminal' }
                 $terminals.Add("$($item.server)/$($item.terminal)",$true)
             } elseif ($null -ne $item.owner -and !(Test-SwSessionOwner -Owner $item.owner)) { throw 'owner' }
+            # Optional labels. Older versions ignore them and write them back unchanged.
+            foreach ($pair in @('name',60),@('note',500)) {
+                $label = $item.($pair[0])
+                if ($null -ne $label -and ($label -isnot [string] -or $label.Length -gt $pair[1] -or $label -match '\p{Cc}')) { throw 'label' }
+            }
             $seen[$item.id] = $true
         }
         return $db
@@ -126,6 +131,7 @@ function Get-SwSessionRow {
     [pscustomobject]@{
         id=$Record.id; agent=$Record.agent; cwd=$Record.cwd; backend=$Record.backend
         state=$state; activity=$activity; canResume=[bool]$Record.conversation
+        name=[string]$Record.name; note=[string]$Record.note
     }
 }
 
@@ -168,6 +174,7 @@ function Assert-SwSessionLaunch {
 function Invoke-SwSession {
     param([hashtable]$Context)
     $ErrorActionPreference = 'Stop'
+    if ($Context.Operands[0] -in 'rename','note','find','read','send','wait') { return Invoke-SwSessionTool -Context $Context }
     $options = $Context.Options
     $action = $Context.Operands[0]
     $target = $Context.Operands[1]

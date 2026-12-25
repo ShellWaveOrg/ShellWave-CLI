@@ -57,6 +57,26 @@ Each managed launch creates a workspace in a dedicated local Herdr session. Shel
 * ShellWave rejects malformed registry data, duplicate terminal identities and Herdr replies over 2 MiB. The registry limit is 4 MiB. Forget old stopped sessions before the registry fills. If a pane changes during an operation, refresh the list and verify your selection.
 * Local records live in `%LOCALAPPDATA%\ShellWave\cli\sessions.json`. They include agent, project, backend, process and terminal identifiers, and available conversation IDs. ShellWave excludes this registry from export and never logs terminal output. Herdr and the agents manage their own files and logs independently. ShellWave disables Herdr pane history and automatic conversation restoration in its dedicated configuration.
 
+## Name, search and control
+
+```powershell
+shellwave session rename $id "Login fix"
+shellwave session note "Login fix" "Waiting for the API key from Kim"
+shellwave session find login
+
+shellwave session send "Login fix" "Run the tests and fix what fails"
+$raw = shellwave session wait "Login fix" --timeout 900 --json
+if (($raw | ConvertFrom-Json).data.state -in 'idle','done') { shellwave session read "Login fix" --lines 40 }
+```
+
+* `rename`, `note`, `find`, `read`, `send` and `wait` accept the session ID or a name that only one session has. The other actions need the ID. Names and notes are saved in the local session file, so do not put passwords in them. They appear in `session list` and in its JSON as `name` and `note`.
+* `read`, `send` and `wait` need a running Herdr session. ShellWave checks the server, the terminal and the agent before it reads or sends. A foreground session belongs to its own console and returns exit code 2.
+* `read` prints terminal text without colors or control sequences. Herdr may scroll an idle full-screen agent for a few seconds to collect older lines. While an agent works, you may get only the visible screen.
+* `send` works only when Herdr reports the agent as `idle` or `done`. It refuses when the agent is working, waiting for an answer or in an unknown state. It also refuses when the screen shows a menu or a yes/no question. This check is a safeguard and cannot recognize every dialog. Use `session attach` to answer questions and approvals yourself.
+* `send` joins several lines into one and submits it once. If delivery cannot be confirmed, it returns exit code 1 with `changed: true`. Read the session before sending again. ShellWave never repeats the text on its own.
+* `wait` returns `data.state` as `idle`, `done`, `blocked` or `stopped` with exit code 0. When the time runs out, it returns exit code 1 with `data.timedOut` set to `true`. An agent that is already idle ends the wait at once. Stopping a wait does not stop the agent.
+* Herdr does not report the state of Goose. You can read a Goose session, but `send` refuses it and `wait` ends only when the session stops or the time runs out.
+
 ## Dashboard
 
 The 0.4.1 dashboard lists each supported agent and your saved sessions, with running sessions first. Select a row and press **Enter** to open it in Sessions. For an installed agent, ShellWave then offers to start a session. For a running Herdr session, it offers to attach. Nothing starts until you press **y**.

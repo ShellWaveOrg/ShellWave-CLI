@@ -5,7 +5,7 @@ param([string]$Root,[string]$Work)
 # The helpers below read these from the test's own scope.
 $script:root = $Root
 $script:work = $Work
-foreach ($part in 'Commands','Arguments','Render','Theme','State','Agent','Herdr','Sessions','Assist','Ask','Explain','Compare','Review','Prompts','Worktree','Context','History','Screen','Core') {
+foreach ($part in 'Commands','Arguments','Render','Theme','State','Agent','Herdr','Sessions','SessionTools','Assist','Ask','Explain','Compare','Review','Prompts','Worktree','Context','History','Screen','Core') {
     . "$root\src\$part.ps1"
 }
 

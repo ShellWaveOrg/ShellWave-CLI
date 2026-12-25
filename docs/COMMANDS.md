@@ -193,7 +193,27 @@ The list follows each agent's documentation, so an old or new version can differ
 
 JSON output has `data.directory`, `data.root`, `data.repository`, `data.hint` and `data.agents`. Each agent has `agent`, `installed`, `files` (path, scope, kind, bytes), `mcp` (name, transport, scope), `skills`, `commands`, `subagents` (name, scope) and `warnings`. Transport is `stdio`, `http`, `sse`, `ws` or `unknown`.
 
-<!-- section: session tools -->
+### Session tools
+
+These commands label, search and control the sessions from `shellwave session list`. `ID` is the 12-character session ID or a name that only one session has.
+
+| Command | Purpose |
+| --- | --- |
+| `session rename ID NAME` | Give the session a name of up to 60 characters. |
+| `session note ID TEXT` | Save a note of up to 500 characters. It replaces the previous note. |
+| `session find TEXT` | List sessions whose ID, name, note, agent or folder contains the text. Case does not matter. |
+| `session read ID [--lines N]` | Print the last lines of a running Herdr session. The default is 60 and the limit is 500. |
+| `session send ID TEXT` | Send one line of up to 4000 characters to an agent that is `idle` or `done`. |
+| `session wait ID [--timeout S] [--notify]` | Wait until the agent is `idle`, `done` or `blocked`, or the session has stopped. The default is 1800 seconds and the limit is 3600. |
+
+```powershell
+shellwave session rename 4f1c2d3e4a5b "Login fix"
+shellwave session send "Login fix" "Run the tests and fix what fails"
+shellwave session wait "Login fix" --notify
+shellwave session read "Login fix" --lines 40
+```
+
+Put text that starts with `-` after `--`. `wait` returns exit code 1 when the time runs out. `--notify` rings the terminal bell when the wait ends. Read [Agent sessions](SESSIONS.md#name-search-and-control) for the safety rules of `send`.
 
 ### History and usage
 
