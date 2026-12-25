@@ -145,7 +145,30 @@ With `--json`, `prompt list` returns `data.prompts` with `name`, `description`, 
 
 <!-- section: worktree -->
 
-<!-- section: context -->
+### Context
+
+`shellwave context [--agent AGENT] [--cwd PATH]` shows what Claude Code, Codex, Grok Build and OpenCode would load in a folder: instruction files with their sizes, MCP servers, skills, custom commands and subagents.
+
+```powershell
+shellwave context
+shellwave context --agent codex --cwd C:\work\app
+shellwave context --json
+```
+
+Each row has a scope. `project` is inside the Git root, `parent` is a folder above it, `user` is your home folder and `local` is for you in this project only. Outside a Git repository, only the current folder counts as the project. Agents that are not installed are named at the end. Use `--agent` to see their files.
+
+Warnings point out common surprises:
+
+* Claude Code skips AGENTS.md when a CLAUDE.md exists, unless CLAUDE.md imports it with a line such as `@AGENTS.md`.
+* Codex reads about 32 KB of project instructions, or the `project_doc_max_bytes` value in your Codex settings.
+* Project MCP servers, hooks and OpenCode plugins can run programs. Check them before you open a folder you do not trust.
+* A settings file is broken, too large or in use.
+
+This is a file check. ShellWave starts no agent and uses no network. It reports only the names and transports of MCP servers, never their commands, addresses, headers or environment values. It does not follow links and does not open sign-in files. `~\.claude.json` can hold account details, and ShellWave uses only its MCP server names and types.
+
+The list follows each agent's documentation, so an old or new version can differ. It leaves out plugins, claude.ai connectors, built-in skills, organization settings and settings passed on the command line. OpenCode rows follow version 2. Hermes and Goose are not covered.
+
+JSON output has `data.directory`, `data.root`, `data.repository`, `data.hint` and `data.agents`. Each agent has `agent`, `installed`, `files` (path, scope, kind, bytes), `mcp` (name, transport, scope), `skills`, `commands`, `subagents` (name, scope) and `warnings`. Transport is `stdio`, `http`, `sse`, `ws` or `unknown`.
 
 <!-- section: session tools -->
 
