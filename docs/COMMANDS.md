@@ -88,7 +88,34 @@ shellwave compare "What does this project do?" --what-if
 
 The exit code is 0 when every agent answered, 4 when only some did and 1 when none did. With `--json`, `data` holds `directory` and `runs`. Each run has agent, status, reason, text, conversation, seconds, tokens, cost and refused. The status is `answered`, `failed` or `timeout`. With `--what-if` it is `planned`.
 
-<!-- section: review and commit-message -->
+### Review changes and draft commit messages
+
+`shellwave review` asks an agent to look for defects in your Git changes. The agent can read the project but cannot edit it.
+
+| Command | What is reviewed |
+| --- | --- |
+| `review` | All uncommitted changes, staged or not, and new text files Git does not ignore |
+| `review --staged` | Staged changes only |
+| `review --base main` | Commits on this branch since it left `main`. Uncommitted changes are not included |
+
+Choose an agent with `--agent`, a project with `--cwd` and a time limit in seconds with `--timeout`. Add `--what-if` to see what would be sent. With nothing to review, no agent starts and the exit code is 0.
+
+`shellwave commit-message` drafts a message for the staged changes. It follows the style of your last 10 commit subjects and never commits. Only the message goes to standard output, so you can read it first or pass it to Git:
+
+```powershell
+shellwave commit-message
+shellwave commit-message | git commit -F -
+```
+
+Windows PowerShell 5.1 can change accented and other non-English characters when it pipes one program to another. Use Command Prompt or PowerShell 7.4 or later for those. If the draft fails, nothing reaches Git and the commit stops.
+
+Both commands send the changes to the agent's provider. Some files are left out, and a note after the answer names them:
+
+- Files that may hold secrets, such as `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx` and `id_rsa`. ShellWave checks names only, so it does not find a password inside a source file. During a review the agent is asked not to open these files, but its read tool can still reach them.
+- Binary files. The agent sees their names.
+- Files that do not fit in 400 KB or cannot be read, such as a file with a merge conflict in the index. The agent sees their names. Files are never cut in the middle.
+
+With `--json`, `data` also holds `scope` (`uncommitted`, `staged` or `base`), `files` (the number of files sent) and the names in `excluded`, `omitted` and `binary`.
 
 <!-- section: prompt -->
 
