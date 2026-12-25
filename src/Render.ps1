@@ -133,9 +133,11 @@ function Get-SwCapabilities {
     return $caps
 }
 
-# Two-cell characters, surrogate pairs, combining marks and joiners. A match
-# means the display width can differ from the string length.
-$script:SwWide = '[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe1f\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\ud800-\udbff]'
+# Two-cell characters, common emoji, surrogate pairs, combining marks and
+# joiners. A match means the display width can differ from the string length.
+$script:SwWide = '[\u1100-\u115f\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1' +
+    '\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e' +
+    '\u2753-\u2755\u2757\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe1f\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\ud800-\udbff]'
 $script:SwZero = '[\u0300-\u036f\u200b-\u200f\ufe00-\ufe0f\udc00-\udfff]'
 
 function ConvertTo-SwPlainText {
@@ -171,14 +173,13 @@ function Limit-SwText {
         }
         return $Mark + $Text.Substring($start)
     }
+    # A longer start is never narrower, so halve the range until it fits. A
+    # surrogate pair counts on its first half, which keeps the pair together.
     $end = 0
-    $cells = 0
-    while ($end -lt $Text.Length) {
-        $step = 1
-        if ([char]::IsHighSurrogate($Text[$end]) -and $end + 1 -lt $Text.Length) { $step = 2 }
-        $cells += Get-SwTextWidth -Text $Text.Substring($end,$step)
-        if ($cells -gt $room) { break }
-        $end += $step
+    $over = $Text.Length + 1
+    while ($over - $end -gt 1) {
+        $middle = [int][Math]::Floor(($end + $over) / 2)
+        if ((Get-SwTextWidth -Text $Text.Substring(0,$middle)) -le $room) { $end = $middle } else { $over = $middle }
     }
     return $Text.Substring(0,$end) + $Mark
 }

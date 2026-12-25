@@ -205,8 +205,10 @@ function Get-SwBanner {
 
     # The nautilus swims in from the left in two strokes, facing the name.
     $sprite = $script:SwNautilus[$size]
-    $letters = Get-SwLetterPixel
     $high = $sprite.rows.Count
+    # Nothing has swum into view yet. Skip the drawing, so the first screen appears sooner.
+    if (!$Elapsed) { return [Environment]::NewLine * ($high / 2 - 1) }
+    $letters = Get-SwLetterPixel
     $long = $sprite.rows[0].Length
     $first = $long + $(if ($size -eq 'large') { 3 } else { 2 })
     $total = $first + $letters.Count

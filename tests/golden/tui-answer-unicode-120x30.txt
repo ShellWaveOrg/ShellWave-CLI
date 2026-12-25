@@ -26,5 +26,5 @@
 
 
       ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-      n Ask again   c Continue   : Commands   Tab Pages   ? Help   q Quit                          ShellWave 1.2.3
+      n Ask again   c Continue   e Edit   : Commands   Tab Pages   ? Help   q Quit                 ShellWave 1.2.3
 
