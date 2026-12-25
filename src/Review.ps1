@@ -35,11 +35,12 @@ function Get-SwGitFilterOverride {
     if ($result.exitCode -ne 0 -or $result.overflow) { throw '3: Cannot read the Git settings of this repository. Update Git, then try again.' }
     $fields = $result.stdout.Split([char]0)
     $names = for ($i = 0; $i + 1 -lt $fields.Count; $i += 2) {
-        if ($fields[$i] -in 'local','worktree' -and $fields[$i + 1] -match '(?s)\Afilter\.(.+)\.[^.]+\z') { $Matches[1] }
+        if ($fields[$i] -in 'local','worktree' -and $fields[$i + 1] -match '(?s)\Afilter\.(.*)\.[^.]+\z') { $Matches[1] }
     }
+    # Git accepts an empty name too.
     foreach ($name in $names | Select-Object -Unique) {
         # Git reads -c up to the first equals sign, so other names could slip past the override.
-        if ($name -cnotmatch '\A[A-Za-z0-9._ -]+\z') { throw '3: This repository defines a Git filter ShellWave cannot turn off. Check git config --local --list.' }
+        if ($name -cnotmatch '\A[A-Za-z0-9._ -]*\z') { throw '3: This repository defines a Git filter ShellWave cannot turn off. Check git config --local --list.' }
         '-c',"filter.$name.clean=",'-c',"filter.$name.process=",'-c',"filter.$name.required=false"
     }
 }
@@ -48,8 +49,11 @@ function Read-SwGitStatus {
     param([string]$Directory,[string[]]$Options)
     # The one safe way to compare a work tree. It runs no filter the project defines, and does not
     # look inside submodules, because Git would use the settings of that repository there.
-    $words = @(Get-SwGitFilterOverride -Root $Directory) + @('-c','core.longpaths=true','status','--porcelain','-z','--no-renames','--ignore-submodules=dirty') + $Options
-    Invoke-SwGit -Arguments $words -Directory $Directory
+    # filtered tells the caller that unchanged files can look modified, because a filter was off.
+    $filters = @(Get-SwGitFilterOverride -Root $Directory)
+    $words = $filters + @('-c','core.longpaths=true','status','--porcelain','-z','--no-renames','--ignore-submodules=dirty') + $Options
+    $result = Invoke-SwGit -Arguments $words -Directory $Directory
+    $result | Add-Member -NotePropertyName filtered -NotePropertyValue ([bool]$filters.Count) -PassThru -Force
 }
 
 function Resolve-SwChangeBase {

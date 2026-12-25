@@ -158,7 +158,9 @@ function Get-SwCommandHelp {
             "      $($line[1])"
         }
     }
-    '  Commands that use a project folder accept --cwd PATH. Commands that ask an'
-    '  agent accept --timeout SECONDS and --no-input, for a script that leaves its'
-    '  input open. Text that starts with - goes after --, as in ask -- "- why?"'
+    '  ask, compare, review, commit-message, context, worktree and session start'
+    '  accept --cwd PATH. ask, explain, compare, review and commit-message accept'
+    '  --timeout SECONDS. ask, explain and compare accept --no-input, for a script'
+    '  that leaves its input open. Text that starts with - goes after --, as in'
+    '  ask -- "- why?"'
 }

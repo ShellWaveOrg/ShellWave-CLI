@@ -209,6 +209,30 @@
         } finally { $env:SWTEST_MARK = $null }
     }
 
+    It 'explains unchanged files that look modified because a project filter is off' {
+        [IO.File]::WriteAllText("$repo\.gitattributes","*.nb filter=strip`n")
+        Invoke-TestGit $repo 'config','filter.strip.clean','sed s/DIRT//'
+        [IO.File]::WriteAllText("$repo\a.nb","one DIRT`n")
+        Invoke-TestGit $repo 'add','.'
+        Invoke-TestGit $repo 'commit','-q','-m','notebook'
+        $path = (Invoke-SwTestCommand -Words 'worktree','add','strip' -Directory $repo).data.path
+        [IO.File]::WriteAllText("$path\a.nb","two DIRT`n")
+        Invoke-TestGit $path 'commit','-q','-am','change'
+        [IO.File]::SetLastWriteTimeUtc("$path\a.nb",[datetime]::UtcNow.AddMinutes(-5))
+        (Get-TestRow 'strip').dirty | Should -BeNullOrEmpty
+        $kept = Invoke-SwTestCommand -Words 'worktree','remove','strip','--yes' -Directory $repo
+        $kept.exitCode | Should -Be 2
+        $kept.message | Should -Match 'has its own Git filter'
+        # The command from the message.
+        $null = & (Resolve-SwGit) -C $path status --ignored
+        [IO.File]::WriteAllText("$path\new.txt",'x')
+        (Get-TestRow 'strip').dirty | Should -BeTrue
+        [IO.File]::Delete("$path\new.txt")
+        (Get-TestRow 'strip').dirty | Should -BeFalse
+        $gone = Invoke-SwTestCommand -Words 'worktree','remove','strip','--yes' -Directory $repo
+        $gone.exitCode | Should -Be 0 -Because $gone.message
+    }
+
     It 'refuses to lose commits that are on no branch' {
         $path = (Invoke-SwTestCommand -Words 'worktree','add','loose' -Directory $repo).data.path
         Invoke-TestGit $path 'checkout','--quiet','--detach'

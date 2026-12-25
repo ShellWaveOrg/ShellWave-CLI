@@ -280,9 +280,61 @@ function Get-SwConsoleInfo {
         & "$release/shellwave.cmd" ask 'R & D, a^b! 100% of <this> | that!' '--file' 'C:\A & B\x.log' | Should -BeExactly 'ask|R & D, a^b! 100% of <this> | that!|--file|C:\A & B\x.log'
         $LASTEXITCODE | Should -Be 4
         & "$release/shellwave.cmd" ask "one line`r`n" | Should -BeExactly 'ask|one line'
+        & "$release/shellwave.cmd" ask "one line`r`n`r`n `t`n" | Should -BeExactly 'ask|one line'
         & "$release/shellwave.cmd" explain 'say "hi" there' | Should -BeExactly 'explain|say hi there'
         # Only free text is checked. This command keeps its old behavior.
         @(& "$release/shellwave.cmd" session rename abc 'R&echo' AFTER)[0] | Should -BeExactly 'session|rename|abc|R'
+    }
+    It 'survives long text with <name>' -TestCases @(
+        @{name='many quotes';text='{"a":"b"},' * 640 + '"x & y"'}
+        @{name='empty quotes';text='""' * 1500 + '"x & y"'}
+        @{name='few quotes';text='ab ' * 2150 + '"x & y"'}
+    ) {
+        param($text)
+        # Windows starts cmd.exe for a .cmd file the way it does for PowerShell, with the text as it is.
+        $info = [Diagnostics.ProcessStartInfo]::new("$release\shellwave.cmd","ask $text")
+        $info.UseShellExecute = $false
+        $info.RedirectStandardOutput = $true
+        $info.EnvironmentVariables['SHELLWAVE_PS'] = $hostPath
+        $process = [Diagnostics.Process]::Start($info)
+        try {
+            $out = $process.StandardOutput.ReadToEnd()
+            $process.WaitForExit()
+            $process.ExitCode | Should -Be 4
+            $out | Should -Match '^ask\|'
+            $out | Should -Match 'x & y\s*\z'
+        } finally { $process.Dispose() }
+    }
+    It 'finds an active symbol wherever it is: <text>' -TestCases @(
+        @{text='&echo INJECTED'}
+        @{text='"a" "" &echo INJECTED'}
+        @{text='"a"";b" ;&echo INJECTED'}
+        @{text='"a" ;x "b"&echo INJECTED'}
+        @{text='"a"""&echo INJECTED'}
+    ) {
+        param($text)
+        $env:SHELLWAVE_PS = $hostPath
+        $out = "$release\shellwave.cmd" | ForEach-Object {
+            $info = [Diagnostics.ProcessStartInfo]::new($_,"ask $text")
+            $info.UseShellExecute = $false
+            $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+            $process = [Diagnostics.Process]::Start($info)
+            $process.StandardOutput.ReadToEnd() + $process.StandardError.ReadToEnd()
+            $process.WaitForExit()
+            $process.ExitCode | Should -Be 2
+            $process.Dispose()
+        }
+        $out | Should -Match 'would run part of this text'
+        $out | Should -Not -Match 'INJECTED'
+    }
+    It 'starts in a folder with square brackets' {
+        $folder = [IO.Directory]::CreateDirectory("$TestDrive\app [slug]").FullName
+        $place = Join-Path $TestDrive 'place'
+        Copy-Item -LiteralPath $release -Destination $place -Recurse
+        Set-Content "$place/ShellWave.psm1" 'function Invoke-SwCli { param([string[]]$Arguments,$Root) [Console]::WriteLine((Get-Location).ProviderPath); return 0 }'
+        $env:SHELLWAVE_PS = $hostPath
+        Push-Location -LiteralPath $folder
+        try { & "$place/shellwave.cmd" status | Should -BeExactly $folder } finally { Pop-Location }
     }
     It 'leaves commands typed in cmd.exe and batch files alone' {
         $env:SHELLWAVE_PS = $hostPath
@@ -291,6 +343,11 @@ function Get-SwConsoleInfo {
         $null = [IO.Directory]::CreateDirectory("$TestDrive\shellwave")
         [IO.File]::WriteAllText("$TestDrive\shellwave\calls.cmd","@echo off`r`ncall shellwave ask ""a & b"" & echo next %errorlevel%`r`necho last %errorlevel%`r`n")
         & "$TestDrive\shellwave\calls.cmd" "x`ny" | Should -Be 'ask|a & b','next 0','last 4'
+        # The folder name contains our name, but the break belongs to the batch file.
+        $null = [IO.Directory]::CreateDirectory("$TestDrive\shellwave-jobs")
+        Copy-Item "$TestDrive\shellwave\calls.cmd" "$TestDrive\shellwave-jobs"
+        Push-Location $TestDrive
+        try { cmd /c shellwave-jobs\calls.cmd "l1`nl2" | Should -Contain 'last 4' } finally { Pop-Location }
         # A caller that quotes the path itself, as Task Scheduler and other programs do.
         & "$env:SystemRoot\System32\cmd.exe" /d /c "$TestDrive\shellwave\calls.cmd" | Should -Contain 'last 4'
     }

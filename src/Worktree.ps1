@@ -200,6 +200,7 @@ function Assert-SwWorktreeSettled {
 function Get-SwWorktreeLoss {
     param([string]$Path)
     # Count what removing the folder would destroy. Git itself deletes ignored files without asking.
+    # Returns {counts,filtered}.
     $loss = [ordered]@{uncommitted=0;untracked=0;ignored=0;hidden=0}
     $status = Read-SwGitStatus -Directory $Path -Options '--untracked-files=all','--ignored=matching'
     # H marks normal files. Git does not report changes in files with other marks.
@@ -217,7 +218,7 @@ function Get-SwWorktreeLoss {
         # The prefix lets Windows PowerShell see paths longer than 260 characters.
         if ([IO.File]::Exists("\\?\$Path\$($match.Groups[1].Value.Replace('/','\'))")) { $loss.hidden++ }
     }
-    return $loss
+    return @{counts=$loss;filtered=($status.filtered -and $loss.uncommitted)}
 }
 
 function Remove-SwWorktree {
@@ -248,7 +249,8 @@ function Remove-SwWorktree {
     }
     $data = @{name=$Name;path=$path;branch=$row.branch}
     if (!$row.missing) {
-        $loss = Get-SwWorktreeLoss -Path $path
+        $check = Get-SwWorktreeLoss -Path $path
+        $loss = $check.counts
         foreach ($key in $loss.Keys) { $data[$key] = $loss[$key] }
         $parts = @($loss.Keys | Where-Object { $loss[$_] } | ForEach-Object { "$($loss[$_]) $_" })
         if ($parts.Count) {
@@ -256,6 +258,10 @@ function Remove-SwWorktree {
             $message = "Worktree $Name was not removed. Files or folders that would be lost: $text. Commit, move or delete them first."
             if ($loss.hidden) { $message += ' Hidden files are marked in Git with skip-worktree or assume-unchanged.' }
             else { $message += " To list them, run git -C `"$path`" status --ignored" }
+            if ($check.filtered) {
+                # That command also lets Git record which files are unchanged.
+                $message += ' This project has its own Git filter, which ShellWave does not run, so unchanged files can count as uncommitted. If Git lists none, try again.'
+            }
             return New-SwResult worktree 2 $message $data
         }
         Assert-SwWorktreeSettled -Name $Name -Path $path
@@ -314,7 +320,9 @@ function Invoke-SwWorktree {
         # One worktree Git cannot check must not hide the others.
         try {
             $status = Read-SwGitStatus -Directory $row.path -Options '--untracked-files=normal'
-            if ($status.exitCode -eq 0) { $row.dirty = [bool]$status.stdout }
+            # With a filter of the project turned off, unchanged files can look modified.
+            $unsure = $status.filtered -and $status.stdout -and $status.stdout -notmatch '(?<=\A|\x00)(?! M )[^\x00]'
+            if ($status.exitCode -eq 0 -and !$unsure) { $row.dirty = [bool]$status.stdout }
         } catch { Write-Verbose 'The state of this worktree is unknown.' }
         if ($row.main) { continue }
         $ahead = Get-SwWorktreeAhead -Head $row.head -Set $set
@@ -342,6 +350,7 @@ function Format-SwWorktreeSummary {
                 elseif ($row.incomplete) { 'not finished' }
                 elseif ($row.dirty) { 'uncommitted changes' }
                 elseif ($null -ne $row.dirty) { 'clean' }
+                else { 'changes unknown' }
                 if ($row.locked -and !$row.incomplete) { 'locked' }
                 if ($row.merged) { 'merged' } elseif ($null -ne $row.merged) { 'not merged' }
             )

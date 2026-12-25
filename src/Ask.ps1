@@ -91,8 +91,8 @@ function Invoke-SwAsk {
         }
     }
     if ($options.WhatIf) {
-        $verb = if ($options.Edit) { 'and let it edit files' } else { 'with read-only tools' }
-        return New-SwResult ask 0 "Would ask $($agent.label) $verb. Nothing was sent." @{agent=$agent.agent;status='planned';text='';access=$access;directory=$directory}
+        $verb = if ($options.Edit) { 'and let it edit files in' } else { 'with read-only tools in' }
+        return New-SwResult ask 0 "Would ask $($agent.label) $verb $directory. Nothing was sent." @{agent=$agent.agent;status='planned';text='';access=$access;directory=$directory}
     }
     $prompt = Get-SwAskPrompt -Context $Context
     $before = $null

@@ -20,12 +20,17 @@ if defined swTail set "swLeave=" & set "swTail=!swTail:~0,-1!"
 for %%F in ("!swFeed!") do set "swRest=!swLine:*%%~F=!"
 if "!swRest!"=="!swLine!" goto word
 rem A break at the very end cuts nothing. One before our name belongs to another command.
-set "swName=!swLine:*shellwave=!"
+rem Our name can also be part of the path of a batch file that calls us.
+set "swName=!swLine:*shellwave.cmd=!"
+if "!swName!"=="!swLine!" set "swName=!swLine:*shellwave =!"
 if "!swName!"=="!swLine!" goto word
 for %%F in ("!swFeed!") do set "swName=!swName:*%%~F=!"
 if not "!swName!"=="!swRest!" goto word
+rem Nothing is lost when only spaces, tabs, quotes and more breaks follow.
 if defined swRest set "swRest=!swRest:"=!"
-if defined swRest set "SHELLWAVE_LINE=break" & goto refuse
+if defined swRest set "swRest=!swRest: =!"
+if defined swRest set "swRest=!swRest:	=!"
+if defined swRest for /f delims^=^ eol^= %%A in ("!swRest!") do set "SHELLWAVE_LINE=break" & goto refuse
 
 :word
 rem Only commands that take free text are checked further, and only when PowerShell started them.
@@ -46,18 +51,20 @@ set "swRest="
 for %%S in ("&" "|" "<" ">") do if not "!swTail:%%~S=!"=="!swTail!" set "swRest=1"
 if not defined swRest goto run
 rem Put each part between quotes on its own line. A symbol in an odd part is outside quotes and active.
-set "swParts=.!swTail!"
-for %%F in ("!swFeed!") do set "swParts=!swParts:"=%%~F.!"
+rem Two quotes together change nothing, so drop them. Then only the last part can be empty, and the text
+rem never grows past the limit of cmd.exe, which would crash it.
+set "swParts=.!swTail:""=!"
+for %%F in ("!swFeed!") do set "swParts=!swParts:"=%%~F!"
 set "swFirst=1"
 set "swOutside="
-for /f "delims=" %%A in ("!swParts!") do (
+for /f delims^=^ eol^= %%A in ("!swParts!") do (
     rem Delayed expansion would drop text between exclamation marks from here on.
     if defined swFirst setlocal DisableDelayedExpansion
     set "swFirst="
     if defined swOutside (set "swOutside=") else (
         set "swOutside=1"
         rem A caret can hide a quote from cmd.exe the first time it reads the words, so take no chances.
-        for /f "delims=&|<>^" %%P in ("%%A") do if not "%%P"=="%%A" goto active
+        for /f "delims=&|<>^" %%P in (".%%A") do if not "%%P"==".%%A" goto active
     )
 )
 endlocal
