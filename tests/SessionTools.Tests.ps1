@@ -81,6 +81,12 @@
             @{Line='stop a b c --yes';Text='2:*'}
         ) { { ConvertFrom-SwArguments -Arguments (@('session') + $Line.Split(' ')) } | Should -Throw $Text }
 
+        It 'accepts --quiet next to --json, where nothing is hidden' {
+            foreach ($line in 'read a --quiet --json','find a --json --quiet') {
+                (ConvertFrom-SwArguments -Arguments (@('session') + $line.Split(' '))).Options.Quiet | Should -BeTrue
+            }
+        }
+
         It 'keeps text after -- and still accepts an option before it' {
             $ctx = ConvertFrom-SwArguments -Arguments session,SEND,$one,'--json','--','--session',evil,'--json'
             $ctx.Operands | Should -Be 'send',$one,'--session','evil','--json'

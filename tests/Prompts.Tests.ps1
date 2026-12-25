@@ -119,6 +119,15 @@
             (Invoke-SwTestCommand -Words $words -Piped text).exitCode | Should -Be 2
         }
 
+        It 'refuses --quiet only when it would hide the text' {
+            foreach ($line in 'prompt --quiet','prompt show mine --quiet') {
+                { ConvertFrom-SwArguments -Arguments $line.Split(' ') } | Should -Throw '2: --quiet would hide*'
+            }
+            foreach ($line in 'prompt save mine --quiet','prompt remove mine --yes --quiet','prompt list --quiet --json','prompt --quiet --json','ask x --quiet --json') {
+                { ConvertFrom-SwArguments -Arguments $line.Split(' ') } | Should -Not -Throw
+            }
+        }
+
         It 'keeps names and text out of the log' {
             $null = Invoke-SwTestCommand -Words 'prompt','save','private-name' -Piped 'PRIVATE_TEXT'
             Get-ChildItem "$env:LOCALAPPDATA\ShellWave\cli\logs" -File | Get-Content -Raw | Should -Not -Match 'private-name|PRIVATE_TEXT'

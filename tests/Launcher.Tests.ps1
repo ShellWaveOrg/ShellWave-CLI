@@ -39,6 +39,18 @@ Describe 'Launcher arguments' {
     }
 }
 
+Describe 'Launcher help and option names' {
+    It 'names an option the way it is typed' {
+        { ConvertFrom-SwArguments -Arguments ask,x,--device-auth } | Should -Throw '2: --device-auth is not available*'
+        { ConvertFrom-SwArguments -Arguments ask,x,--request-id,a } | Should -Throw '2: --request-id is not available*'
+    }
+    It 'shows optional parts and the options shared by the agent commands' {
+        $help = @(Get-SwCommandHelp)
+        $help -join "`n" | Should -Match 'compare TEXT \[--agents AGENT,AGENT\]'
+        foreach ($word in '--cwd PATH','--timeout SECONDS','--no-input','ask -- "') { $help -join "`n" | Should -Match ([regex]::Escape($word)) }
+    }
+}
+
 Describe 'Launcher managed command grammar' {
     It 'normalizes actions and agents while preserving paths and provider IDs' {
         foreach ($agent in 'Claude','Codex','Grok','OpenCode','Hermes','Goose') {
@@ -129,6 +141,8 @@ Describe 'Launcher bootstrap and shim' {
         Copy-Item "$root/shellwave.cmd","$root/install.ps1","$root/LICENSE","$root/NOTICE" $release
         Set-Content "$release/ShellWave.psd1" @('@{',"ModuleVersion='1.23.4'","RootModule='ShellWave.psm1'",'}')
         Set-Content "$release/ShellWave.psm1" 'function Invoke-SwCli { param([string[]]$Arguments,$Root) [Console]::WriteLine(($Arguments -join "|")); return 4 }'
+        $script:hostPath = "$PSHOME\powershell.exe"
+        if ($PSVersionTable.PSVersion.Major -ge 7) { $script:hostPath = "$PSHOME\pwsh.exe" }
         $installer = Join-Path $TestDrive 'test-install.ps1'
         $body = [IO.File]::ReadAllText("$root/install.ps1")
         $body = $body.Replace('[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(''Environment'')', '$fakeKey')
@@ -139,7 +153,7 @@ Describe 'Launcher bootstrap and shim' {
     }
     BeforeEach {
         $saved = @{}
-        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256') {
+        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_LINE','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256') {
             $saved[$key] = [Environment]::GetEnvironmentVariable($key)
         }
         $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -232,6 +246,65 @@ function Get-SwConsoleInfo {
         $line = & "$release/shellwave.cmd" apply 'with space.json' --json
         $LASTEXITCODE | Should -Be 4
         $line | Should -BeExactly 'apply|with space.json|--json'
+    }
+    It 'refuses <name> before anything runs' -TestCases @(
+        @{name='text that a line break would cut';words=@('ask',"one`ntwo",'--agent','codex','--json');says='must be on one line'}
+        @{name='a line break before the options of any command';words=@('uninstall',"desktop`nconnect",'--what-if','--json');says='must be on one line'}
+        @{name='a command after an inner quote';words=@('ask','why does "a & echo INJECTED" fail','--json');says='would run part'}
+        @{name='a second command after ||';words=@('--json','--agent','codex','explain','say "a || echo INJECTED" now');says='would run part'}
+        @{name='an unquoted symbol';words=@('session','note','abc','R&echo','--json');says='would run part'}
+        @{name='a quote hidden by a caret';words=@('session','send','abc','x^"b & echo INJECTED','--json');says='would run part'}
+        @{name='a symbol between exclamation marks';words=@('compare','a "b! & echo INJECTED! c" d','--json');says='would run part'}
+    ) {
+        param($words,$says)
+        $env:SHELLWAVE_PS = $hostPath
+        $lines = @(& "$release/shellwave.cmd" @words)
+        $LASTEXITCODE | Should -Be 2
+        $lines.Count | Should -Be 1 -Because "$lines"
+        $result = $lines[0] | ConvertFrom-Json
+        $result.exitCode | Should -Be 2
+        $result.message | Should -Match $says
+        $result.message | Should -Not -Match 'INJECTED'
+    }
+    It 'explains a refusal as text and does not send a cut question to a file' {
+        $env:SHELLWAVE_PS = $hostPath
+        Push-Location $TestDrive
+        try { $lines = @(& "$release/shellwave.cmd" ask 'is "a > b.txt" safe' 2>&1) } finally { Pop-Location }
+        $LASTEXITCODE | Should -Be 2
+        "$lines" | Should -Match 'pipe it or use --file'
+    }
+    It 'leaves other text and other commands alone' {
+        $env:SHELLWAVE_PS = $hostPath
+        # A value left by another program has no meaning.
+        $env:SHELLWAVE_LINE = 'symbol'
+        & "$release/shellwave.cmd" ask 'R & D, a^b! 100% of <this> | that!' '--file' 'C:\A & B\x.log' | Should -BeExactly 'ask|R & D, a^b! 100% of <this> | that!|--file|C:\A & B\x.log'
+        $LASTEXITCODE | Should -Be 4
+        & "$release/shellwave.cmd" ask "one line`r`n" | Should -BeExactly 'ask|one line'
+        & "$release/shellwave.cmd" explain 'say "hi" there' | Should -BeExactly 'explain|say hi there'
+        # Only free text is checked. This command keeps its old behavior.
+        @(& "$release/shellwave.cmd" session rename abc 'R&echo' AFTER)[0] | Should -BeExactly 'session|rename|abc|R'
+    }
+    It 'leaves commands typed in cmd.exe and batch files alone' {
+        $env:SHELLWAVE_PS = $hostPath
+        $env:PATH = "$release;$env:PATH"
+        cmd /d /c 'shellwave version && echo ok' | Should -Be 'ShellWave CLI 1.23.4','ok'
+        $null = [IO.Directory]::CreateDirectory("$TestDrive\shellwave")
+        [IO.File]::WriteAllText("$TestDrive\shellwave\calls.cmd","@echo off`r`ncall shellwave ask ""a & b"" & echo next %errorlevel%`r`necho last %errorlevel%`r`n")
+        & "$TestDrive\shellwave\calls.cmd" "x`ny" | Should -Be 'ask|a & b','next 0','last 4'
+        # A caller that quotes the path itself, as Task Scheduler and other programs do.
+        & "$env:SystemRoot\System32\cmd.exe" /d /c "$TestDrive\shellwave\calls.cmd" | Should -Contain 'last 4'
+    }
+    It 'gives the module no trace of the command line' {
+        $clean = Join-Path $TestDrive 'clean'
+        Copy-Item -LiteralPath $release -Destination $clean -Recurse
+        Set-Content "$clean/ShellWave.psm1" 'function Invoke-SwCli { param([string[]]$Arguments,$Root)
+            [Console]::WriteLine((@(Get-ChildItem Env: | Where-Object Value -match "PRIVATE").Name -join ","))
+            [Console]::WriteLine("[$env:SHELLWAVE_LINE]"); return 0 }'
+        $env:SHELLWAVE_PS = $hostPath
+        & "$clean/shellwave.cmd" ask 'PRIVATE "a" b & c' | Should -Be '','[]'
+        # A caller could set the flag and run Entry.ps1. It must be gone before an agent can start.
+        $env:SHELLWAVE_LINE = 'break'
+        & $hostPath -NoProfile -NonInteractive -Command "& '$release\src\Entry.ps1' version; 'flag=' + `$env:SHELLWAVE_LINE" 2>&1 | Select-Object -Last 1 | Should -BeExactly 'flag='
     }
     It 'uses the built-in 5.1 modules when cmd passes on PowerShell 7 module folders' {
         # Model a PowerShell 7 folder so the check runs the same in either test host.

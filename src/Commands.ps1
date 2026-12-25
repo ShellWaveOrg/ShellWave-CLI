@@ -23,7 +23,7 @@ function Get-SwCommandSpec {
             'compare' = @{
                 words='text'; options='Agents','Cwd','File','Prompt','Timeout','NoInput'; answer=$true; note=$true
                 run='Invoke-SwCompare'; format='Format-SwCompareSummary'
-                usage=,@('compare TEXT --agents AGENT,AGENT [--file PATH] [--prompt NAME]','Ask several agents at once and compare the answers')
+                usage=,@('compare TEXT [--agents AGENT,AGENT] [--file PATH] [--prompt NAME]','Ask several agents at once and compare the answers')
             }
             'review' = @{
                 words=0; options='Agent','Base','Staged','Cwd','Timeout'; answer=$true; note=$true
@@ -126,11 +126,13 @@ function Assert-SwCommandInput {
     $words = Get-SwOptionWord
     foreach ($key in $Options.Keys) {
         if ($key -notin $spec.options -and $key -notin 'Json','Quiet','NoColor','Ascii','LogLevel','WhatIf') {
-            $word = if ($words.Contains($key)) { $words[$key] } else { "--$($key.ToLowerInvariant())" }
+            $word = if ($words.Contains($key)) { $words[$key] } else { '--' + ($key -creplace '(?<=.)([A-Z])','-$1').ToLowerInvariant() }
             throw "2: $word is not available for $Command. Run shellwave help."
         }
     }
-    if ($Options.Quiet -and $spec.answer) { throw "2: --quiet would hide the output of $Command. Use --json instead." }
+    # Saving or removing a prompt only prints a confirmation.
+    $hidden = $spec.answer -and !($Command -eq 'prompt' -and $Operands[0] -in 'save','remove')
+    if ($Options.Quiet -and $hidden -and !$Options.Json) { throw "2: --quiet would hide the output of $Command. Use --json instead." }
     if ($spec.words -eq 'text') { return $Operands }
     if (!$spec.actions) {
         if ($Operands.Count -gt $spec.words) { throw "2: $Command takes no names. Run shellwave help." }
@@ -156,4 +158,7 @@ function Get-SwCommandHelp {
             "      $($line[1])"
         }
     }
+    '  Commands that use a project folder accept --cwd PATH. Commands that ask an'
+    '  agent accept --timeout SECONDS and --no-input, for a script that leaves its'
+    '  input open. Text that starts with - goes after --, as in ask -- "- why?"'
 }
