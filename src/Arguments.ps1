@@ -159,7 +159,7 @@
         if ($tool) {
             $least = if ($action -in 'rename','note','send') { 3 } else { 2 }
             if ($operands.Count -lt $least -or ($action -in 'read','wait' -and $operands.Count -ne 2)) { throw "2: Expected session $tool." }
-            if ($options.Quiet -and $action -in 'find','read') { throw "2: --quiet would hide the output of session $($action.ToLowerInvariant()). Use --json instead." }
+            if ($options.Quiet -and !$options.Json -and $action -in 'find','read') { throw "2: --quiet would hide the output of session $($action.ToLowerInvariant()). Use --json instead." }
         } elseif ($command -cnotmatch '\A[a-z]+\z' -or $action -cnotmatch '\A[A-Za-z]+\z' -or
             !(($action -eq 'list' -and $operands.Count -eq 1) -or ($action -in $actions -and $operands.Count -eq 2))) {
             throw '2: Invalid action or arguments. Run shellwave help.'

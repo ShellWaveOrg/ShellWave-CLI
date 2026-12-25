@@ -8,10 +8,20 @@ function Get-SwRedactionRule {
     $value = '(?!\[removed-by-)(?:\\"[^"\\\r\n]+\\"|"(?:\\.|[^"\\\r\n])+"|''[^''\r\n]+''|\\?["'']?[^\s;&"'']+)'
     # A parser error can say "Unexpected token: StringLiteral", so a bare word is not a token.
     $opaque = '(?:(?=[^\s"'']*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})'
+    $header = '(?:authorization|cookie)'
+    $equals = '[ \t]*[:=][ \t]*'
+    $first = '(?!\[removed-by-)[^\s"''\\]'
     $keyBlock = 'PRIVATE KEY(?: BLOCK)?-----'
     @(
         "()(?s)-----BEGIN [A-Z0-9 ]*$keyBlock(?:.*?-----END [A-Z0-9 ]*$keyBlock|(?:(?:\\[rn]|\s)*[A-Za-z0-9+/=]{40,})*)"
-        '(?i)((?:authorization|cookie)\\?["'']?[ \t]*[:=][ \t]*\\?["'']?)[^\s"''\\][^\r\n"''\\]*'
+        # The value ends at the quote that opened it, or at the end of the line. In order: a value in escaped
+        # quotes, a value in quotes, a header in escaped quotes, a header in quotes, a quoted name and a plain line.
+        "(?i)($header\\?[`"']?$equals\\([`"']))(?:(?!(?<!\\)\\\2)[^\r\n])+"
+        "(?i)($header[`"']?$equals([`"']))(?:[\\``].|(?!\2)[^\\``\r\n])+"
+        "(?i)($header(?<=\\([`"'])[^`"'\r\n]{0,200})$equals)$first(?:(?!(?<!\\)\\\2)[^\r\n])*"
+        "(?i)($header(?<=(?<![^\s({\[,:=>])([`"'])[^`"'\r\n]{0,200})$equals)$first(?:[\\``].|(?!\2)[^\\``\r\n])*"
+        "(?i)($header\\?[`"']$equals)$first[^\r\n`"'\\]*"
+        "(?i)($header$equals)$first[^\r\n]*"
         '(?i)((?<=[a-z0-9])://)(?!git@)[^\s/?#"''<>]{1,512}(?=@)'
         '(?i)([?&][\w-]{0,20}sig(?:nature)?=)[^\s&"''<>#]+'
         ('()(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))(?:sk-[\w-]{16,}|[rs]k_(?:live|test)_\w{10,}|whsec_\w{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|' +
@@ -195,6 +205,76 @@ Register-ArgumentCompleter -Native -CommandName 'shellwave','shellwave.cmd' -Scr
     $found -split ' ' | Where-Object { $_ -and $_.StartsWith($typed, [StringComparison]::OrdinalIgnoreCase) }
 }
 
+# ShellWave: start ShellWave without Command Prompt, which would cut, change or run parts of text
+# with quotes, &, |, <, >, % or line breaks. This looks for ShellWave on PATH on every call,
+# so an update needs nothing here. shellwave.cmd still starts it the other way.
+function shellwave {
+    [CmdletBinding(PositionalBinding=$false)]
+    param([Parameter(ValueFromPipeline=$true)]$InputObject, [Parameter(ValueFromRemainingArguments=$true)][object[]]$Words)
+    end {
+        $list = [Collections.Generic.List[object]]::new()
+        if ($null -ne $Words) { $list.AddRange($Words) }
+        # PowerShell takes a bare -- away from a function. Put it back, because text can follow it.
+        $line = $MyInvocation.Line
+        if ($line -match '\s--\s' -and $MyInvocation.OffsetInLine -gt 0) {
+            $tree = [Management.Automation.Language.Parser]::ParseInput($line.Substring($MyInvocation.OffsetInLine - 1), [ref]$null, [ref]$null)
+            $call = $tree.Find({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)
+            $typed = @(if ($call) { $call.CommandElements | ForEach-Object { $_.Extent.Text } })
+            $at = [Array]::IndexOf($typed, '--')
+            if ($at -gt 0 -and $at -le $list.Count + 1 -and !($typed[0..$at] -match '^@\w')) { $list.Insert($at - 1, '--') }
+        }
+        $list = @($list | ForEach-Object { $_ })
+
+        $start = 'shellwave.cmd'
+        $shim = Get-Command -Name shellwave.cmd -CommandType Application -ErrorAction Ignore | Select-Object -First 1
+        # Scoop keeps the command and the application in separate folders.
+        $entry = if ($shim) {
+            $folder = [IO.Path]::GetDirectoryName($shim.Path)
+            "$folder\src\Entry.ps1", "$folder\..\apps\shellwave-cli\current\src\Entry.ps1" | Where-Object { [IO.File]::Exists($_) } | Select-Object -First 1
+        }
+        if ($entry) {
+            # Choose the same PowerShell as shellwave.cmd does.
+            $start = $env:SHELLWAVE_PS
+            if (!$start) { $start = Get-Command -Name pwsh.exe -CommandType Application -ErrorAction Ignore | Select-Object -First 1 | ForEach-Object { $_.Path } }
+            if (!$start) { $start = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" }
+            $mode = @(if ($MyInvocation.ExpectingInput -or [Console]::IsInputRedirected) { '-NonInteractive' })
+            # Windows PowerShell and older PowerShell 7 versions lose quotes inside a word unless they are escaped.
+            $passing = Get-Variable -Name PSNativeCommandArgumentPassing -ValueOnly -ErrorAction Ignore
+            if (!$passing -or "$passing" -eq 'Legacy') {
+                $list = @(foreach ($word in $list) {
+                    if ($word -is [string]) {
+                        $word = $word -replace '(\\*)"', '$1$1\"'
+                        if ($PSVersionTable.PSVersion.Major -lt 6 -and $word -match '\s') {
+                            # Windows PowerShell puts quotes around a word with spaces, but lets a last backslash hide one
+                            # and leaves the quotes out when the spaces look quoted already. A first space prevents that.
+                            $word = $word -replace '(\\+)\z', '$1$1'
+                            if ($word -notmatch '\A(?:[^"]*"[^"]*")*[^"]*\s') { $word = " $word" }
+                        }
+                    }
+                    $word
+                })
+            }
+            $list = @('-NoProfile') + $mode + @('-File', $entry) + $list
+        }
+        # For this function only. Your own setting is not changed.
+        $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $previous = $null
+        # Stays 1 if nothing starts.
+        $global:LASTEXITCODE = 1
+        try {
+            # ShellWave writes UTF-8. Without a console there is nothing to set.
+            try { $previous = [Console]::OutputEncoding; [Console]::OutputEncoding = $OutputEncoding } catch { $previous = $null }
+            if ($MyInvocation.ExpectingInput) { $input | & $start @list } else { & $start @list }
+        }
+        finally { if ($previous) { [Console]::OutputEncoding = $previous } }
+        # Make $? and && see a failure, as they do for a program. Nothing is printed or added to $Error.
+        if ($LASTEXITCODE) {
+            $ErrorActionPreference = 'Ignore'
+            $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([Exception]::new('ShellWave returned an error.'), 'ShellWave', 'NotSpecified', $null))
+        }
+    }
+}
+
 # ShellWave: explain-last sends the last error in this window to shellwave explain.
 # It runs only when you call it. Options pass through, such as explain-last --agent codex
 function Invoke-ShellWaveExplain {
@@ -206,15 +286,23 @@ function Invoke-ShellWaveExplain {
     # Some errors are stored as exceptions that hold the full record.
     if ($last -is [Management.Automation.IContainsErrorRecord]) { $last = $last.ErrorRecord }
     $report = @("PowerShell $($PSVersionTable.PSVersion)", "Error: $last")
+    $id = 0
     if ($last -is [Management.Automation.ErrorRecord]) {
         $report += "Category: $($last.CategoryInfo)", "Error ID: $($last.FullyQualifiedErrorId)"
-        if ($last.InvocationInfo) { $report += "Position: $($last.InvocationInfo.PositionMessage)" }
+        if ($last.InvocationInfo) {
+            $report += "Position: $($last.InvocationInfo.PositionMessage)"
+            $id = $last.InvocationInfo.HistoryId
+        }
         if ($last.ScriptStackTrace) { $report += "Script stack trace:`n$($last.ScriptStackTrace)" }
     }
-    $line = Get-History | Where-Object { $_.CommandLine -notmatch '^\s*(explain-last|Invoke-ShellWaveExplain)\b' } | Select-Object -Last 1
-    if ($line) { $report += "Last command line: $($line.CommandLine)" }
-    # This function only. Your own setting is not changed and applies again afterwards.
-    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+    # A program can fail later without leaving an error here, so name only the command behind this error.
+    if ($id -gt 0) {
+        $history = @(Get-History)
+        $history | Where-Object { $_.Id -eq $id } | ForEach-Object { $report += "Command line: $($_.CommandLine)" }
+        if ($history | Where-Object { $_.Id -gt $id -and $_.CommandLine -notmatch '^\s*(explain-last|Invoke-ShellWaveExplain)\b' }) {
+            Write-Warning 'This is the last PowerShell error, but it is not from your latest command. To explain a program such as npm, pipe its output to shellwave explain.'
+        }
+    }
     $report -join "`n" | shellwave explain @args
 }
 Set-Alias -Name explain-last -Value Invoke-ShellWaveExplain

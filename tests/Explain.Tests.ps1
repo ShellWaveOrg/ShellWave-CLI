@@ -55,6 +55,13 @@
         @{name='a header inside a command';text='curl -H "Authorization: token abc" https://example.com';keep='curl -H "Authorization: *" https://example.com'}
         @{name='a JSON header';text='{"Authorization":"Bearer abc","a":1}';keep='{"Authorization":"*","a":1}'}
         @{name='a cookie';text="Set-Cookie: sid=abc; Path=/`nnext";keep="Set-Cookie: *`nnext"}
+        @{name='quoted values in a cookie';text="Cookie: sid=""a b""; other=c`nnext";keep="Cookie: *`nnext"}
+        @{name='a Digest header';text="GET ""/x"" 401 Proxy-Authorization: Digest username=""bob"", response=""abc""`nnext";keep="GET ""/x"" 401 Proxy-Authorization: *`nnext"}
+        @{name='quotes inside a quoted header';text='curl -H ''Cookie: sid="a"; b=c'' https://example.com';keep='curl -H ''Cookie: *'' https://example.com'}
+        @{name='escaped quotes in a header';text='curl -H "Cookie: sid=\"a\"; b=c" -v';keep='curl -H "Cookie: *" -v'}
+        @{name='escaped quotes in JSON';text='{"Cookie":"sid=\"a\"; b=c","x":1}';keep='{"Cookie":"*","x":1}'}
+        @{name='a header in escaped JSON';text='{\"Cookie\":\"sid=\\\"a\\\"; b\",\"x\":1}';keep='{\"Cookie\":\"*\",\"x\":1}'}
+        @{name='a header inside a JSON message';text='{"msg":"sent Cookie: sid=a; b=c","status":500}';keep='{"msg":"sent Cookie: *","status":500}'}
         @{name='a connection string';text='Server=db;User Id=sa;Pwd=p@ss,1;Timeout=5';keep='Server=db;User Id=sa;Pwd=*;Timeout=5'}
         @{name='an environment line';text='DB_PASSWORD=hunter2';keep='DB_PASSWORD=*'}
         @{name='a JSON value';text='{"password": "a \"b\" c", "x": 1}';keep='{"password": *, "x": 1}'}
@@ -177,13 +184,32 @@ Describe 'Profile script' {
         $text = (Invoke-SwTestCommand -Words 'shell-init').data.text
         $path = "$work\shell-init.ps1"
         [IO.File]::WriteAllText($path,$text)
+        # A stand-in for the installed CLI. It records its words and input, so no test reaches a real one.
+        $null = [IO.Directory]::CreateDirectory("$work\my cli\src")
+        [IO.File]::WriteAllText("$work\my cli\shellwave.cmd","@echo wrong way`r`n@exit /b 9`r`n")
+        [IO.File]::WriteAllText("$work\my cli\src\Entry.ps1",'
+            $utf8 = [Text.UTF8Encoding]::new($false)
+            [Console]::OutputEncoding = $utf8
+            [IO.File]::WriteAllText("$env:SWFAKE_LOG\shellwave.args.txt",($args -join "`n"),$utf8)
+            $bytes = [IO.MemoryStream]::new()
+            if ([Console]::IsInputRedirected) { [Console]::OpenStandardInput().CopyTo($bytes) }
+            [IO.File]::WriteAllBytes("$env:SWFAKE_LOG\shellwave.prompt.txt",$bytes.ToArray())
+            "caf$([char]0xE9)"
+            if ($args -contains "bad") { exit 3 }')
+        $env:PATH = "$work\my cli;$env:PATH"
+        $env:SHELLWAVE_PS = "$PSHOME\powershell.exe"
+        if ($PSVersionTable.PSVersion.Major -ge 7) { $env:SHELLWAVE_PS = "$PSHOME\pwsh.exe" }
+        function Get-Sent { param([string]$Kind='args') [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.$Kind.txt") }
         # Tests must see only what a user's strict profile would see.
         $runner = [powershell]::Create()
+        # Typed commands enter the history, so errors know which one they came from.
+        $typing = [Management.Automation.PSInvocationSettings]::new()
+        $typing.AddToHistory = $true
         function Invoke-InShell {
             param([string]$Script)
             $runner.Commands.Clear()
             $runner.Streams.ClearStreams()
-            $result = $runner.AddScript($Script).Invoke()
+            $result = $runner.AddScript($Script).Invoke($null,$typing)
             if ($runner.Streams.Error.Count) { throw "$($runner.Streams.Error[0])" }
             return $result
         }
@@ -264,36 +290,72 @@ Describe 'Profile script' {
         }
     }
 
+    It 'passes text on unchanged without Command Prompt' {
+        $texts = 'why does "a & echo INJECTED" | b > c fail at 100% %OS%?',"first ""line""`nsecond",'"both sides"','ends "here"','C:\some folder\','a\"b \\"c','caret ^ and !bang!'
+        foreach ($text in $texts) {
+            $out = Invoke-InShell "`$LASTEXITCODE = 7; shellwave ask '$text' --agent codex; `$?; `$LASTEXITCODE"
+            # Windows PowerShell needs one leading space for some quoted text.
+            $seen = (Get-Sent) -replace '\Aask\n ',"ask`n"
+            $seen | Should -BeExactly "ask`n$text`n--agent`ncodex"
+            $out | Should -Be "caf$([char]0xE9)",$true,0
+        }
+    }
+
+    It 'keeps --, lists, piped text and failures' {
+        $null = Invoke-InShell '1 | Out-Null; $o = "--json","x"; shellwave ask -- "- why" --edit; shellwave ask @o "y"'
+        Get-Sent | Should -BeExactly "ask`n--json`nx`ny"
+        $null = Invoke-InShell '$text = "a"; $text | shellwave ask -- "- why" --edit'
+        Get-Sent | Should -BeExactly "ask`n--`n- why`n--edit"
+        $null = Invoke-InShell '"caf$([char]0xE9)","two" | shellwave compare "x" --agents claude,codex'
+        Get-Sent | Should -BeExactly "compare`nx`n--agents`nclaude`ncodex"
+        Get-Sent prompt | Should -BeExactly "caf$([char]0xE9)`r`ntwo`r`n"
+        $out = Invoke-InShell '$Error.Clear(); $null = shellwave ask bad; $?; $LASTEXITCODE; $Error.Count'
+        $out | Should -Be $false,3,0
+        $null = Invoke-InShell 'shellwave'
+        Get-Sent | Should -BeNullOrEmpty
+    }
+
+    It 'finds a Scoop install, and works through shellwave.cmd or fails clearly when the files are gone' {
+        $path = $env:PATH
+        try {
+            $null = [IO.Directory]::CreateDirectory("$work\scoop\shims")
+            [IO.File]::WriteAllText("$work\scoop\shims\shellwave.cmd","@echo wrong way`r`n@exit /b 9`r`n")
+            $env:PATH = "$work\scoop\shims;$env:SystemRoot\System32"
+            Invoke-InShell 'shellwave version; $LASTEXITCODE' | Should -Be 'wrong way',9
+            Copy-Item -LiteralPath "$work\my cli" -Destination "$work\scoop\apps\shellwave-cli\current" -Recurse
+            $null = Invoke-InShell 'shellwave version'
+            Get-Sent | Should -BeExactly version
+            $env:PATH = "$env:SystemRoot\System32"
+            { Invoke-InShell 'shellwave version' } | Should -Throw '*shellwave.cmd*'
+        } finally { $env:PATH = $path }
+    }
+
     It 'sends the last error as UTF-8 and keeps the encoding setting' {
-        # The simulated agent stands in for shellwave and records its input.
-        [IO.File]::Copy("$work\agents\fixture.exe","$work\agents\shellwave.exe",$true)
-        $env:PATH = "$work\agents;$env:PATH"
         $snow = [string][char]0x2603
-        $out = Invoke-InShell @"
-`$global:OutputEncoding = [Text.Encoding]::ASCII
-`$Error.Clear()
-function Test-Broken { Write-Error 'broken $snow thing' -Category InvalidData -ErrorAction SilentlyContinue }
-Test-Broken
-`$done = [Management.Automation.Runspaces.PipelineState]::Completed
-Add-History -InputObject ([pscustomobject]@{CommandLine='Test-Broken $snow';ExecutionStatus=`$done;StartExecutionTime=[datetime]::Now;EndExecutionTime=[datetime]::Now})
-Add-History -InputObject ([pscustomobject]@{CommandLine='explain-last';ExecutionStatus=`$done;StartExecutionTime=[datetime]::Now;EndExecutionTime=[datetime]::Now})
-`$null = explain-last --agent codex
-`$OutputEncoding.WebName
-"@
+        $null = Invoke-InShell "`$global:OutputEncoding = [Text.Encoding]::ASCII; `$Error.Clear(); function Test-Broken { Write-Error 'broken $snow thing' -Category InvalidData -ErrorAction SilentlyContinue }"
+        $runner.Commands.Clear()
+        $null = $runner.AddScript("Test-Broken # $snow").Invoke($null,$typing)
+        $out = Invoke-InShell '$null = explain-last --agent codex; $OutputEncoding.WebName'
         $out | Should -Be 'us-ascii'
-        $seen = [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.prompt.txt")
+        $seen = Get-Sent prompt
         $seen | Should -Match "Error: broken $snow thing"
         $seen | Should -Match 'Category: InvalidData'
         $seen | Should -Match 'Position: At line:'
         $seen | Should -Match 'Script stack trace:\r?\nat Test-Broken'
-        $seen | Should -Match "Last command line: Test-Broken $snow\s*\z"
-        [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.args.txt") | Should -BeExactly "explain`n--agent`ncodex"
+        $seen | Should -Match "Command line: Test-Broken # $snow\s*\z"
+        $runner.Streams.Warning | Should -BeNullOrEmpty
+        Get-Sent | Should -BeExactly "explain`n--agent`ncodex"
+        # A program that fails later leaves no error, so its command line must not be sent with the old one.
+        $null = Invoke-InShell 'cmd /c "exit 3"'
+        $null = Invoke-InShell 'explain-last'
+        Get-Sent prompt | Should -Match "Command line: Test-Broken # $snow\s*\z"
+        "$($runner.Streams.Warning)" | Should -Match 'not from your latest command'
     }
 
     It 'explains errors stored as exceptions and says when there is none' {
-        $env:PATH = "$work\agents;$env:PATH"
         $null = Invoke-InShell '$Error.Clear(); try { Invoke-Expression "if (" } catch { $null = $_ }; $null = $Error.Add((New-Object Management.Automation.RuntimeException "stored one")); $Error.RemoveAt(0); $null = explain-last'
-        [IO.File]::ReadAllText("$env:SWFAKE_LOG\shellwave.prompt.txt") | Should -Match 'Error: stored one'
+        Get-Sent prompt | Should -Match 'Error: stored one'
+        Get-Sent prompt | Should -Not -Match 'Command line:'
         Remove-Item "$env:SWFAKE_LOG\*"
         $null = Invoke-InShell '$Error.Clear(); explain-last'
         "$($runner.Streams.Warning)" | Should -Match 'no PowerShell error'

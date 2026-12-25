@@ -33,6 +33,12 @@ Install, update and uninstall default to desktop outside Server Core. With `--ma
 
 These commands run an agent you already installed and signed in to. ShellWave prints the answer and keeps no copy of the question or the answer.
 
+Pipe text that contains quotes, `&`, `|`, `<`, `>`, `%` or line breaks, or put it in a file. Command Prompt starts ShellWave and can cut such text, run part of it or write to a file. ShellWave refuses text with a line break, and most text that Command Prompt would run, with exit code 2. It cannot detect a single `|`, `<`, `>` or a `%NAME%` that was already replaced. The [profile script](#add-tab-completion-and-explain-last) avoids this in PowerShell.
+
+```powershell
+'Why does "a & b" fail?' | shellwave ask
+```
+
 <!-- section: ask -->
 ### Ask a question
 
@@ -91,7 +97,9 @@ shellwave shell-init > "$env:LOCALAPPDATA\ShellWave\cli\shell-init.ps1"
 
 Tab then completes commands, actions, options, agents and saved prompt names without starting a program.
 
-`explain-last` sends the last PowerShell error in this window to `shellwave explain`, with its position, script stack trace and your last command line. It runs only when you call it, and the same secret removal applies. Options pass through, for example `explain-last --agent codex`. Programs such as `npm` do not always leave an error in PowerShell. Pipe their output to `shellwave explain` instead.
+The script also defines a `shellwave` function that starts ShellWave without Command Prompt, so quoted text arrives unchanged. Keep text with a comma in quotes. To call the program itself, use `shellwave.cmd`.
+
+`explain-last` sends the last PowerShell error in this window to `shellwave explain`, with its position, script stack trace and the command line that caused it. It warns when that was not your latest command. It runs only when you call it, and the same secret removal applies. Options pass through, for example `explain-last --agent codex`. Programs such as `npm` do not always leave an error in PowerShell. Pipe their output to `shellwave explain` instead.
 
 ### Compare answers
 

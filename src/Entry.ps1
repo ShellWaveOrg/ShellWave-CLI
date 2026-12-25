@@ -1,5 +1,8 @@
 ﻿# Keep unbound arguments intact, including GNU-style flags.
 $jsonRequested = $args -contains '--json'
+# shellwave.cmd sets this when cmd.exe cut the command line. Clear it before anything else starts.
+$cut = $env:SHELLWAVE_LINE
+$env:SHELLWAVE_LINE = $null
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
     if ($jsonRequested) {
         '{"schemaVersion":1,"command":"","exitCode":3,"message":"ShellWave requires FullLanguage mode.","changed":false,"data":{}}'
@@ -7,6 +10,18 @@ if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         'ShellWave requires FullLanguage mode.'
     }
     exit 3
+}
+if ($cut) {
+    $message = 'Text on the command line must be on one line. With ask, explain and compare, you can pipe it or use --file.'
+    if ($cut -eq 'symbol') {
+        $message = 'Command Prompt would run part of this text, because of its quotes or symbols. With ask, explain and compare, you can pipe it or use --file.'
+    }
+    if ($jsonRequested) {
+        '{"schemaVersion":1,"command":"","exitCode":2,"message":"' + $message + '","changed":false,"data":{}}'
+    } else {
+        [Console]::Error.WriteLine($message)
+    }
+    exit 2
 }
 
 $code = 1
