@@ -400,6 +400,8 @@ function Get-SwRunFailure {
 function Get-SwRunNumber {
     param($Value)
     if ($Value -is [int] -or $Value -is [long] -or $Value -is [double] -or $Value -is [decimal]) { if ($Value -ge 0) { return $Value } }
+    # Without an explicit null, Windows PowerShell writes the missing number to JSON as {}.
+    return $null
 }
 
 function ConvertFrom-SwRunOutput {

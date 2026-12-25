@@ -172,7 +172,19 @@ JSON output has `data.directory`, `data.root`, `data.repository`, `data.hint` an
 
 <!-- section: session tools -->
 
-<!-- section: history and usage -->
+### History and usage
+
+```powershell
+shellwave history list --days 7
+shellwave usage
+shellwave history clear --yes
+```
+
+`history list` shows past runs, newest first: the local time, command, agent, result, duration and project folder. It also prints the command that continues your newest `ask` conversation. Both commands cover the last 30 days unless you add `--days N` (1 to 365). The list stops at 200 runs and says when there are more.
+
+`usage` adds up runs, typical answer time, tokens and cost for each agent. The time is the median of answered runs. Runs that timed out count as failed. The numbers are what each agent reported, and Claude Code reports an estimated cost. A missing number is shown as "not reported", never as zero. Only single runs started with ShellWave are counted, not sessions or work you do in an agent directly.
+
+The records stay on this computer in `%LOCALAPPDATA%\ShellWave\cli\runs.jsonl` and `runs.1.jsonl`. Each holds the time, a run ID, command, agent, result, duration, reported tokens and cost, project folder and conversation ID. Questions, answers and file names are never saved. The oldest runs drop off when both files reach 1 MB. `history clear --yes` deletes both files. Your agents keep their own conversations. Set the environment variable `SHELLWAVE_HISTORY` to `off` to record nothing.
 
 ### Ask and find commands in the dashboard
 
