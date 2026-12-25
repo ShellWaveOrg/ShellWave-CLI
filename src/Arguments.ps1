@@ -123,7 +123,13 @@
     }
     foreach ($key in 'Agent','Agents','File','Prompt','Timeout','Base','Days','Lines','Edit','Staged','Notify','NoInput','Worktree') {
         if (!$options.ContainsKey($key)) { continue }
-        if ($key -eq 'Worktree' -and $command -eq 'session' -and $operands[0] -eq 'start') { continue }
+        if ($command -eq 'session' -and $key -eq 'Worktree') {
+            if ($operands[0] -eq 'start') { continue }
+            throw '2: Use --worktree only with session start. Other session commands already know their folder.'
+        }
+        if ($command -eq 'session' -and $key -eq 'Base' -and $options.Worktree) {
+            throw '2: To choose a starting point, run shellwave worktree add NAME --base REF first.'
+        }
         throw "2: $((Get-SwOptionWord)[$key]) is not available for this command. Run shellwave help."
     }
 

@@ -61,7 +61,8 @@ ShellWave CLI
   shellwave config list | get KEY | set KEY VALUE
   shellwave auth list | status AGENT | login AGENT [--device-auth] | logout AGENT --yes
   shellwave auth status goose --check   Test the provider (sends a model request)
-  shellwave session start AGENT [--cwd PATH] [--backend auto|herdr|foreground] [--request-id KEY]
+  shellwave session start AGENT [--cwd PATH] [--backend auto|herdr|foreground]
+      [--worktree NAME] [--request-id KEY]
   shellwave session list | attach ID | resume ID [--conversation PROVIDER_ID]
   shellwave session stop ID --yes | forget ID --yes
   Agents: claude codex grok opencode hermes goose

@@ -142,6 +142,29 @@ function Get-SwSessionDirectory {
     return $full
 }
 
+function Assert-SwSessionLaunch {
+    param([string]$Agent,[string]$Path,[string]$Backend,[string]$Herdr,[bool]$Interactive)
+    if (!$Path) { throw '3: Agent unavailable. Check shellwave auth list.' }
+    if ($Backend -eq 'herdr' -and !$Herdr) { throw '3: Install Herdr or select --backend foreground.' }
+    if ($Backend -eq 'foreground' -and !$Interactive) { throw '2: Foreground launch requires an interactive console without --json or --quiet.' }
+    if ($Backend -ne 'herdr') { return }
+    # Never silently switch an explicitly configured account or profile
+    # to the persistent server's default one.
+    $overrides = @{
+        codex=@('CODEX_HOME','OPENAI_API_KEY','CODEX_API_KEY')
+        claude=@('CLAUDE_CONFIG_DIR','ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','CLAUDE_CODE_OAUTH_TOKEN')
+        opencode=@('OPENCODE_CONFIG','OPENCODE_CONFIG_DIR','OPENCODE_AUTH_CONTENT','OPENCODE_API_KEY')
+        grok=@('GROK_HOME','XAI_API_KEY','GROK_API_KEY')
+        hermes=@('HERMES_HOME','HERMES_PROFILE')
+        goose=@('GOOSE_PROVIDER','GOOSE_MODEL','GOOSE_PATH_ROOT')
+    }
+    foreach ($key in $overrides[$agent]) {
+        if ([Environment]::GetEnvironmentVariable($key)) {
+            throw "3: $key selects a shell-specific profile or credential. Use --backend foreground."
+        }
+    }
+}
+
 function Invoke-SwSession {
     param([hashtable]$Context)
     $ErrorActionPreference = 'Stop'
@@ -163,6 +186,21 @@ function Invoke-SwSession {
     $preview = $options.WhatIf
     $interactive = $Context.Capabilities.interactive -and !$Context.Capabilities.isRedirected -and
         !$Context.Capabilities.isRemoting -and !$options.Json -and !$options.Quiet -and !(Test-SwAgentErrorRedirected)
+    $backend = $options.Backend
+    $herdr = Resolve-SwAgent -Agent herdr
+    if (!$backend -or $backend -eq 'auto') {
+        $backend = if ($herdr) { 'herdr' } else { 'foreground' }
+    }
+    if ($backend -notin 'herdr','foreground') { throw '2: Unknown session backend.' }
+    $tree = $null
+    if ($action -eq 'start' -and $options.Worktree) {
+        # Check out before taking the lock, so a large project does not block other sessions.
+        $tree = Resolve-SwSessionWorktree -Context $Context -Registry $registry
+        if (!$tree.exists -and !$preview) {
+            Assert-SwSessionLaunch -Agent $target -Path (Resolve-SwAgent -Agent $target) -Backend $backend -Herdr $herdr -Interactive $interactive
+            $tree.note = New-SwWorktree -Context $Context -Plan $tree
+        }
+    }
     $lock = $null
     $handoff = $null
     try {
@@ -182,15 +220,9 @@ function Invoke-SwSession {
         if ($action -eq 'list') {
             return New-SwResult session 0 "$($rows.Count) local session(s)." @{sessions=$rows}
         }
-        $backend = $options.Backend
-        $herdr = Resolve-SwAgent -Agent herdr
-        if (!$backend -or $backend -eq 'auto') {
-            $backend = if ($herdr) { 'herdr' } else { 'foreground' }
-        }
-        if ($backend -notin 'herdr','foreground') { throw '2: Unknown session backend.' }
         if ($action -eq 'start') {
             $agent = $target
-            $cwd = Get-SwSessionDirectory $options.Cwd $Context.StartDirectory
+            $cwd = if ($tree) { $tree.path } else { Get-SwSessionDirectory $options.Cwd $Context.StartDirectory }
             $id = Get-SwSessionId $options.RequestId
             $existing = $db.sessions | Where-Object id -eq $id
             if ($existing) {
@@ -253,10 +285,16 @@ function Invoke-SwSession {
             $path = Resolve-SwAgent -Agent $agent
             $argv = @(Get-SwAgentArgument -Agent $agent -Conversation $record.conversation)
             $plan = @{agent=$agent;cwd=$cwd;backend=$backend;installed=[bool]$path;herdr=[bool]$herdr}
-            if ($preview) { return New-SwResult session 0 "Would $action $agent in $cwd via $backend." $plan }
-            if (!$path) { throw '3: Agent unavailable. Check shellwave auth list.' }
-            if ($backend -eq 'herdr' -and !$herdr) { throw '3: Install Herdr or select --backend foreground.' }
-            if ($backend -eq 'foreground' -and !$interactive) { throw '2: Foreground launch requires an interactive console without --json or --quiet.' }
+            $created = ''
+            if ($tree) {
+                $plan.worktree = @{name=$tree.name;path=$tree.path;branch=$tree.branch;created=!$tree.exists}
+                if (!$tree.exists) { $created = "Created worktree $($tree.name) on branch $($tree.branch).$($tree.note) " }
+            }
+            if ($preview) {
+                if ($created) { $created = "Would create worktree $($tree.name) on branch $($tree.branch). " }
+                return New-SwResult session 0 "${created}Would $action $agent in $cwd via $backend." $plan
+            }
+            Assert-SwSessionLaunch -Agent $agent -Path $path -Backend $backend -Herdr $herdr -Interactive $interactive
             if ($action -eq 'start' -and !$record.conversation -and $agent -in 'claude','grok') {
                 $record.conversation = [guid]::NewGuid().ToString()
                 $argv = @('--session-id',$record.conversation)
@@ -266,21 +304,6 @@ function Invoke-SwSession {
             if ($action -eq 'start') { $db.sessions += $record }
             if ($backend -eq 'herdr') {
                 if ($snapshot.unknown) { throw '3: Cannot verify the existing Herdr server.' }
-                # Never silently switch an explicitly configured account or profile
-                # to the persistent server's default one.
-                $overrides = @{
-                    codex=@('CODEX_HOME','OPENAI_API_KEY','CODEX_API_KEY')
-                    claude=@('CLAUDE_CONFIG_DIR','ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','CLAUDE_CODE_OAUTH_TOKEN')
-                    opencode=@('OPENCODE_CONFIG','OPENCODE_CONFIG_DIR','OPENCODE_AUTH_CONTENT','OPENCODE_API_KEY')
-                    grok=@('GROK_HOME','XAI_API_KEY','GROK_API_KEY')
-                    hermes=@('HERMES_HOME','HERMES_PROFILE')
-                    goose=@('GOOSE_PROVIDER','GOOSE_MODEL','GOOSE_PATH_ROOT')
-                }
-                foreach ($key in $overrides[$agent]) {
-                    if ([Environment]::GetEnvironmentVariable($key)) {
-                        throw "3: $key selects a shell-specific profile or credential. Use --backend foreground."
-                    }
-                }
                 if (!$snapshot.live) {
                     $db.server = Start-SwHerdrServer $herdr
                     $existingDb = Read-SwRegistryFile $registry
@@ -304,9 +327,9 @@ function Invoke-SwSession {
                 $plan.attach = "shellwave session attach $id"
                 try { Invoke-SwHerdrLaunch -Server $db.server -Pane $pane -Path $path -Arguments $argv }
                 catch {
-                    return New-SwResult session 1 "Could not confirm agent launch in $id. Check shellwave session list before retrying." $plan $true
+                    return New-SwResult session 1 "${created}Could not confirm agent launch in $id. Check shellwave session list before retrying." $plan $true
                 }
-                return New-SwResult session 0 "Started $agent in $id. Run $($plan.attach)." $plan $true
+                return New-SwResult session 0 "${created}Started $agent in $id. Run $($plan.attach)." $plan $true
             }
             $owner = [Diagnostics.Process]::GetCurrentProcess()
             try { $record.owner = @{processId=$PID;started=$owner.StartTime.ToUniversalTime().Ticks.ToString()} }

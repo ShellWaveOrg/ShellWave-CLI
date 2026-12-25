@@ -143,7 +143,30 @@ Your prompts are Markdown files in `%LOCALAPPDATA%\ShellWave\cli\prompts`. A pro
 
 With `--json`, `prompt list` returns `data.prompts` with `name`, `description`, `source` (`personal` or `project`) and `hidden`. `prompt show` returns `data.text` and `data.source`.
 
-<!-- section: worktree -->
+### Worktrees
+
+A worktree is a second working folder of the same Git project. Give each agent its own, so they cannot change each other's files.
+
+```powershell
+shellwave worktree add fix-login --base main
+shellwave session start claude --worktree fix-login
+shellwave worktree list
+shellwave worktree remove fix-login --yes
+```
+
+`worktree add NAME` creates the folder `<project>.worktrees\NAME` beside the main project folder, on the new branch `shellwave/NAME`. This location is the same when you run it from another worktree. The branch starts at `--base REF`, or at the commit you are on. If the branch already exists, leave out `--base` to use it. Names use lowercase letters, numbers, dots, dashes and underscores.
+
+`session start AGENT --worktree NAME` starts the agent at the top of that worktree and creates it first if it is missing. `--cwd` selects the project. A repeated `--request-id` returns the first session and creates nothing. A conversation belongs to the folder it started in, so `--conversation` works only with a worktree that exists.
+
+`worktree list` shows the worktrees of the project, including those ShellWave does not manage. ShellWave manages a worktree when it is in the folder above and its `shellwave/NAME` branch exists. `merged` means the main folder has all its commits. With `--json`, `data.worktrees` lists `name`, `path`, `branch`, `head`, `main`, `managed`, `missing`, `locked`, `incomplete`, `dirty` and `merged`. A value Git cannot give is null.
+
+`worktree remove NAME --yes` deletes only the folder. The branch and its commits stay, and the result tells you how to delete them. ShellWave refuses to remove a worktree that:
+
+* has uncommitted, untracked or ignored files. Ignored files include `.env` files and folders such as `node_modules`. Move or delete them first
+* has commits that are on no branch
+* is locked, contains your current folder, or is used by a session that is running
+
+Repository hooks do not run when ShellWave creates or removes a worktree. If your project sets up files in a `post-checkout` hook, run that step yourself. Filters from your Git settings, such as Git LFS, do run because the files would be incomplete without them. Ignored files such as `.env` and installed packages are not copied to a new worktree.
 
 ### Context
 
