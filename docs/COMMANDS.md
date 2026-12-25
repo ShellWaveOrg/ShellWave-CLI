@@ -46,10 +46,11 @@ shellwave ask "Add tests for the parser" --edit
 `ask` sends one question to one agent and prints the answer to standard output, so you can save it or pass it on. Notes such as time and tokens go to standard error.
 
 * The agent can read the project folder and cannot change files. Choose another folder with `--cwd PATH`.
-* `--edit` lets it change files. It needs a project in a Git repository. The result lists the changed files, and you review them with `git diff`. ShellWave never commits.
+* `--edit` lets it change files. It needs a project in a Git repository. The result names the changed files. Check them with `git status`, which also shows new files, and `git diff`. ShellWave never commits. It does not notice changes inside ignored folders, inside submodules, or in files marked with skip-worktree or assume-unchanged. If a file already had work that is not in Git, the result says so, because Git cannot undo only the agent's part.
 * `--file PATH` and piped input are added to the question. Each can hold up to 1 MB of text. If a script leaves its input open, add `--no-input`.
 * `--prompt NAME` uses a [saved prompt](#saved-prompts). `--timeout SECONDS` accepts 5 to 3600. The default is 300.
 * Without `--agent`, ShellWave uses `SHELLWAVE_DEFAULT_AGENT`, or the first installed agent in the order Claude Code, Codex, Grok, OpenCode. Hermes and Goose work in sessions only.
+* OpenCode runs without the project's own OpenCode settings, so its plugins, MCP servers, agents, skills and model choice are not used. It still gets the project's `AGENTS.md` files. Your personal OpenCode settings stay on. This applies to all commands in this section.
 * `--what-if` shows the agent, folder and access without sending anything.
 
 Put text that starts with `-` after `--`. With `--json`, `data` holds `agent`, `status`, `text`, `conversation`, `directory`, `access`, `files`, `seconds`, `tokens`, `cost` and `refused`.
@@ -62,7 +63,7 @@ shellwave explain --file .\build.log
 shellwave explain "error MSB1003: Specify a project or solution file"
 ```
 
-`explain` sends an error or log to one agent and prints what happened, the most likely cause and what to try. Suggestions that change your system are marked. ShellWave never runs them, and the agent gets no tools and no project folder. With `--file` or piped input, any words you add are sent as a note about it. Only the last 64 KB of each file or pipe is sent.
+`explain` sends an error or log to one agent and prints what happened, the most likely cause and what to try. Suggestions that change your system are marked. ShellWave never runs them, and the agent gets no tools to read files and no project folder. Codex can still use MCP servers from your own Codex settings. With `--file` or piped input, any words you add are sent as a note about it. Only the last 64 KB of each file or pipe is sent.
 
 Before sending, ShellWave removes text that looks like a secret: known token formats, `Authorization` and `Cookie` values, `password=` and similar settings, private keys and sign-in details in URLs. The note after the answer says how many it removed. In JSON the count is `data.redactions`. This is best effort. It can miss a secret or remove harmless text, and it keeps names, paths and addresses. Read a sensitive log before you send it.
 
@@ -136,6 +137,9 @@ Both commands send the changes to the agent's provider. Some files are left out,
 - Files that may hold secrets, such as `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx` and `id_rsa`. ShellWave checks names only, so it does not find a password inside a source file. During a review the agent is asked not to open these files, but its read tool can still reach them.
 - Binary files. The agent sees their names.
 - Files that do not fit in 400 KB or cannot be read, such as a file with a merge conflict in the index. The agent sees their names. Files are never cut in the middle.
+- Files behind a link or junction, because it can lead outside the project. The agent sees their names.
+
+ShellWave never downloads missing files for a partial clone. If it cannot read the changes there, run the same comparison once with Git, for example `git diff main...HEAD`, then try again.
 
 With `--json`, `data` also holds `scope` (`uncommitted`, `staged` or `base`), `files` (the number of files sent) and the names in `excluded`, `omitted` and `binary`.
 
@@ -161,7 +165,7 @@ description: Explain one file
 Explain $ARGUMENTS to a new developer.
 ```
 
-Your prompts are Markdown files in `%LOCALAPPDATA%\ShellWave\cli\prompts`. A project can share its own in `.shellwave\prompts\NAME.md` at the top of the repository, or in the current folder outside one. The list labels these `project`. They were written by the authors of that project, not by you, so read one with `prompt show NAME` before you use it. If a project prompt has the same name as yours, yours is used and the list marks the other as `hidden`. Links are not followed.
+Your prompts are Markdown files in `%LOCALAPPDATA%\ShellWave\cli\prompts`. A project can share its own in `.shellwave\prompts\NAME.md` at the top of the repository, or in the current folder outside one. The list labels these `project`. They were written by the authors of that project, not by you, so read one with `prompt show NAME` before you use it. `ask` and `compare` print a note when they use one, except with `--json`. If a project prompt has the same name as yours, yours is used and the list marks the other as `hidden`. Links are not followed.
 
 With `--json`, `prompt list` returns `data.prompts` with `name`, `description`, `source` (`personal` or `project`) and `hidden`. `prompt show` returns `data.text` and `data.source`.
 
@@ -186,6 +190,8 @@ shellwave worktree remove fix-login --yes
 
 * has uncommitted, untracked or ignored files. Ignored files include `.env` files and folders such as `node_modules`. Move or delete them first
 * has commits that are on no branch
+* has an unfinished rebase or merge, because Git may have set work aside for it
+* contains a submodule that is checked out
 * is locked, contains your current folder, or is used by a session that is running
 
 Repository hooks do not run when ShellWave creates or removes a worktree. If your project sets up files in a `post-checkout` hook, run that step yourself. Filters from your Git settings, such as Git LFS, do run because the files would be incomplete without them. Ignored files such as `.env` and installed packages are not copied to a new worktree.

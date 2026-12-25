@@ -44,6 +44,14 @@ function Get-SwGitFilterOverride {
     }
 }
 
+function Read-SwGitStatus {
+    param([string]$Directory,[string[]]$Options)
+    # The one safe way to compare a work tree. It runs no filter the project defines, and does not
+    # look inside submodules, because Git would use the settings of that repository there.
+    $words = @(Get-SwGitFilterOverride -Root $Directory) + @('-c','core.longpaths=true','status','--porcelain','-z','--no-renames','--ignore-submodules=dirty') + $Options
+    Invoke-SwGit -Arguments $words -Directory $Directory
+}
+
 function Resolve-SwChangeBase {
     param([string]$Root,[string]$Base)
     $found = Invoke-SwGit -Arguments 'rev-parse','--verify','--quiet','--end-of-options',"$Base^{commit}" -Directory $Root
@@ -91,11 +99,16 @@ function Get-SwChangeSet {
     # A dirty submodule would run Git with that repository's settings.
     $compare += '--no-ext-diff','--no-textconv','--no-color','--no-renames','--submodule=short','--ignore-submodules=dirty'
 
+    $links = @{}
     $paths = [Collections.Generic.List[string]]::new()
     foreach ($row in (Read-SwGitText -Directory $Root -Arguments ($settings + $compare + '--numstat' + '-z' + $trees)).Split([char]0)) {
         $cells = $row.Split([char[]]"`t",3)
         if ($cells.Count -lt 3) { continue }
         if (Test-SwSecretFile -Path $cells[2]) { $names.excluded.Add($cells[2]) }
+        elseif ($Scope -eq 'uncommitted' -and $cells[2].Contains('/') -and (Test-SwLinkedPath -Root $Root -Path ($cells[2] -replace '/[^/]*\z','') -Known $links)) {
+            # Git reads through a junction that replaced a folder.
+            $names.omitted.Add($cells[2])
+        }
         elseif ($cells[0] -eq '-') { $names.binary.Add($cells[2]) }
         else { $paths.Add($cells[2]) }
     }
@@ -140,9 +153,11 @@ function Get-SwChangeSet {
         foreach ($path in (Read-SwGitText -Directory $Root -Arguments 'ls-files','--others','--exclude-standard','-z').Split([char]0)) {
             if (!$path) { continue }
             if (Test-SwSecretFile -Path $path) { $names.excluded.Add($path); continue }
+            # Git lists files behind a junction as if they were in the project.
+            if (Test-SwLinkedPath -Root $Root -Path $path -Known $links) { $names.omitted.Add($path); continue }
             $file = [IO.FileInfo]::new([IO.Path]::Combine($Root,$path.Replace('/','\')))
-            # A link can point outside the project. A folder here is another repository.
-            if (!$file.Exists -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $used + $file.Length -gt $Limit) { $names.omitted.Add($path); continue }
+            # A folder here is another repository.
+            if (!$file.Exists -or $used + $file.Length -gt $Limit) { $names.omitted.Add($path); continue }
             try { $bytes = [IO.File]::ReadAllBytes($file.FullName) } catch { $names.omitted.Add($path); continue }
             try { $text = ConvertFrom-SwTextByte -Bytes $bytes } catch { $names.binary.Add($path); continue }
             $section = ConvertTo-SwNewFileDiff -Path $path -Text $text
@@ -164,15 +179,21 @@ function Format-SwFileCount {
     return "$Count files"
 }
 
+function Format-SwFileList {
+    param([string[]]$Path)
+    # Names come from the project, so clean them for the terminal.
+    $shown = @($Path | Select-Object -First 3 | ForEach-Object { ConvertTo-SwPlainText -Text $_ }) -join ', '
+    if ($Path.Count -gt 3) { $shown += " and $($Path.Count - 3) more" }
+    return $shown
+}
+
 function Get-SwChangeNote {
     param($Set)
     # Say what the agent did not get. The full lists are in the JSON result.
     $notes = foreach ($kind in @('excluded','that may hold secrets'),@('omitted','that did not fit or could not be read'),@('binary','without readable text')) {
         $list = @($Set.($kind[0]))
         if (!$list.Count) { continue }
-        $shown = @($list | Select-Object -First 3 | ForEach-Object { ConvertTo-SwPlainText -Text $_ }) -join ', '
-        if ($list.Count -gt 3) { $shown += " and $($list.Count - 3) more" }
-        "Left out $(Format-SwFileCount $list.Count) $($kind[1]): $shown."
+        "Left out $(Format-SwFileCount $list.Count) $($kind[1]): $(Format-SwFileList -Path $list)."
     }
     return $notes -join ' '
 }

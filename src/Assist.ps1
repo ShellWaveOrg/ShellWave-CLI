@@ -67,6 +67,9 @@ function Start-SwCapture {
     $capture.out.SetLength(0)
     $capture.err.SetLength(0)
     $Owner.capture = $capture
+    # .NET Framework copies the console's input encoding, including its byte order mark, into the pipe.
+    try { if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } }
+    catch { Write-Verbose 'There is no console to change.' }
     try {
         $capture.child = [Diagnostics.Process]::Start($Info)
         $null = $capture.job.Add($capture.child.Handle)
@@ -153,7 +156,7 @@ function Resolve-SwGit {
 }
 
 function Invoke-SwGit {
-    param([string[]]$Arguments,[string]$Directory,[int]$TimeoutSeconds=60,[int]$Limit=16MB)
+    param([string[]]$Arguments,[string]$Directory,[int]$TimeoutSeconds=60,[int]$Limit=16MB,[switch]$AllowFetch)
     # Returns the capture result. Callers check exitCode and never show stderr,
     # which can contain paths and remote addresses.
     $git = Resolve-SwGit
@@ -164,6 +167,12 @@ function Invoke-SwGit {
     $info.EnvironmentVariables['GIT_TERMINAL_PROMPT'] = '0'
     $info.EnvironmentVariables['GIT_OPTIONAL_LOCKS'] = '0'
     $info.EnvironmentVariables['GIT_PAGER'] = 'cat'
+    if (!$AllowFetch) {
+        # A partial clone fetches missing files on demand, with a program its settings can name.
+        # Older Git versions know only the second variable.
+        $info.EnvironmentVariables['GIT_NO_LAZY_FETCH'] = '1'
+        $info.EnvironmentVariables['GIT_ALLOW_PROTOCOL'] = 'none'
+    }
     $result = Invoke-SwCapture -Info $info -TimeoutSeconds $TimeoutSeconds -Limit $Limit
     if ($result.timedOut) { throw '3: Git did not respond. Check the repository, then try again.' }
     return $result
@@ -176,6 +185,29 @@ function Get-SwGitRoot {
     if ($result.exitCode -ne 0) { return }
     $path = $result.stdout.Trim().Replace('/','\')
     if ($path -match '^[A-Za-z]:\\') { return $path }
+}
+
+function Test-SwLinkedPath {
+    param([string]$Root,[string]$Path,[hashtable]$Known=@{})
+    # True when the path below Root passes a link or junction, which can lead outside the project.
+    # Check from the top down, because even looking behind a link can contact another computer.
+    $place = $Root.TrimEnd('\')
+    foreach ($part in $Path.Replace('/','\').Split('\')) {
+        $place = "$place\$part"
+        if (!$Known.ContainsKey($place)) {
+            $Known[$place] = $false
+            try {
+                # OneDrive files carry this attribute too, but they are not links and have no link type.
+                if ([IO.File]::GetAttributes($place) -band [IO.FileAttributes]::ReparsePoint) {
+                    # When in doubt, treat it as a link.
+                    $Known[$place] = $true
+                    $Known[$place] = [bool](Get-Item -LiteralPath $place -Force -ErrorAction Stop).LinkType
+                }
+            } catch { Write-Verbose 'There is nothing to follow at this path.' }
+        }
+        if ($Known[$place]) { return $true }
+    }
+    return $false
 }
 
 function Get-SwDataPath {
@@ -321,6 +353,23 @@ function Get-SwOpenCodeMajor {
     throw '3: This OpenCode version is not supported. Update OpenCode, then try again.'
 }
 
+function Get-SwProjectGuide {
+    param([string]$Directory)
+    # The AGENTS.md files from this folder up to the top of the project, nearest first.
+    $folder = $Directory.TrimEnd('\')
+    $top = $folder
+    if (Resolve-SwGit) {
+        $found = Get-SwGitRoot -Directory $Directory
+        # A repository at the home folder holds settings. It is not a project.
+        if ($found -and $found -ne [Environment]::GetFolderPath('UserProfile') -and "$folder\".StartsWith("$found\",[StringComparison]::OrdinalIgnoreCase)) { $top = $found }
+    }
+    while ($folder.Length -ge $top.Length) {
+        $path = "$folder\AGENTS.md"
+        if (!(Test-SwLinkedPath -Root $top -Path $path.Substring($top.Length + 1)) -and [IO.File]::Exists($path)) { $path }
+        $folder = [string][IO.Path]::GetDirectoryName($folder)
+    }
+}
+
 function Get-SwRunPlan {
     param([string]$Agent,[ValidateSet('text','read','edit')][string]$Access,[string]$Directory,[string]$Scratch,[int]$Major=2,[bool]$Repository=$true)
     # Access text needs no project. Read can look at files. Edit can change files,
@@ -338,6 +387,10 @@ function Get-SwRunPlan {
         'codex' {
             $sandbox = if ($Access -eq 'edit') { 'workspace-write' } else { 'read-only' }
             $plan.arguments = 'exec','--json','--sandbox',$sandbox,'-c','approval_policy=never','--color','never','-C',$Directory
+            # The sandbox stops changes, but its shell can read every file of the user. Text work needs no tools.
+            if ($Access -eq 'text') {
+                foreach ($setting in 'features.shell_tool=false','features.view_image=false','features.apps=false','web_search=disabled') { $plan.arguments += '-c',$setting }
+            }
             # Codex asks for Git so edits can be undone. A read-only run has nothing to undo.
             if (!$Repository -and $Access -ne 'edit') { $plan.arguments += '--skip-git-repo-check' }
             $plan.arguments += '-'
@@ -349,6 +402,8 @@ function Get-SwRunPlan {
             $plan.stdin = $false
             $plan.arguments = '--no-auto-update','--cwd',$Directory,'--prompt-file',"$Scratch\prompt.txt",'--output-format','json',
                 '--permission-mode',$mode,'--tools',$tools,'--deny','MCPTool','--no-subagents','--max-turns','40'
+            # An empty --tools list is undocumented. Removing the same tools again leaves none, and the rules back that up.
+            if ($Access -eq 'text') { $plan.arguments += '--disallowed-tools',$tools,'--deny','Read','--deny','Grep' }
         }
         'opencode' {
             $names = @{text=@();read=@('read','glob','grep');edit=@('read','glob','grep','edit')}[$Access]
@@ -370,6 +425,13 @@ function Get-SwRunPlan {
                 # Version 1 falls back to its default agent, so deny at the top level as well.
                 $plan.environment['OPENCODE_PERMISSION'] = ConvertTo-Json -InputObject $rules -Depth 6 -Compress
                 $plan.arguments = 'run','--format','json','--agent','shellwave-run'
+            }
+            # Project settings can start plugins and MCP servers, so leave them out. This also skips
+            # the project's instructions, so name those files here.
+            $plan.environment['OPENCODE_DISABLE_PROJECT_CONFIG'] = '1'
+            if ($Access -ne 'text') {
+                $guides = @(Get-SwProjectGuide -Directory $Directory)
+                if ($guides.Count) { $config.instructions = $guides }
             }
             $plan.environment['OPENCODE_CONFIG_CONTENT'] = ConvertTo-Json -InputObject $config -Depth 8 -Compress
         }
@@ -404,12 +466,21 @@ function Get-SwRunNumber {
     return $null
 }
 
+function ConvertFrom-SwRunJson {
+    param([AllowEmptyString()][string]$Text)
+    # ConvertFrom-Json turns text that looks like a time into a date and loses its offset. A control
+    # character in front prevents that, and ConvertTo-SwAnswerText removes it with all others.
+    # Only the quote that opens a value can stand before a digit or slash without a backslash.
+    $safe = $Text -replace '(?<!\\)"(?=\d{4}-\d\d-\d\dT\d\d:|\\?/Date\()','"\u0001'
+    ConvertFrom-Json -InputObject $safe -ErrorAction Stop
+}
+
 function ConvertFrom-SwRunOutput {
     param([string]$Agent,[int]$ExitCode,[AllowEmptyString()][string]$Stdout,[AllowEmptyString()][string]$Stderr)
     # Read documented fields and ignore the rest, because agents add fields often.
     $answer = @{text='';ok=$false;conversation='';input=$null;output=$null;cost=$null;refused=0;problem=''}
     if ($Agent -in 'claude','grok') {
-        try { $reply = ConvertFrom-Json -InputObject $Stdout -ErrorAction Stop } catch { $reply = $null }
+        try { $reply = ConvertFrom-SwRunJson -Text $Stdout } catch { $reply = $null }
         if ($reply -isnot [pscustomobject]) { $answer.problem = "$Stdout`n$Stderr"; return $answer }
         $usage = $reply.usage
         $answer.input = Get-SwRunNumber $usage.input_tokens
@@ -437,7 +508,7 @@ function ConvertFrom-SwRunOutput {
         $last = ''
         foreach ($line in ($Stdout -split '\r?\n')) {
             if (!$line.StartsWith('{')) { continue }
-            try { $entry = ConvertFrom-Json -InputObject $line -ErrorAction Stop } catch { continue }
+            try { $entry = ConvertFrom-SwRunJson -Text $line } catch { continue }
             if ($Agent -eq 'codex') {
                 switch ($entry.type) {
                     'thread.started' { $answer.conversation = [string]$entry.thread_id }

@@ -81,6 +81,76 @@
         Get-Seen 'codex.args' | Should -Match '--skip-git-repo-check'
     }
 
+    It 'gives text-only work no tools that read files' {
+        $null = Invoke-TestRun -Agent codex -Access text
+        foreach ($setting in 'features.shell_tool=false','features.view_image=false','features.apps=false','web_search=disabled') {
+            (Get-Seen 'codex.args') -split "`n" | Should -Contain $setting
+        }
+        $null = Invoke-TestRun -Agent grok -Access text
+        $words = (Get-Seen 'grok.args') -split "`n"
+        $words[[Array]::IndexOf($words,'--disallowed-tools') + 1] | Should -BeExactly $words[[Array]::IndexOf($words,'--tools') + 1]
+        'Read','Grep','MCPTool' | ForEach-Object { $words | Should -Contain $_ }
+        # Reading the project still works for other questions.
+        foreach ($agent in 'codex','grok') {
+            $null = Invoke-TestRun -Agent $agent
+            Get-Seen "$agent.args" | Should -Not -Match 'shell_tool|--disallowed-tools'
+        }
+    }
+
+    It 'keeps project settings out of OpenCode but passes on its instructions' {
+        $project = "$work\guided"
+        New-SwTestRepository $project
+        $null = [IO.Directory]::CreateDirectory("$project\src")
+        foreach ($path in "$project\AGENTS.md","$project\src\AGENTS.md","$work\AGENTS.md") { [IO.File]::WriteAllText($path,'guide') }
+        function Get-Setting {
+            $lines = (Get-Seen 'opencode.env') -split "`n"
+            $lines | Should -Contain 'OPENCODE_DISABLE_PROJECT_CONFIG=1'
+            ConvertFrom-Json (@($lines -match '^OPENCODE_CONFIG_CONTENT=')[0] -replace '^[^=]+=','')
+        }
+        $agent = Select-SwRunAgent -Agent opencode
+        try {
+            foreach ($access in 'read','edit') {
+                $null = Invoke-SwAgentRun -Command ask -Agent $agent -Prompt x -Directory "$project\src" -Access $access -TimeoutSeconds 20
+                (Get-Setting).instructions -join '|' | Should -Be "$project\src\AGENTS.md|$project\AGENTS.md"
+            }
+            # One file must stay a list.
+            [IO.File]::Delete("$project\src\AGENTS.md")
+            $null = Invoke-SwAgentRun -Command ask -Agent $agent -Prompt x -Directory $project -Access read -TimeoutSeconds 20
+            Get-Seen 'opencode.env' | Should -Match '"instructions":\['
+            $null = Invoke-TestRun -Agent opencode -Access text
+            (Get-Setting).PSObject.Properties.Name | Should -Not -Contain 'instructions'
+        } finally { [IO.File]::Delete("$work\AGENTS.md") }
+    }
+
+    It 'does not pass on instructions from behind a link' {
+        $project = [IO.Directory]::CreateDirectory("$work\tied").FullName
+        $null = [IO.Directory]::CreateDirectory("$work\elsewhere")
+        foreach ($path in "$project\AGENTS.md","$work\elsewhere\AGENTS.md") { [IO.File]::WriteAllText($path,'guide') }
+        $null = New-Item -ItemType Junction -Path "$project\linked" -Target "$work\elsewhere"
+        Mock Get-SwGitRoot { $project }
+        try { Get-SwProjectGuide -Directory "$project\linked" | Should -Be "$project\AGENTS.md" }
+        finally { [IO.Directory]::Delete("$project\linked") }
+    }
+
+    It 'returns an answer that looks like a date unchanged from <agent>' -TestCases @(@{agent='claude'},@{agent='codex'},@{agent='grok'},@{agent='opencode'}) {
+        param($agent)
+        foreach ($text in '2026-01-02T03:04:05+09:00','2026-01-02T03:04:05Z','/Date(0)/','say "2026-01-02T03:04:05Z"') {
+            # OpenCode sends its text in two halves, so repeat it to put a whole date in each.
+            $env:SWFAKE_TEXT = if ($agent -eq 'opencode') { $text + $text } else { $text }
+            (Invoke-TestRun -Agent $agent).text | Should -BeExactly $env:SWFAKE_TEXT
+        }
+    }
+
+    It 'sends no byte order mark when the console uses UTF-8' {
+        try { $saved = [Console]::InputEncoding; [Console]::InputEncoding = [Text.UTF8Encoding]::new($true) }
+        catch { Set-ItResult -Skipped -Because 'there is no console'; return }
+        try {
+            $null = Invoke-TestRun -Agent claude -Prompt 'plain'
+            # Reading the file as text would hide the mark.
+            [IO.File]::ReadAllBytes("$env:SWFAKE_LOG\claude.prompt.txt") | Should -Be ([Text.Encoding]::ASCII.GetBytes('plain'))
+        } finally { [Console]::InputEncoding = $saved }
+    }
+
     It 'chooses the default agent, then the first installed' {
         (Select-SwRunAgent).agent | Should -Be claude
         $env:SHELLWAVE_DEFAULT_AGENT = 'codex'
@@ -146,6 +216,62 @@ Describe 'Ask command' {
         $result.data.files | Should -Be 'agent-edit.txt'
         $again = Invoke-SwTestCommand -Words 'ask','change','it','--edit' -Directory "$work\repo"
         $again.data.files | Should -Be 'agent-edit.txt'
+        $result.message | Should -Match 'Files changed: 1 \(agent-edit\.txt\)\. Check them with git status and git diff\.$'
+        $again.message | Should -Match '1 of them already had work that is not in Git, so Git cannot undo only the agent''s part\.$'
+        # Git holds a staged version, so nothing of it is lost.
+        $null = Invoke-SwGit -Arguments 'add','agent-edit.txt' -Directory "$work\repo"
+        (Invoke-SwTestCommand -Words 'ask','change','it','--edit' -Directory "$work\repo").message | Should -Not -Match 'already had work'
+    }
+
+    It 'notices an ignored file and says when it found no change' {
+        New-SwTestRepository "$work\quiet"
+        [IO.File]::WriteAllText("$work\quiet\.gitignore","agent-edit.txt`n")
+        $none = Invoke-SwTestCommand -Words 'ask','look','--edit' -Directory "$work\quiet"
+        $none.changed | Should -BeFalse
+        $none.message | Should -Match 'No changed files found\. ShellWave does not check inside ignored folders\.$'
+        $env:SWFAKE_MODE = 'edit'
+        foreach ($i in 1..2) { (Invoke-SwTestCommand -Words 'ask','change','it','--edit' -Directory "$work\quiet").data.files | Should -Be 'agent-edit.txt' }
+    }
+
+    It 'keeps the answer when the files cannot be checked afterwards' {
+        New-SwTestRepository "$work\broken"
+        $script:calls = 0
+        Mock Get-SwChangeMark { if ($script:calls++) { throw '3: Cannot read' }; @{} }
+        $result = Invoke-SwTestCommand -Words 'ask','change','it','--edit' -Directory "$work\broken"
+        $result.exitCode | Should -Be 0
+        $result.data.text | Should -BeExactly 'Answer from claude'
+        $result.changed | Should -BeTrue
+        $result.message | Should -Match 'could not check which files changed\. Run git status'
+    }
+
+    It 'compares files with awkward names and long paths' {
+        Compare-SwChangeMark -Before @{keys='a';old='1'} -After @{keys='b';old='1';new='1'} | Should -Be 'keys','new'
+        Compare-SwChangeMark -Before @{} -After @{keys='b';new='1'} | Should -Be 'keys','new'
+        Get-SwEditNote -File 'a','b','c','d',"e$([char]27)[31m" -Before @{} | Should -Match '^Files changed: 5 \(a, b, c and 2 more\)\.'
+        $repo = "$work\deep"
+        New-SwTestRepository $repo
+        $folder = "\\?\$repo\" + ((1..5 | ForEach-Object { "$_" * 50 }) -join '\')
+        $null = [IO.Directory]::CreateDirectory($folder)
+        [IO.File]::WriteAllText("$folder\a.txt",'one')
+        $before = Get-SwChangeMark -Directory $repo
+        [IO.File]::WriteAllText("$folder\a.txt",'longer')
+        try { Compare-SwChangeMark -Before $before -After (Get-SwChangeMark -Directory $repo) | Should -Match 'a\.txt$' }
+        finally { [IO.Directory]::Delete("\\?\$repo\$('1' * 50)",$true) }
+    }
+
+    It 'does not start a program named in the settings of a submodule' {
+        New-SwTestRepository "$work\outer"
+        $mark = Add-SwTestSubmodule -Path "$work\outer" -Source "$work\inner"
+        (Invoke-SwTestCommand -Words 'ask','change','it','--edit' -Directory "$work\outer").exitCode | Should -Be 0
+        [IO.File]::Exists($mark) | Should -BeFalse
+    }
+
+    It 'names the folder when the conversation belongs to another one' {
+        $folder = [IO.Directory]::CreateDirectory("$work\my app").FullName
+        (Invoke-SwTestCommand -Words 'ask','hi' -Directory $folder).message | Should -Match '--conversation claude-session-1$'
+        (Invoke-SwTestCommand -Words 'ask','hi','--cwd','.' -Directory $folder).message | Should -Match '--conversation claude-session-1$'
+        $message = (Invoke-SwTestCommand -Words 'ask','hi','--cwd','my app').message
+        $message.EndsWith("Continue with shellwave session start claude --conversation claude-session-1 --cwd `"$folder`"") | Should -BeTrue -Because $message
     }
 
     It 'keeps questions and answers out of the log' {

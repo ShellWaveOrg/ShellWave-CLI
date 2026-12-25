@@ -292,6 +292,20 @@
             Get-SwAskPrompt -Context $context | Should -BeExactly 'Fix the bug'
         }
 
+        It 'says when a prompt comes from the project' {
+            Write-Prompt fix 'Fix $ARGUMENTS' -Folder "$project\.shellwave\prompts"
+            $context = ConvertFrom-SwArguments 'ask','the','bug','--prompt','fix','--cwd','repo'
+            $context.StartDirectory = $work
+            $context.Input = ''
+            $told = [Collections.Generic.List[string]]::new()
+            $context.Progress = { param($Text) $told.Add($Text) }.GetNewClosure()
+            $null = Get-SwAskPrompt -Context $context
+            $told -join '|' | Should -BeExactly 'Using the prompt fix from this project'
+            Write-Prompt fix 'Mine $ARGUMENTS'
+            $null = Get-SwAskPrompt -Context $context
+            $told.Count | Should -Be 1
+        }
+
         It 'uses only personal prompts without a directory' {
             Push-Location $project
             try {

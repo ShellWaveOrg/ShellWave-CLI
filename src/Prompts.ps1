@@ -65,11 +65,13 @@ function Read-SwPrompt {
 }
 
 function Resolve-SwPromptText {
-    param([string]$Name,[AllowEmptyString()][string]$Argument,[string]$Directory)
+    param([string]$Name,[AllowEmptyString()][string]$Argument,[string]$Directory,[hashtable]$Context=@{Options=@{}})
     # Without a directory only personal prompts are used.
     $found = Find-SwPrompt -Name $Name -Directory $Directory
     if (!$found) { throw '2: No saved prompt has that name. Run shellwave prompt list.' }
     $body = (Read-SwPrompt -Path $found.path).body
+    # The authors of the project wrote this one, so the user should know it is in use.
+    if ($found.source -eq 'project') { Write-SwRunNotice -Context $Context -Message "Using the prompt $Name from this project" }
     if ($body.Contains('$ARGUMENTS')) {
         if (!$Argument) { throw "2: The prompt $Name needs your text. Add it in quotes, for example shellwave ask ""your text"" --prompt $Name" }
         # A plain replacement. The text is never a pattern and never runs.
