@@ -218,7 +218,7 @@ function Get-SwWorktreeLoss {
         # The prefix lets Windows PowerShell see paths longer than 260 characters.
         if ([IO.File]::Exists("\\?\$Path\$($match.Groups[1].Value.Replace('/','\'))")) { $loss.hidden++ }
     }
-    return @{counts=$loss;filtered=($status.filtered -and $loss.uncommitted)}
+    return @{counts=$loss;filtered=($status.filters.Count -and $loss.uncommitted)}
 }
 
 function Remove-SwWorktree {
@@ -320,9 +320,7 @@ function Invoke-SwWorktree {
         # One worktree Git cannot check must not hide the others.
         try {
             $status = Read-SwGitStatus -Directory $row.path -Options '--untracked-files=normal'
-            # With a filter of the project turned off, unchanged files can look modified.
-            $unsure = $status.filtered -and $status.stdout -and $status.stdout -notmatch '(?<=\A|\x00)(?! M )[^\x00]'
-            if ($status.exitCode -eq 0 -and !$unsure) { $row.dirty = [bool]$status.stdout }
+            if ($status.exitCode -eq 0 -and !(Test-SwGitFilterDoubt -Directory $row.path -Status $status)) { $row.dirty = [bool]$status.stdout }
         } catch { Write-Verbose 'The state of this worktree is unknown.' }
         if ($row.main) { continue }
         $ahead = Get-SwWorktreeAhead -Head $row.head -Set $set

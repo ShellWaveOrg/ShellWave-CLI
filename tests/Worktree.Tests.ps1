@@ -220,6 +220,11 @@
         Invoke-TestGit $path 'commit','-q','-am','change'
         [IO.File]::SetLastWriteTimeUtc("$path\a.nb",[datetime]::UtcNow.AddMinutes(-5))
         (Get-TestRow 'strip').dirty | Should -BeNullOrEmpty
+        # Git can compare a file without that filter.
+        $text = [IO.File]::ReadAllText("$path\readme.md")
+        [IO.File]::WriteAllText("$path\readme.md",'mine')
+        (Get-TestRow 'strip').dirty | Should -BeTrue
+        [IO.File]::WriteAllText("$path\readme.md",$text)
         $kept = Invoke-SwTestCommand -Words 'worktree','remove','strip','--yes' -Directory $repo
         $kept.exitCode | Should -Be 2
         $kept.message | Should -Match 'has its own Git filter'

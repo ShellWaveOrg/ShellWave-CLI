@@ -5,17 +5,23 @@ $script:SwRedactionMark = '[removed-by-shellwave]'
 function Get-SwRedactionRule {
     # Each rule keeps group 1, the name before a value, so the text still makes sense.
     # Losing a harmless word is better than sending a password.
-    $value = '(?!\[removed-by-)(?:\\"[^"\\\r\n]+\\"|"(?:\\.|[^"\\\r\n])+"|''[^''\r\n]+''|\\?["'']?[^\s;&"'']+)'
+    $value = '(?![bfru$@]{0,2}\[removed-by-)(?:\\"[^"\\\r\n]+\\"|"(?:\\.|[^"\\\r\n])+"|''[^''\r\n]+''|\\?["'']?[^\s;&"'']+)'
     # A parser error can say "Unexpected token: StringLiteral", so a bare word is not a token.
     $opaque = '(?:(?=[^\s"'']*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})'
     $header = '(?:authorization|cookie)'
     # A quoted name can also be a key in brackets or the first of two values: h["Cookie"] = "x" and h.Add("Cookie", "x").
-    $equals = '(?:(?<=["''])(?:\][ \t]*[:=]|,)|[ \t]*[:=])[ \t]*'
-    $assign = '(?:(?:(?<=["''])\])?[ \t]*[:=]{1,2}>?[ \t]*|>|(?<=["'']),[ \t]*)'
+    # A letter such as f can come before the quote of a value.
+    $key = '(?:(?<=["''])[ \t]*\])?[ \t]*(?:\+|\?\?)?'
+    $pair = '(?<=["''])[ \t]*,[ \t]*(?=\\?["''`])'
+    $prefix = '(?>(?:[bfru$@]{1,2}(?=["'']))?)'
+    $equals = "(?:$key(?>:=|[:=])[ \t]*$prefix|$pair)"
+    $assign = "(?:$key(?>[:=]{1,2}>?)[ \t]*$prefix|>|$pair)"
     $first = '(?!\[removed-by-)[^\s"''\\]'
     $keyBlock = 'PRIVATE KEY(?: BLOCK)?-----'
+    # Stop at the next key, or many unfinished ones would take very long.
+    $keyText = '(?:(?!-----BEGIN ).)*?'
     @(
-        "()(?s)-----BEGIN [A-Z0-9 ]*$keyBlock(?:.*?-----END [A-Z0-9 ]*$keyBlock|(?:(?:\\[rn]|\s)*[A-Za-z0-9+/=]{40,})*)"
+        "()(?s)-----BEGIN [A-Z0-9 ]*$keyBlock(?:$keyText-----END [A-Z0-9 ]*$keyBlock|(?:(?:\\[rn]|\s)*[A-Za-z0-9+/=]{40,})*)"
         # The value ends at the quote that opened it, or at the end of the line. In order: a value in escaped
         # quotes, a value in quotes, a header in escaped quotes, a header in quotes, a quoted name and a plain line.
         "(?i)($header\\?[`"']?$equals\\([`"']))(?:(?!(?<!\\)\\\2)[^\r\n])+"
@@ -230,12 +236,22 @@ function shellwave {
         $at = [Array]::IndexOf($marks, '--')
         $before = @(if ($at -ge 0) { $typed | Select-Object -First $at } else { $typed })
         $problem = ''
-        foreach ($item in $before) {
-            if ($item -isnot [Management.Automation.Language.CommandParameterAst] -or $item.Extent.Text.StartsWith('--')) { continue }
-            if (!($list | Where-Object { $_ -is [string] -and $_.TrimEnd(':') -eq "-$($item.ParameterName)" })) {
-                $problem = "PowerShell takes $($item.Extent.Text) as its own option. Put the text between quotes, or run shellwave help for the options."
-            }
+        $names = @(foreach ($item in $typed) {
+            if ($item -is [Management.Automation.Language.CommandParameterAst]) { "-$($item.ParameterName)" }
+            elseif ($item -is [Management.Automation.Language.StringConstantExpressionAst]) { $item.Value.TrimEnd(':') }
+        })
+        # PowerShell accepts a long dash too, and passes it on as it is.
+        $got = @($list | ForEach-Object { if ($_ -is [string]) { $_.TrimEnd(':') -replace '\A[\u2013-\u2015]', '-' } })
+        $taken = @($before | Where-Object { $_ -is [Management.Automation.Language.CommandParameterAst] -and !$_.Extent.Text.StartsWith('--') } | Where-Object {
+            $name = "-$($_.ParameterName)"
+            @($got -eq $name).Count -lt @($names -eq $name).Count
+        } | ForEach-Object { $_.Extent.Text })
+        if (!$taken -and $marks -match '^@\w') {
+            # A list from another function can hold such words as well. Defaults the user set are no words.
+            $defaults = @(Get-Variable -Name PSDefaultParameterValues -ValueOnly -ErrorAction Ignore | ForEach-Object { $_.Keys })
+            $taken = @($PSBoundParameters.Keys | Where-Object { $name = $_; $name -notin 'InputObject', 'Words' -and !($defaults -like "*:$name") } | ForEach-Object { "-$_" })
         }
+        if ($taken) { $problem = "PowerShell takes $($taken[0]) as its own option. Put the text between quotes, or run shellwave help for the options." }
         if ($at -ge 0) {
             $index = 0
             # PowerShell passes -name:value as two words.
@@ -250,7 +266,10 @@ function shellwave {
         }
         if ($problem) {
             $global:LASTEXITCODE = 2
-            $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([ArgumentException]::new($problem), 'ShellWaveWords', 'InvalidArgument', $null))
+            $record = [Management.Automation.ErrorRecord]::new([ArgumentException]::new($problem), 'ShellWaveWords', 'InvalidArgument', $null)
+            # With -Debug, Windows PowerShell asks before it writes an error, but not before it stops on one.
+            if ($PSBoundParameters.ContainsKey('Debug')) { $PSCmdlet.ThrowTerminatingError($record) }
+            $PSCmdlet.WriteError($record)
             return
         }
         $list = @($list | ForEach-Object { $_ })
@@ -331,9 +350,12 @@ function Invoke-ShellWaveExplain {
     $history = @(Get-History)
     if ($id -le 0 -and $line) {
         # Windows PowerShell does not number every error. Look for the command by its text.
-        $history | Where-Object { $_.CommandLine.Contains($line) -and $_.CommandLine -notmatch '^\s*(explain-last|Invoke-ShellWaveExplain)\b' } | ForEach-Object { $id = $_.Id }
+        $history | Where-Object { @($_.CommandLine -split '\r?\n' | ForEach-Object { $_.Trim() }) -contains $line } | ForEach-Object { $id = $_.Id }
     }
-    if ($history.Count) {
+    if ($id -le 0 -and $history.Count) {
+        Write-Warning 'This is the last PowerShell error, but it may be from an earlier command. To explain a program such as npm, pipe its output to shellwave explain.'
+    }
+    elseif ($history.Count) {
         $history | Where-Object { $_.Id -eq $id } | ForEach-Object { $report += "Command line: $($_.CommandLine)" }
         if ($history | Where-Object { $_.Id -gt $id -and $_.CommandLine -notmatch '^\s*(explain-last|Invoke-ShellWaveExplain)\b' }) {
             Write-Warning 'This is the last PowerShell error, but it is not from your latest command. To explain a program such as npm, pipe its output to shellwave explain.'

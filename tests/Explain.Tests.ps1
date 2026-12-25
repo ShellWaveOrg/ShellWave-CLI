@@ -69,6 +69,11 @@
         @{name='a key set by name';text='os.environ["API_KEY"] = "abc"';keep='os.environ["API_KEY"] = *'}
         @{name='a password added as two values';text="d.Add('password', 'abc')";keep="d.Add('password', *)"}
         @{name='a token set by name';text='$env["GITHUB_TOKEN"] = "abc12345"';keep='$env["GITHUB_TOKEN"] = "*"'}
+        @{name='an added value';text='$c["Password" ] += "x"; $h.Add("Password" , "y")';keep='$c["Password" ] += *; $h.Add("Password" , *)'}
+        @{name='a Go header';text='r.headers["Cookie"] := "sid=a; b=c"';keep='r.headers["Cookie"] := "*"'}
+        @{name='a value with a string prefix';text='os.environ["DB_PASSWORD"] = f"a b"';keep='os.environ["DB_PASSWORD"] = f*'}
+        @{name='a header with a string prefix';text="h['Cookie'] = f'sid=a' # x";keep="h['Cookie'] = f'*' # x"}
+        @{name='a header after another';text='["Cookie", "sid=a"], 1';keep='["Cookie", "*"], 1'}
         @{name='a connection string';text='Server=db;User Id=sa;Pwd=p@ss,1;Timeout=5';keep='Server=db;User Id=sa;Pwd=*;Timeout=5'}
         @{name='an environment line';text='DB_PASSWORD=hunter2';keep='DB_PASSWORD=*'}
         @{name='a JSON value';text='{"password": "a \"b\" c", "x": 1}';keep='{"password": *, "x": 1}'}
@@ -102,6 +107,8 @@
         @{text='GET http://localhost:3000/@vite/client 404'}
         @{text='Login failed for user ''sa''. password=""'}
         @{text='Tests pass: 12, fail: 1'}
+        @{text='error: invalid header ''Cookie'', at line 5 column 3 in C:\app\x.js'}
+        @{text='Missing header "Authorization", check your proxy settings'}
         @{text='Expected ] after "cookie"], got ;'}
         @{text='Connect-Thing -Password $password'}
     ) {
@@ -113,6 +120,13 @@
 
     It 'finds a secret split by terminal colors' {
         (Get-SwExplainPart -Text "pass$([char]27)[31mword=hunter2").text | Should -BeExactly 'password=[removed-by-shellwave]'
+    }
+
+    It 'handles many unfinished private keys quickly' {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $part = Get-SwExplainPart -Text ("-----BEGIN PRIVATE KEY-----`nabc`n" * 20000)
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 20
+        $part.text | Should -Not -Match 'BEGIN'
     }
 
     It 'keeps the end of a large <kind> file that is still being written' -TestCases @(
@@ -346,6 +360,11 @@ Describe 'Profile script' {
         @{line='shellwave -v';word='-v'}
         @{line='shellwave ask why does git commit -v fail';word='-v'}
         @{line='shellwave ask a -i b';word='-i'}
+        @{line='shellwave ask why -v -- --edit -v';word='-v'}
+        @{line='shellwave ask why does ''-v'' differ from -v';word='-v'}
+        @{line='shellwave ask docker run -Debug x';word='-Debug'}
+        @{line='function Send-On { shellwave @args }; Send-On ask why -v';word='-Verbose'}
+        @{line='$null = $Error.Add((New-Object Management.Automation.RuntimeException x)); explain-last -v';word='-Verbose'}
         @{line='shellwave ask a -ErrorAction Continue';word='-ErrorAction'}
     ) {
         param($line,$word)
@@ -359,6 +378,10 @@ Describe 'Profile script' {
     It 'leaves other words with one dash to ShellWave' {
         $null = Invoke-InShell '$PSDefaultParameterValues = @{"*:ErrorAction"="Continue"}; try { shellwave ask -x -name:value "-v" } finally { $PSDefaultParameterValues = @{} }'
         Get-Sent | Should -BeExactly "ask`n-x`n-name`nvalue`n-v"
+        $null = Invoke-InShell '$PSDefaultParameterValues = @{"*:ErrorAction"="Continue"}; $l = "a","b"; try { shellwave ask @l } finally { $PSDefaultParameterValues = @{} }'
+        Get-Sent | Should -BeExactly "ask`na`nb"
+        $null = Invoke-InShell "shellwave ask why $([char]0x2013)bar $([char]0x2014)baz"
+        Get-Sent | Should -BeExactly "ask`nwhy`n$([char]0x2013)bar`n$([char]0x2014)baz"
     }
 
     It 'finds a Scoop install, and works through shellwave.cmd or fails clearly when the files are gone' {
@@ -407,6 +430,11 @@ Describe 'Profile script' {
         $runner.Streams.Warning | Should -BeNullOrEmpty
         $null = Invoke-InShell 'cmd /c "exit 3"'
         $null = Invoke-InShell 'explain-last'
+        "$($runner.Streams.Warning)" | Should -Match 'not from your latest command'
+        # Text that only mentions the failed command is another command.
+        $null = Invoke-InShell 'cmd /c "echo [int]::Parse("zz") & exit 3"'
+        $null = Invoke-InShell 'explain-last'
+        Get-Sent prompt | Should -Not -Match 'exit 3'
         "$($runner.Streams.Warning)" | Should -Match 'not from your latest command'
     }
 

@@ -194,7 +194,7 @@ shellwave worktree remove fix-login --yes
 
 `session start AGENT --worktree NAME` starts the agent at the top of that worktree and creates it first if it is missing. `--cwd` selects the project. A repeated `--request-id` returns the first session and creates nothing. A conversation belongs to the folder it started in, so `--conversation` works only with a worktree that exists.
 
-`worktree list` shows the worktrees of the project, including those ShellWave does not manage. ShellWave manages a worktree when it is in the folder above and its `shellwave/NAME` branch exists. `merged` means the main folder has all its commits. With `--json`, `data.worktrees` lists `name`, `path`, `branch`, `head`, `main`, `managed`, `missing`, `locked`, `incomplete`, `dirty` and `merged`. A value Git cannot give is null. If the project has its own Git filter, `dirty` can be null too, because ShellWave does not run that filter and cannot compare those files.
+`worktree list` shows the worktrees of the project, including those ShellWave does not manage. ShellWave manages a worktree when it is in the folder above and its `shellwave/NAME` branch exists. `merged` means the main folder has all its commits. With `--json`, `data.worktrees` lists `name`, `path`, `branch`, `head`, `main`, `managed`, `missing`, `locked`, `incomplete`, `dirty` and `merged`. A value Git cannot give is null. If the project has its own Git filter, `dirty` is null when only files with that filter look changed, because ShellWave does not run it and cannot compare them.
 
 `worktree remove NAME --yes` deletes only the folder. The branch and its commits stay, and the result tells you how to delete them. ShellWave refuses to remove a worktree that:
 

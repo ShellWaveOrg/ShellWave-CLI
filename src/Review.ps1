@@ -26,10 +26,9 @@ function Get-SwChangeRoot {
     return $root
 }
 
-function Get-SwGitFilterOverride {
+function Get-SwGitProjectFilter {
     param([string]$Root)
-    # Comparing the work tree runs clean filters. Turn off those the repository itself
-    # defines, so a copied project cannot run a program. The user's own filters stay on.
+    # The names of the filters the repository itself defines. Git accepts an empty name too.
     $result = Invoke-SwGit -Arguments 'config','--show-scope','--name-only','-z','--get-regexp','^filter\.' -Directory $Root
     if ($result.exitCode -eq 1) { return }
     if ($result.exitCode -ne 0 -or $result.overflow) { throw '3: Cannot read the Git settings of this repository. Update Git, then try again.' }
@@ -37,23 +36,44 @@ function Get-SwGitFilterOverride {
     $names = for ($i = 0; $i + 1 -lt $fields.Count; $i += 2) {
         if ($fields[$i] -in 'local','worktree' -and $fields[$i + 1] -match '(?s)\Afilter\.(.*)\.[^.]+\z') { $Matches[1] }
     }
-    # Git accepts an empty name too.
     foreach ($name in $names | Select-Object -Unique) {
         # Git reads -c up to the first equals sign, so other names could slip past the override.
         if ($name -cnotmatch '\A[A-Za-z0-9._ -]*\z') { throw '3: This repository defines a Git filter ShellWave cannot turn off. Check git config --local --list.' }
-        '-c',"filter.$name.clean=",'-c',"filter.$name.process=",'-c',"filter.$name.required=false"
+        $name
     }
+}
+
+function Get-SwGitFilterOverride {
+    param([string]$Root,[AllowEmptyCollection()][AllowEmptyString()][string[]]$Name=@(Get-SwGitProjectFilter -Root $Root))
+    # Comparing the work tree runs clean filters. Turn off those the repository itself
+    # defines, so a copied project cannot run a program. The user's own filters stay on.
+    foreach ($item in $Name) { '-c',"filter.$item.clean=",'-c',"filter.$item.process=",'-c',"filter.$item.required=false" }
+}
+
+function Test-SwGitFilterDoubt {
+    param([string]$Directory,$Status)
+    # True when every change could come only from a filter that was off. Git can compare the other files.
+    if (!$Status.filters.Count -or !$Status.stdout) { return $false }
+    $rows = @($Status.stdout.Split([char]0) | Where-Object { $_ })
+    if (@($rows | Where-Object { !$_.StartsWith(' M ') }).Count) { return $false }
+    # Enough files to decide, and few enough for one command line.
+    $paths = @($rows | Select-Object -First 50 | ForEach-Object { $_.Substring(3) })
+    $result = Invoke-SwGit -Arguments (@('check-attr','-z','filter','--') + $paths) -Directory $Directory
+    if ($result.exitCode -ne 0) { return $true }
+    $fields = $result.stdout.Split([char]0)
+    for ($i = 2; $i -lt $fields.Count; $i += 3) { if ($fields[$i] -cnotin $Status.filters) { return $false } }
+    return $true
 }
 
 function Read-SwGitStatus {
     param([string]$Directory,[string[]]$Options)
     # The one safe way to compare a work tree. It runs no filter the project defines, and does not
     # look inside submodules, because Git would use the settings of that repository there.
-    # filtered tells the caller that unchanged files can look modified, because a filter was off.
-    $filters = @(Get-SwGitFilterOverride -Root $Directory)
-    $words = $filters + @('-c','core.longpaths=true','status','--porcelain','-z','--no-renames','--ignore-submodules=dirty') + $Options
+    # filters names those that were off, because unchanged files can then look modified.
+    $filters = @(Get-SwGitProjectFilter -Root $Directory)
+    $words = @(Get-SwGitFilterOverride -Root $Directory -Name $filters) + @('-c','core.longpaths=true','status','--porcelain','-z','--no-renames','--ignore-submodules=dirty') + $Options
     $result = Invoke-SwGit -Arguments $words -Directory $Directory
-    $result | Add-Member -NotePropertyName filtered -NotePropertyValue ([bool]$filters.Count) -PassThru -Force
+    $result | Add-Member -NotePropertyName filters -NotePropertyValue $filters -PassThru -Force
 }
 
 function Resolve-SwChangeBase {

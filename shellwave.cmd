@@ -4,6 +4,7 @@ rem cmd.exe drops everything after a line break, and runs words after an & that 
 rem Look at the whole line first. Only the kind of problem goes to Entry.ps1, never the text.
 set "SHELLWAVE_LINE="
 set "swLeave=/b"
+set "swSelf=%~f0"
 setlocal EnableDelayedExpansion
 set "swLine=!cmdcmdline!"
 set swFeed=^
@@ -19,13 +20,17 @@ if not "!swRest!"=="!swLine!" if not defined swTail goto run
 if defined swTail set "swLeave=" & set "swTail=!swTail:~0,-1!"
 for %%F in ("!swFeed!") do set "swRest=!swLine:*%%~F=!"
 if "!swRest!"=="!swLine!" goto word
-rem A break at the very end cuts nothing. One before our name belongs to another command.
-rem Our name can also be part of the path of a batch file that calls us.
-set "swName=!swLine:*shellwave.cmd=!"
-if "!swName!"=="!swLine!" set "swName=!swLine:*shellwave =!"
-if "!swName!"=="!swLine!" goto word
-for %%F in ("!swFeed!") do set "swName=!swName:*%%~F=!"
-if not "!swName!"=="!swRest!" goto word
+rem A break in another command is not ours. Our name must come before the first one.
+if defined swTail goto lost
+set "swOurs="
+for %%S in (".cmd" " " "	" "," ";") do (
+    set "swName=!swLine:*shellwave%%~S=!"
+    if not "!swName!"=="!swLine!" for %%F in ("!swFeed!") do if "!swName:*%%~F=!"=="!swRest!" set "swOurs=1"
+)
+set "swName=!swLine:*shellwave"=!"
+if not "!swName!"=="!swLine!" for %%F in ("!swFeed!") do if "!swName:*%%~F=!"=="!swRest!" set "swOurs=1"
+if not defined swOurs goto word
+:lost
 rem Nothing is lost when only spaces, tabs, quotes and more breaks follow.
 if defined swRest set "swRest=!swRest:"=!"
 if defined swRest set "swRest=!swRest: =!"
@@ -35,14 +40,18 @@ if defined swRest for /f delims^=^ eol^= %%A in ("!swRest!") do set "SHELLWAVE_L
 :word
 rem Only commands that take free text are checked further, and only when PowerShell started them.
 if not defined swTail goto run
-set "swWord=!swTail!"
-:option
+rem The tail can still hold breaks at its end, so take the words of the first line.
 set "swName="
-for /f "tokens=1*" %%A in ("!swWord!") do set "swName=%%A" & set "swWord=%%B"
+for /f "tokens=1,2" %%A in ("!swTail!") do if not defined swName set "swName=%%A" & set "swWord=%%B"
+if defined swName set "swName=!swName:"=!"
 if not defined swName goto run
-for %%O in (--agent --agents --cwd --file --prompt --timeout --log-level) do if /i "!swName!"=="%%O" for /f "tokens=1*" %%A in ("!swWord!") do set "swWord=%%B"
-if "!swName:~0,1!"=="-" goto option
-if /i "!swName!"=="session" for /f %%A in ("!swWord!") do set "swName=session-%%A"
+rem With options first, finding the command would need the rules for quotes. Check the text of any command then.
+if "!swName:~0,1!"=="-" goto scan
+if /i "!swName!"=="session" (
+    if not defined swWord goto run
+    set "swName=session-!swWord:"=!"
+    if "!swName:~8,1!"=="-" goto scan
+)
 for %%N in (ask explain compare session-send session-note) do if /i "!swName!"=="%%N" goto scan
 goto run
 
@@ -50,6 +59,8 @@ goto run
 set "swRest="
 for %%S in ("&" "|" "<" ">") do if not "!swTail:%%~S=!"=="!swTail!" set "swRest=1"
 if not defined swRest goto run
+rem cmd.exe ignores a carriage return, but for /f would skip a part that holds only one. copy /z prints one.
+for /f %%C in ('copy /z "!swSelf!" nul') do set "swTail=!swTail:%%C=!"
 rem Put each part between quotes on its own line. A symbol in an odd part is outside quotes and active.
 rem Two quotes together change nothing, so drop them. Then only the last part can be empty, and the text
 rem never grows past the limit of cmd.exe, which would crash it.
@@ -84,6 +95,7 @@ goto host
 :run
 endlocal
 :host
+set "swSelf="
 set "swHost=%SHELLWAVE_PS%"
 if not defined swHost for %%I in (pwsh.exe) do set "swHost=%%~$PATH:I"
 if not defined swHost set "swHost=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
