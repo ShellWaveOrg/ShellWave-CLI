@@ -64,7 +64,7 @@ Once the version appears, run `shellwave`. For a machine-wide installation, repl
 
 ## Use the dashboard
 
-Run `shellwave` in an interactive terminal. The dashboard lists your agents and sessions. Select one and press **Enter** to open it in Sessions, where ShellWave asks before it starts or attaches to anything. Press **1–7** or **Tab** to change pages, the up and down arrows to move, **?** for shortcuts and **q** to quit.
+Run `shellwave` in an interactive terminal. The dashboard lists your agents and sessions. Select one and press **Enter** to open it in Sessions, where ShellWave asks before it starts or attaches to anything. Press **1–8** or **Tab** to change pages, **Ctrl+P** for the command list, the up and down arrows to move, **?** for shortcuts and **q** to quit.
 
 ShellWave uses your terminal's own font and background. Windows Terminal with Cascadia Mono shows the full logo. It works down to 80×24. On a light background, set `$env:SHELLWAVE_THEME = 'light'` before you launch it. The nautilus swims in once at launch, and any key skips it. Set `$env:SHELLWAVE_MOTION = 'off'` to keep the logo still. If characters look broken, try plain ASCII for one launch in PowerShell.
 
@@ -79,6 +79,22 @@ ShellWave uses your terminal's own font and background. Windows Terminal with Ca
     }
 }
 ```
+
+## Ask an agent from the command line
+
+These commands use the agents you already installed and signed in to. Each run counts toward that agent's quota.
+
+```powershell
+shellwave ask "What does this project do?"
+npm test 2>&1 | shellwave explain
+shellwave compare "How should we cache this?" --agents claude,codex
+shellwave review
+shellwave commit-message
+```
+
+Only `ask --edit` lets an agent change files, and it needs a Git project. ShellWave saves the time, agent, folder, tokens and cost of each run on this computer, never the question or answer. Turn that off with `$env:SHELLWAVE_HISTORY = 'off'`.
+
+You can also [save prompts](docs/COMMANDS.md#saved-prompts), give each agent [its own worktree](docs/COMMANDS.md#worktrees), see [what each agent loads](docs/COMMANDS.md#context) in a folder and [send text to a running session](docs/COMMANDS.md#session-tools). Press **8** in the dashboard to ask a question there.
 
 ## Try it from the checkout
 

@@ -1,6 +1,6 @@
 # Command reference
 
-Run `shellwave help` for syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. In 0.4.1 press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs or **7** Sessions. Tab, Shift+Tab and the left and right arrows also switch pages.
+Run `shellwave help` for syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
 
 Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 
@@ -19,9 +19,12 @@ Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to r
 | `auth list`, `auth status AGENT` | Discover native executables and check sign-in where supported. |
 | `auth status goose --check` | Run the optional Goose provider test. It can require device approval and sends a small model request. See [authentication](SESSIONS.md). |
 | `auth login AGENT [--device-auth]`, `auth logout AGENT --yes` | Hand the interactive console to the agent. See [supported flows](SESSIONS.md). |
-| `session start AGENT [--cwd PATH] [--backend auto\|herdr\|foreground] [--request-id KEY]` | Create a managed terminal or launch an agent here. Add `--conversation PROVIDER_ID` to open a known conversation. |
+| `session start AGENT [--cwd PATH] [--backend auto\|herdr\|foreground] [--request-id KEY]` | Create a managed terminal or launch an agent here. Add `--conversation PROVIDER_ID` to open a known conversation, or `--worktree NAME` to work in a [separate copy](#worktrees) of the project. |
 | `session list`, `session attach ID`, `session resume ID [--conversation PROVIDER_ID]` | List local records, enter a live terminal or reopen a stopped conversation. Resume accepts `--backend`. |
 | `session stop ID --yes`, `session forget ID --yes` | Close a live managed pane or remove a stopped local record. |
+| `session rename`, `note`, `find`, `read`, `send`, `wait` | Label, search and control sessions. See [session tools](#session-tools). |
+| `ask`, `explain`, `compare`, `review`, `commit-message` | Run an agent once and print its answer. See [Ask your agents](#ask-your-agents). |
+| `prompt`, `worktree`, `context`, `history`, `usage`, `shell-init` | Support work with agents. Described in the same section. |
 | `self-update` | Use the pinned CLI ZIP described in the [installation guide](../README.md). |
 
 Install, update and uninstall default to desktop outside Server Core. With `--manifest PATH`, explicit component names select a subset. Omitting names processes every component in that file. Only apply interprets desired state and writes manifest settings. There is no automatic elevation. Use a matching elevated context for Connect and machine changes.
@@ -31,6 +34,25 @@ Install, update and uninstall default to desktop outside Server Core. With `--ma
 These commands run an agent you already installed and signed in to. ShellWave prints the answer and keeps no copy of the question or the answer.
 
 <!-- section: ask -->
+### Ask a question
+
+```powershell
+shellwave ask "What does this project do?"
+shellwave ask "Why does this fail?" --file .\test.log --agent codex
+git diff | shellwave ask "Is anything missing here?"
+shellwave ask "Add tests for the parser" --edit
+```
+
+`ask` sends one question to one agent and prints the answer to standard output, so you can save it or pass it on. Notes such as time and tokens go to standard error.
+
+* The agent can read the project folder and cannot change files. Choose another folder with `--cwd PATH`.
+* `--edit` lets it change files. It needs a project in a Git repository. The result lists the changed files, and you review them with `git diff`. ShellWave never commits.
+* `--file PATH` and piped input are added to the question. Each can hold up to 1 MB of text. If a script leaves its input open, add `--no-input`.
+* `--prompt NAME` uses a [saved prompt](#saved-prompts). `--timeout SECONDS` accepts 5 to 3600. The default is 300.
+* Without `--agent`, ShellWave uses `SHELLWAVE_DEFAULT_AGENT`, or the first installed agent in the order Claude Code, Codex, Grok, OpenCode. Hermes and Goose work in sessions only.
+* `--what-if` shows the agent, folder and access without sending anything.
+
+Put text that starts with `-` after `--`. With `--json`, `data` holds `agent`, `status`, `text`, `conversation`, `directory`, `access`, `files`, `seconds`, `tokens`, `cost` and `refused`.
 
 ### Explain an error
 
@@ -270,5 +292,7 @@ Precedence from lowest to highest is defaults, machine file, user file, environm
 Set `SHELLWAVE_THEME` to `light` or `dark` to choose the color palette. It is an environment variable only. Without it, ShellWave uses `COLORFGBG` or the legacy console background when available, then falls back to dark. Windows Terminal does not report its background, so set it there if you use a light scheme.
 
 Set `SHELLWAVE_MOTION` to `off` for a still logo, or `on` to play the opening when Windows Animation effects are off. Without it, ShellWave follows the Windows setting. The opening never plays over SSH or remoting, on legacy consoles or with `--quiet`.
+
+Set `SHELLWAVE_DEFAULT_AGENT` to `claude`, `codex`, `grok` or `opencode` to choose the agent for commands without `--agent`. Set `SHELLWAVE_HISTORY` to `off` to stop recording [runs](#history-and-usage). Both are environment variables only.
 
 Use `shellwave config set ascii true --what-if` to preview a change. Provider and log level use the option values above. Boolean settings accept true or false.

@@ -1,5 +1,14 @@
 # Unreleased
 
+* `ask`, `explain` and `compare` send a question, an error or a log to Claude Code, Codex, Grok or OpenCode and print the answer. `compare` asks up to four agents at once. Agents can only read, unless you add `ask --edit` in a Git project.
+* `review` looks for defects in your Git changes, and `commit-message` drafts a message for the staged ones. Neither changes files or commits.
+* `prompt` keeps prompts to reuse with `ask` and `compare`. Projects can share theirs in `.shellwave\prompts`.
+* `worktree` and `session start --worktree NAME` give each agent its own copy of a Git project. ShellWave refuses to remove a copy that holds unsaved work.
+* `context` shows the instruction files, MCP servers and skills each agent would load in a folder. It starts no agent.
+* Sessions can have names and notes. `session find`, `read`, `send` and `wait` search and control them from a script. The last three need Herdr.
+* `history` and `usage` show past runs with time, tokens and cost. Questions and answers are never saved. `SHELLWAVE_HISTORY=off` turns this off.
+* The dashboard has an Ask page on **8** and a command list on **Ctrl+P**.
+* `shell-init` prints an optional PowerShell script with Tab completion and `explain-last`. ShellWave never edits your profile.
 * Adds a per-user Windows installer (MSI) that upgrades in place and uninstalls from Settings > Apps. It replaces a copy from the PowerShell installer. It is not published yet.
 * `shellwave self-update` and `install.ps1` no longer overwrite a copy that the Windows installer manages.
 

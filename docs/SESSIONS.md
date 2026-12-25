@@ -57,6 +57,14 @@ Each managed launch creates a workspace in a dedicated local Herdr session. Shel
 * ShellWave rejects malformed registry data, duplicate terminal identities and Herdr replies over 2 MiB. The registry limit is 4 MiB. Forget old stopped sessions before the registry fills. If a pane changes during an operation, refresh the list and verify your selection.
 * Local records live in `%LOCALAPPDATA%\ShellWave\cli\sessions.json`. They include agent, project, backend, process and terminal identifiers, and available conversation IDs. ShellWave excludes this registry from export and never logs terminal output. Herdr and the agents manage their own files and logs independently. ShellWave disables Herdr pane history and automatic conversation restoration in its dedicated configuration.
 
+## Work in a separate copy
+
+```powershell
+shellwave session start codex --worktree fix-login
+```
+
+This starts the agent in its own Git worktree on the branch `shellwave/fix-login`, so two agents can work on one project without changing each other's files. ShellWave creates the worktree if it is missing. Stopping or forgetting the session keeps it. See [worktrees](COMMANDS.md#worktrees) for listing and removing them.
+
 ## Name, search and control
 
 ```powershell
