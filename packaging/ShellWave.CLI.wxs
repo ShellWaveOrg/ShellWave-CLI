@@ -1,0 +1,52 @@
+<!-- Built by build/New-Installer.ps1, which supplies Version, Stage and the generated file list. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode identifies the CLI in every release. Never change it or share it with the desktop app or Connect. -->
+  <Package Name="ShellWave CLI" Manufacturer="ShellWave LLC" Version="$(var.Version)"
+           UpgradeCode="FECF6598-EC58-4B0B-8E9A-506F81808361" Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of ShellWave CLI is already installed."/>
+    <!-- Windows Installer can report an older build number than the real one, so read it from the registry. -->
+    <Property Id="OSBUILD">
+      <RegistrySearch Id="OsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw"/>
+    </Property>
+    <Launch Condition="Installed OR (VersionNT64 AND OSBUILD &gt;= 17763)"
+            Message="ShellWave CLI needs 64-bit Windows 10 version 1809 or later."/>
+    <!-- Script files have no version resource. Always write them, so a copy from the PowerShell installer is fully replaced. -->
+    <Property Id="REINSTALLMODE" Value="amus"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPHELPLINK" Value="https://shellwave.org/support"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ShellWaveOrg/ShellWave-CLI"/>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[InstallFolder]" After="CostFinalize" Sequence="execute"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <!-- The same folder as install.ps1, so one account never has two copies on PATH. -->
+        <Directory Id="InstallFolder" Name="ShellWaveCLI">
+          <Component Id="Launcher" Guid="57F5EFD2-489C-4CD9-B6FF-00E263375BDB">
+            <!-- self-update and install.ps1 read this value and leave an installer-managed copy alone. -->
+            <RegistryValue Root="HKCU" Key="Software\ShellWave\CLI" Name="InstallFolder" Type="string"
+                           Value="[LocalAppDataFolder]Programs\ShellWaveCLI" KeyPath="yes"/>
+            <Environment Id="UserPath" Name="Path" Action="set" Part="last" System="no" Permanent="no"
+                         Value="[LocalAppDataFolder]Programs\ShellWaveCLI"/>
+            <?include $(var.RootFiles) ?>
+            <RemoveFolder Id="RemoveInstallFolder" Directory="InstallFolder" On="uninstall"/>
+            <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall"/>
+          </Component>
+          <Directory Id="SourceFolder" Name="src">
+            <Component Id="Source" Guid="5D67ACD6-1FF7-4005-A01E-C9F7CA779EAA">
+              <RegistryValue Root="HKCU" Key="Software\ShellWave\CLI" Name="Source" Type="integer" Value="1" KeyPath="yes"/>
+              <!-- Clear scripts left by another version before writing this one, and any added later on removal. -->
+              <RemoveFile Id="RemoveOtherScripts" Name="*.ps1" On="both"/>
+              <?include $(var.SourceFiles) ?>
+              <RemoveFolder Id="RemoveSourceFolder" Directory="SourceFolder" On="uninstall"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main" Title="ShellWave CLI">
+      <ComponentRef Id="Launcher"/>
+      <ComponentRef Id="Source"/>
+    </Feature>
+  </Package>
+</Wix>

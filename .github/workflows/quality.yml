@@ -65,6 +65,27 @@ jobs:
           $zip = ./build/New-Package.ps1
           & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-Release.ps1 -Archive $zip.FullName
           exit $LASTEXITCODE
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and validate the Windows installer
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 4.0.6 --tool-path .tools/wix
+          if ($LASTEXITCODE) { throw 'Could not install WiX.' }
+          $msi = ./build/New-Installer.ps1
+          ./verification/New-PreviousInstaller.ps1 -Archive ($msi.FullName -replace 'msi$','zip') -OutputDirectory artifacts/previous
+          ./build/New-WingetManifest.ps1 -Installer $msi.FullName -InstallerUrl "https://example.com/$($msi.Name)"
+      - name: Install, repair, upgrade and remove it
+        shell: powershell
+        run: |
+          $msi = (Get-Item ./artifacts/ShellWave.CLI-*-x64.msi).FullName
+          ./verification/Test-Installer.ps1 -Archive ($msi -replace 'msi$','zip') -Installer $msi `
+            -PreviousInstaller (Get-Item ./artifacts/previous/*.msi).FullName -PowerShell7 (Get-Command pwsh).Source -StandardUser
   startup:
     runs-on: windows-latest
     steps:

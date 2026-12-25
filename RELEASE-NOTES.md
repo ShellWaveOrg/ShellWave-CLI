@@ -1,3 +1,8 @@
+# Unreleased
+
+* Adds a per-user Windows installer (MSI) that upgrades in place and uninstalls from Settings > Apps. It replaces a copy from the PowerShell installer. It is not published yet.
+* `shellwave self-update` and `install.ps1` no longer overwrite a copy that the Windows installer manages.
+
 # ShellWave CLI 0.4.1 (unsigned preview)
 
 To install or upgrade for your Windows account, quit ShellWave and run the [PowerShell one-liner](README.md#install-from-powershell). `shellwave version` should then show `ShellWave CLI 0.4.1`.

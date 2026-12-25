@@ -115,6 +115,21 @@
             [IO.File]::WriteAllText("$fixture\install.ps1",'param($SourcePath,$Scope) [IO.File]::WriteAllText("$env:TEMP\called",$Scope + $SourcePath)')
             Mock Invoke-WebRequest { [IO.File]::Copy("$env:TEMP\fixture.zip",$OutFile) }
         }
+        It 'leaves a copy owned by the Windows installer alone, and no other copy' {
+            Mock Get-SwCliInstallerFolder { "$root\" }
+            $env:SHELLWAVE_CLI_SHA256 = 'a' * 64
+            foreach ($preview in $true,$false) {
+                $ctx.Options.WhatIf = $preview
+                $result = Invoke-SwState $ctx
+                $result.exitCode | Should -Be 1
+                $result.changed | Should -BeFalse
+                $result.message | Should -Match 'Windows installer'
+            }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            Mock Get-SwCliInstallerFolder { "$root-other" }
+            $ctx.Options.WhatIf = $true
+            (Invoke-SwState $ctx).exitCode | Should -Be 0
+        }
         It 'requires a pin and makes no download during what-if' {
             { Invoke-SwState $ctx } | Should -Throw '3:*'
             $env:SHELLWAVE_CLI_SHA256 = 'a' * 64

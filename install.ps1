@@ -78,6 +78,11 @@
     } elseif (!$SourcePath) {
         $SourcePath = $PSScriptRoot
     }
+    # Replacing files the Windows installer owns would leave Installed apps with the wrong version.
+    $managed = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\ShellWave\CLI', 'InstallFolder', $null)
+    if ($managed -and $managed.TrimEnd('\') -eq $destination) {
+        throw 'ShellWave CLI was installed with the Windows installer. Run the newer installer, or uninstall ShellWave CLI in Settings > Apps first.'
+    }
     if (!$PSCmdlet.ShouldProcess($destination, "Install ShellWave CLI and update $Scope PATH")) { return }
     if ($Scope -eq 'Machine') {
         $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())

@@ -4,11 +4,30 @@ From the checkout root run `.\build\New-Package.ps1`. It stages the shim, instal
 
 The runtime archive must contain `LICENSE` and `NOTICE` at its root. Preserve both files when redistributing. Build a separate source snapshot from a clean, reviewed commit. For example, use `git archive --format=zip --prefix=ShellWave.CLI-0.4.1/ --output=artifacts/ShellWave.CLI-0.4.1-source.zip HEAD`. Inspect the extracted snapshot for secrets, local paths and non-redistributable files. Keep history, credentials, build tools and test logs outside the snapshot. Use the runtime ZIP for updates.
 
+# Build the Windows installer
+
+The per-user MSI needs [WiX](https://wixtoolset.org/) 4.0.6, which needs the .NET SDK. It is built from the release ZIP and holds the same files.
+
+```powershell
+dotnet tool install wix --version 4.0.6 --tool-path .tools\wix
+.\build\New-Installer.ps1
+```
+
+`New-Installer.ps1` builds a new ZIP first. Pass `-Archive` to use an existing ZIP and its sidecar. The build runs Windows Installer validation, then reads the finished MSI back and compares every file with the ZIP. The MSI and its SHA-256 sidecar go to artifacts. The build never signs, installs or publishes.
+
+* **Location.** The installer uses `%LOCALAPPDATA%\Programs\ShellWaveCLI`, the same folder as `install.ps1`. It replaces a copy from the PowerShell installer, so an account has one copy and one PATH entry. It needs no administrator rights.
+* **Updates.** A newer MSI upgrades in place. An older one is refused. `shellwave self-update` and `install.ps1` leave a copy from the MSI alone.
+* **Removal.** Uninstalling removes the program folder and its PATH entry. Settings and logs stay in `%APPDATA%\ShellWave\cli` and `%LOCALAPPDATA%\ShellWave\cli`.
+* **UpgradeCode.** Keep the value in [ShellWave.CLI.wxs](ShellWave.CLI.wxs) for every release. Windows uses it to find earlier versions.
+
+`verification/Test-Installer.ps1` installs, repairs, upgrades and removes the MSI for real. It changes the account's PATH and refuses to run on an ordinary PC. Use the `installer` job in GitHub Actions. Windows Sandbox also works, but it runs a virtual machine for about 45 minutes, so start one only with the PC owner's agreement, one at a time, and close it with `wsb stop`.
+
 ## Release checklist for the publisher
 
 1. Select the approved publisher, release channel and version. Run both host suites, analyzer, startup and container checks on a clean checkout.
 2. In a dedicated release environment, use the approved code-signing certificate and timestamp service with Set-AuthenticodeSignature and SHA256 on every shipped ps1, psm1 and psd1, including source scripts. Preserve UTF-8 BOMs. Keep the private key in the signing service. Verify Valid status and the expected signer with Get-AuthenticodeSignature on each file.
 3. Build from those signed files. Extract into a clean directory and repeat signature and smoke checks. Verify the final ZIP with Get-FileHash -Algorithm SHA256. Provide the authenticated digest independently for bootstrap and self-update. A checksum beside an untrusted ZIP alone cannot establish publisher identity.
 4. Host the verified bootstrap script and signed release ZIP at separate, immutable HTTPS URLs. The updater requires a direct ZIP response without redirects. Set `SHELLWAVE_CLI_URL` to that ZIP and `SHELLWAVE_CLI_SHA256` to the independently authenticated digest. Test first installation, repeat installation and an upgrade on disposable hosts. Include the [migration step](../README.md#install-the-cli) for older installations.
-5. The [WinGet draft](ShellWave.CLI.yaml) has intentional placeholders. Confirm identifier availability, publisher, license and compliant distribution rights. The CLI is a multi-file cmd and PowerShell distribution. Prepare a supported installer that deploys the entire tree and registers uninstall and PATH before using the MSI draft. Use that installer's URL and digest, never the ZIP's. Validate with winget validate and test install, upgrade and removal on disposable machines before submission.
-6. After publishing a GitHub release, update the [Scoop bucket](https://github.com/ShellWaveOrg/scoop-shellwave#maintain-this-bucket) to the new version and hash, then run its tests.
+5. Build the Windows installer from the signed ZIP with `New-Installer.ps1 -Archive`. Sign the MSI itself, verify its signature, then create its SHA-256 sidecar again, because signing changes the file. Run `verification/Test-Installer.ps1` on the signed MSI on a GitHub Actions runner before publishing it.
+6. After the MSI is public, run `.\build\New-WingetManifest.ps1 -Installer <signed MSI> -InstallerUrl <its release URL>`, then `winget validate --manifest <folder>`. Check the schema version against the current [winget-pkgs](https://github.com/microsoft/winget-pkgs) instructions. Submit the three files only with the publisher's approval.
+7. After publishing a GitHub release, update the [Scoop bucket](https://github.com/ShellWaveOrg/scoop-shellwave#maintain-this-bucket) to the new version and hash, then run its tests.

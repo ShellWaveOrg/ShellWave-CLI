@@ -185,8 +185,18 @@ function Expand-SwCliRelease {
     } finally { $zip.Dispose() }
 }
 
+function Get-SwCliInstallerFolder {
+    # Written by the Windows installer (packaging/ShellWave.CLI.wxs) and removed when it uninstalls.
+    [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\ShellWave\CLI','InstallFolder',$null)
+}
+
 function Invoke-SwCliUpdate {
     param($Context)
+    $managed = Get-SwCliInstallerFolder
+    if ($managed -and $managed.TrimEnd('\') -eq "$($Context.Root)".TrimEnd('\')) {
+        return New-SwResult -Command self-update -ExitCode 1 -Data @{} -Message (
+            'This copy was installed with the Windows installer. Run the newer installer to update it.')
+    }
     $current = [version](Import-PowerShellDataFile -LiteralPath (Join-Path $Context.Root 'ShellWave.psd1') -ErrorAction Stop).ModuleVersion
     $data = @{version=$current.ToString()}
     $url = $env:SHELLWAVE_CLI_URL -as [uri]

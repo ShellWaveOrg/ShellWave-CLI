@@ -132,7 +132,8 @@ Describe 'Launcher bootstrap and shim' {
         $body = [IO.File]::ReadAllText("$root/install.ps1")
         $body = $body.Replace('[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(''Environment'')', '$fakeKey')
         $body = $body.Replace('$client.DownloadFile($Uri, $zip)', '[IO.File]::Copy($fixture, $zip)')
-        if ($body.Contains('CurrentUser') -or $body.Contains('DownloadFile')) { throw 'Test substitution failed.' }
+        $body = $body.Replace("[Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\ShellWave\CLI', 'InstallFolder', `$null)", '$fakeKey.Folder')
+        if ($body.Contains('HKEY_') -or $body.Contains('CurrentUser') -or $body.Contains('DownloadFile')) { throw 'Test substitution failed.' }
         [IO.File]::WriteAllText($installer,$body,[Text.UTF8Encoding]::new($true))
     }
     BeforeEach {
@@ -147,7 +148,7 @@ Describe 'Launcher bootstrap and shim' {
         $script:target = Join-Path $env:LOCALAPPDATA 'Programs\ShellWaveCLI'
         $env:SHELLWAVE_CLI_URL = 'https://example.invalid/cli.zip'
         $env:SHELLWAVE_CLI_SHA256 = 'a' * 64
-        $fakeKey = [pscustomobject]@{ Path = '%SystemRoot%\System32'; Fail = $false }
+        $fakeKey = [pscustomobject]@{ Path = '%SystemRoot%\System32'; Fail = $false; Folder = $null }
         $fakeKey | Add-Member ScriptMethod GetValue { $this.Path }
         $fakeKey | Add-Member ScriptMethod GetValueKind { 'ExpandString' }
         $fakeKey | Add-Member ScriptMethod SetValue { if ($this.Fail) { throw 'PATH failure' }; $this.Path = $args[1] }
@@ -166,6 +167,16 @@ Describe 'Launcher bootstrap and shim' {
         $line = shellwave version
         $LASTEXITCODE | Should -Be 0
         $line | Should -BeExactly 'ShellWave CLI 1.23.4'
+    }
+    It 'does not replace a copy owned by the Windows installer' {
+        $fakeKey.Folder = $target
+        { & $installer -SourcePath $release } | Should -Throw '*installed with the Windows installer*'
+        { & $installer -SourcePath $release -WhatIf } | Should -Throw '*installed with the Windows installer*'
+        Test-Path $target | Should -BeFalse
+        $fakeKey.Path | Should -BeExactly '%SystemRoot%\System32'
+        $fakeKey.Folder = "$target-other"
+        & $installer -SourcePath $release
+        Test-Path "$target\shellwave.cmd" | Should -BeTrue
     }
     It 'rejects a pinned ZIP missing the entry point' {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
