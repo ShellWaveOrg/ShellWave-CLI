@@ -52,8 +52,10 @@ namespace ShellWave {
 
 function Start-SwCapture {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Internal process helper. Commands handle WhatIf.')]
-    param($Info,[AllowEmptyString()][string]$InputText='',[int]$TimeoutSeconds=300,[int]$Limit=16MB)
+    param($Info,[AllowEmptyString()][string]$InputText='',[int]$TimeoutSeconds=300,[int]$Limit=16MB,[hashtable]$Owner=@{})
     # Drain both streams while writing input, so neither side can block.
+    # Stopping the pipeline can discard a returned value. Owner receives the
+    # capture before the process starts, so the caller can always end it.
     Initialize-SwChildJob
     $Info.CreateNoWindow = $true
     $Info.RedirectStandardInput = $Info.RedirectStandardOutput = $Info.RedirectStandardError = $true
@@ -64,6 +66,7 @@ function Start-SwCapture {
     }
     $capture.out.SetLength(0)
     $capture.err.SetLength(0)
+    $Owner.capture = $capture
     try {
         $capture.child = [Diagnostics.Process]::Start($Info)
         $null = $capture.job.Add($capture.child.Handle)
@@ -127,14 +130,15 @@ function Receive-SwCapture {
 
 function Invoke-SwCapture {
     param($Info,[AllowEmptyString()][string]$InputText='',[int]$TimeoutSeconds=300,[int]$Limit=16MB)
-    $capture = Start-SwCapture -Info $Info -InputText $InputText -TimeoutSeconds $TimeoutSeconds -Limit $Limit
+    $owner = @{}
     try {
+        $capture = Start-SwCapture -Info $Info -InputText $InputText -TimeoutSeconds $TimeoutSeconds -Limit $Limit -Owner $owner
         while ($true) {
             $result = Receive-SwCapture -Capture $capture
             if ($result) { return $result }
             Start-Sleep -Milliseconds 20
         }
-    } finally { Stop-SwCapture -Capture $capture }
+    } finally { Stop-SwCapture -Capture $owner.capture }
 }
 
 function Resolve-SwGit {
@@ -460,8 +464,11 @@ function ConvertTo-SwAnswerText {
 
 function Start-SwAgentRun {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Callers handle WhatIf before starting an agent.')]
-    param([string]$Agent,[string]$Path,[string]$Prompt,[string]$Directory,[ValidateSet('text','read','edit')][string]$Access='read',[int]$TimeoutSeconds=300)
-    $run = @{agent=$Agent;scratch=(Join-Path ([IO.Path]::GetTempPath()) "shellwave-$([guid]::NewGuid().ToString('N'))");capture=$null;image=$null;outcome=$null}
+    param([string]$Agent,[string]$Path,[string]$Prompt,[string]$Directory,[ValidateSet('text','read','edit')][string]$Access='read',[int]$TimeoutSeconds=300,[hashtable]$Run=@{})
+    # A caller that may be stopped passes its own Run and cleans it up in finally.
+    $Run.agent = $Agent
+    $Run.scratch = Join-Path ([IO.Path]::GetTempPath()) "shellwave-$([guid]::NewGuid().ToString('N'))"
+    $Run.capture = $Run.image = $Run.outcome = $null
     try {
         # The per-user temp folder holds the prompt only while the agent runs.
         $null = [IO.Directory]::CreateDirectory("$($run.scratch)\work")
@@ -480,7 +487,7 @@ function Start-SwAgentRun {
         if ($info.EnvironmentVariables.ContainsKey('PWD')) { $info.EnvironmentVariables.Remove('PWD') }
         $run.image = Open-SwAgentImage -Path $Path
         $text = if ($plan.stdin) { $Prompt } else { '' }
-        $run.capture = Start-SwCapture -Info $info -InputText $text -TimeoutSeconds $TimeoutSeconds
+        $null = Start-SwCapture -Info $info -InputText $text -TimeoutSeconds $TimeoutSeconds -Owner $run
         return $run
     } catch {
         Stop-SwAgentRun -Run $run
@@ -529,8 +536,9 @@ function Receive-SwAgentRun {
 function Invoke-SwAgentRun {
     param([string]$Command,$Agent,[string]$Prompt,[string]$Directory,[ValidateSet('text','read','edit')][string]$Access='read',[int]$TimeoutSeconds=300)
     # Agent is one object from Select-SwRunAgent. The run is recorded without its text.
-    $run = Start-SwAgentRun -Agent $Agent.agent -Path $Agent.path -Prompt $Prompt -Directory $Directory -Access $Access -TimeoutSeconds $TimeoutSeconds
+    $run = @{}
     try {
+        $null = Start-SwAgentRun -Agent $Agent.agent -Path $Agent.path -Prompt $Prompt -Directory $Directory -Access $Access -TimeoutSeconds $TimeoutSeconds -Run $run
         while ($true) {
             $outcome = Receive-SwAgentRun -Run $run
             if ($outcome) { break }

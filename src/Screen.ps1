@@ -76,14 +76,17 @@ function Format-SwTuiTab {
     param($State, $Capabilities, [int]$Width)
     # Two rows. The heavy part of the rule marks the page even without color.
     $gap = if ($Width -ge 96) { 4 } else { 2 }
+    $names = @($State.Tabs)
+    # Eight full names need 79 cells. The first page has a shorter name for 80 columns.
+    if (($names -join '').Length + 2 * $names.Count + $gap * ($names.Count - 1) -gt $Width) { $names[0] = 'Home' }
     $line = Get-SwGlyph -Name line -Capabilities $Capabilities
     $strong = Get-SwGlyph -Name strong -Capabilities $Capabilities
     $tabs = @()
     $start = 0
     $size = 0
     $used = 0
-    for ($i = 0; $i -lt $State.Tabs.Count; $i++) {
-        $name = $State.Tabs[$i]
+    for ($i = 0; $i -lt $names.Count; $i++) {
+        $name = $names[$i]
         if ($State.Tab -eq $i) {
             $start = $used
             $size = $name.Length + 2
@@ -288,7 +291,7 @@ function Format-SwHomeView {
         elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $hints += 'Enter','Attach' }
         else { $hints += 'Enter','Open' }
     }
-    return @{ Body=$body; Hints=($hints + @('Tab','Pages','f','Refresh','/','Filter')) }
+    return @{ Body=$body; Hints=($hints + @(':','Commands','f','Refresh','/','Filter','Tab','Pages')) }
 }
 
 function Format-SwSettingRow {
@@ -376,7 +379,7 @@ function Format-SwSessionView {
         if ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $view.Hints += 'Enter','Attach','x','Stop' }
         elseif ($item.state -eq 'stopped' -and $item.canResume) { $view.Hints += 'r','Resume' }
     }
-    $view.Hints += 'f','Refresh','Tab','Pages'
+    $view.Hints += 'f','Refresh',':','Commands','Tab','Pages'
     return $view
 }
 
@@ -401,7 +404,9 @@ function Get-SwConfirmText {
     $where = Get-SwProjectLabel $folder
     switch ($State.Confirm) {
         login { $verb = 'Sign in'; $question = "Sign in to $name"; $note = "The agent's own sign-in opens in this console." }
-        start { $verb = 'Start'; $question = "Start $name in $where $via" }
+        start { $verb = 'Start'; $question = "Start $name in $where $via"
+            if ($State.Conversation) { $verb = 'Continue'; $question = "Continue with $name in $where $via" }
+        }
         resume { $verb = 'Resume'; $question = "Resume $name in $where $via" }
         attach { $verb = 'Attach'; $question = "Attach to $name in $where"; $note = 'Detach with Ctrl+B, then q. The agent keeps running.' }
         stop {
@@ -460,7 +465,7 @@ function Format-SwPackageView {
         $body.Add((Format-SwText -Text Results -Token heading -Capabilities $caps))
         foreach ($line in $State.Lines) { $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($line,0,'')))) }
     }
-    return @{ Body=$body; Hints=@('Space','Select','Enter',$verb,'Tab','Pages') }
+    return @{ Body=$body; Hints=@('Space','Select','Enter',$verb,':','Commands','Tab','Pages') }
 }
 
 function Format-SwListView {
@@ -508,21 +513,303 @@ function Format-SwListView {
         if ($State.Filter) { $text = 'No matches. Press / and clear the filter.' }
         $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($text,0,'dim'))))
     }
-    $hints = @('Tab','Pages','f','Refresh','/','Filter')
+    $hints = @(':','Commands','f','Refresh','/','Filter','Tab','Pages')
     if ($State.Tab -eq 4) { $hints = @('e','Edit') + $hints }
     return @{ Body=$body; Hints=$hints }
 }
 
+function Get-SwTuiWidth {
+    param([int]$Width)
+    # Leave a gutter on both sides, even at 80 columns. Avoid long lines on
+    # ultrawide displays.
+    return [Math]::Min(108,$Width - 4)
+}
+
+function Get-SwAskChoice {
+    param($State)
+    # The agents that can answer one question without their own interface.
+    foreach ($agent in $State.Agents) { if ($agent.agent -in $script:SwRunAgents) { $agent } }
+}
+
+function Get-SwAskAgent {
+    param($State)
+    # The chosen agent, then the user's default, then the first installed one.
+    $ready = @(Get-SwAskChoice -State $State | Where-Object { $_.installed } | ForEach-Object { $_.agent })
+    foreach ($name in $State.Ask.Agent,$env:SHELLWAVE_DEFAULT_AGENT) { if ($name -and $name -in $ready) { return $name.ToLowerInvariant() } }
+    if ($ready.Count) { return $ready[0] }
+    return ''
+}
+
+function Split-SwTextLine {
+    param([AllowEmptyString()][string]$Text,[int]$Width)
+    # Break at spaces, and inside a word only when it fills the whole row.
+    while ($true) {
+        $head = $Text.Substring(0,[Math]::Min($Text.Length,$Width))
+        # Only wide or combining characters need the slower measuring.
+        if ((Get-SwTextWidth -Text $head) -ne $head.Length) { $head = Limit-SwText -Text $Text -Limit $Width }
+        if (!$head -or $head.Length -ge $Text.Length) { return $Text }
+        $cut = $head.Length
+        if ($Text[$cut] -ne ' ') {
+            $space = $head.LastIndexOf(' ')
+            if ($space -gt 0) { $cut = $space }
+        }
+        $Text.Substring(0,$cut).TrimEnd()
+        $Text = $Text.Substring($cut).TrimStart()
+    }
+}
+
+function Get-SwAnswerLine {
+    param([AllowEmptyString()][string]$Text,[int]$Width)
+    # Wrap an answer into rows of @(indent, text, token). The last result is
+    # kept, because scrolling asks for the same rows on every key.
+    if ($script:SwAnswerRows -and $script:SwAnswerRows.width -eq $Width -and $script:SwAnswerRows.text -ceq $Text) {
+        return $script:SwAnswerRows.rows
+    }
+    $rows = [Collections.Generic.List[object]]::new()
+    $code = $false
+    foreach ($line in $Text.Split("`n")) {
+        $line = (ConvertTo-SwPlainText -Text $line.Replace("`t",'    ')).TrimEnd()
+        if ($line -match '^\s*(```|~~~)') { $code = !$code; continue }
+        $indent = 0
+        $token = ''
+        $mark = ''
+        if ($code) { $indent = 2; $token = 'accent' }
+        else {
+            # Bold marks add noise in a terminal. Leave the ones that touch a word alone.
+            $line = $line -replace '(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\w)','$1'
+            if ($line -match '^#{1,6}\s+(.+)$') { $line = $Matches[1]; $token = 'heading' }
+            elseif ($line -match '^(\s*)([-*+]|\d{1,3}[.)])\s+(.+)$') {
+                $mark = if ($Matches[2] -in '*','+') { '-' } else { $Matches[2] }
+                $indent = [Math]::Min(12,$Matches[1].Length) + $mark.Length + 1
+                $line = $Matches[3]
+            }
+        }
+        foreach ($part in @(Split-SwTextLine -Text $line -Width ($Width - $indent))) {
+            $space = ' ' * $indent
+            if ($mark) { $space = "$mark ".PadLeft($indent); $mark = '' }
+            $rows.Add(@($space,$part,$token))
+        }
+    }
+    $script:SwAnswerRows = @{ text=$Text; width=$Width; rows=$rows.ToArray() }
+    return $script:SwAnswerRows.rows
+}
+
+function Get-SwAnswerRoom {
+    param([int]$Height)
+    # Rows left for the answer below the page title and the question.
+    return [Math]::Max(1,$Height - 11)
+}
+
+function Format-SwInputLine {
+    param([AllowEmptyString()][string]$Text,[int]$Cursor,[AllowEmptyString()][string]$Hint,$Capabilities,[int]$Width)
+    # One line that scrolls sideways. The cursor is a character, so it also
+    # shows without color.
+    $caps = $Capabilities
+    $more = Get-SwGlyph more $caps
+    $before = ConvertTo-SwPlainText -Text $Text.Substring(0,$Cursor)
+    $after = ConvertTo-SwPlainText -Text $Text.Substring($Cursor)
+    $room = $Width - 4
+    if ((Get-SwTextWidth -Text $before) + (Get-SwTextWidth -Text $after) -gt $room) {
+        $ahead = [Math]::Min((Get-SwTextWidth -Text $after),[int][Math]::Floor($room / 3))
+        $before = Limit-SwText -Text $before -Limit ($room - $ahead) -Mark $more -Tail
+        $after = Limit-SwText -Text $after -Limit ($room - (Get-SwTextWidth -Text $before)) -Mark $more
+    }
+    $caret = '_'
+    if ($after) { $caret = '|' }
+    $rest = @($after,0,'text')
+    if (!$Text) { $rest = @(" $Hint",0,'dim') }
+    $line = Format-SwText -Text "$(Get-SwGlyph pointer $caps) " -Token heading -Capabilities $caps -Highlight
+    if ($before) { $line += Format-SwText -Text $before -Token text -Capabilities $caps -Highlight }
+    $line += Format-SwText -Text $caret -Token accent -Capabilities $caps -Highlight
+    return $line + (Format-SwRow -Cells @(,$rest) -Width ($Width - 3 - (Get-SwTextWidth -Text $before)) -Capabilities $caps -Selected)
+}
+
+function Format-SwAskView {
+    param($State, $Capabilities, [int]$Width, [int]$Room)
+    $row = @{ Capabilities=$Capabilities; Width=$Width }
+    $ask = $State.Ask
+    $body = [Collections.Generic.List[string]]::new()
+    if ($ask.Answer -and !$ask.Typing) {
+        $body.Add((Format-SwTuiTitle -Title Ask -Note $ask.Note @row))
+        $lines = @(Get-SwAnswerLine -Text $ask.Answer -Width $Width)
+        $count = Get-SwAnswerRoom -Height ($Room + 8)
+        $first = [Math]::Max(0,[Math]::Min($ask.Offset,$lines.Count - $count))
+        $last = [Math]::Min($lines.Count,$first + $count)
+        $place = ''
+        if ($lines.Count -gt $count) { $place = "Lines $($first + 1)-$last of $($lines.Count)" }
+        $body.Add((Format-SwRow @row -Cells @(@($ask.Question,($Width - $place.Length - 1),'text'),@(" $place",0,'dim'))))
+        $body.Add('')
+        for ($i = $first; $i -lt $last; $i++) {
+            $body.Add((Format-SwRow @row -Cells @(,@(($lines[$i][0] + $lines[$i][1]),0,$lines[$i][2]))))
+        }
+        $hints = @('n','Ask again')
+        if ($ask.Conversation) { $hints += 'c','Continue' }
+        if ($place) { $hints += 'Up/Down','Scroll' }
+        return @{ Body=$body; Hints=($hints + @(':','Commands','Tab','Pages')) }
+    }
+
+    $body.Add((Format-SwTuiTitle -Title Ask -Note 'Reads this project, cannot change it' @row))
+    $body.Add('')
+    $hint = 'Type a question about this project'
+    if ($ask.Typing -and !$ask.Running) { $body.Add((Format-SwInputLine -Text $ask.Text -Cursor $ask.Cursor -Hint $hint @row)) }
+    else {
+        $shown = @($ask.Text,0,'text')
+        if (!$ask.Text) { $shown = @($hint,0,'dim') }
+        $body.Add((Format-SwRow @row -Cells @(@('',2,''),$shown)))
+    }
+    $body.Add('')
+    $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 12) -Capabilities $Capabilities
+    $body.Add((Format-SwRow @row -Cells @(@('Project',12,'dim'),@($path,0,''))))
+    $body.Add('')
+    $body.Add((Format-SwText -Text Agent -Token heading -Capabilities $Capabilities))
+    $chosen = Get-SwAskAgent -State $State
+    $choices = @(Get-SwAskChoice -State $State)
+    foreach ($agent in $choices) {
+        $body.Add((Format-SwAgentCell -Agent $agent -Chosen ($agent.agent -eq $chosen) @row))
+    }
+    $note = ''
+    if (!$choices.Count) {
+        $note = 'Agent list unavailable. Press Enter to try again.'
+        if ($State.Busy) { $note = "Checking$(Get-SwGlyph more $Capabilities)" }
+    } elseif (!$chosen) { $note = 'None of these is installed. Install one, then press Enter to check again.' }
+    if ($note) { $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($note,0,'dim')))) }
+    if ($ask.Problem) {
+        $body.Add('')
+        foreach ($line in @(Split-SwTextLine -Text (ConvertTo-SwPlainText -Text $ask.Problem) -Width $Width)) {
+            $body.Add((Format-SwText -Text $line -Token warn -Capabilities $Capabilities))
+        }
+    }
+    if ($ask.Running) { return @{ Body=$body; Hints=@('Esc','to stop','?','Help','q','Stop and quit') } }
+    if ($ask.Typing) {
+        return @{ Body=$body; Exact=$true; Hints=@('Enter','Send','Up/Down','Agent','Tab','Pages','Esc','Stop typing','Ctrl+P','Commands') }
+    }
+    return @{ Body=$body; Hints=@('Enter','Type',':','Commands','f','Refresh','Tab','Pages') }
+}
+
+function Get-SwPaletteItem {
+    param($State)
+    # Pages, then shortcuts that work on this page now, then assistant commands.
+    for ($i = 0; $i -lt $State.Tabs.Count; $i++) {
+        @{ kind='page'; label=$State.Tabs[$i]; note="Page $($i + 1)"; tab=$i }
+    }
+    $keys = @()
+    if (!$State.Busy) {
+        $keys = @(switch ($State.Tab) {
+            0 {
+                $items = @(Get-SwTuiItem -State $State)
+                if ($State.Index -lt $items.Count) {
+                    $item = $items[$State.Index].value
+                    $verb = 'Open'
+                    if ($items[$State.Index].kind -eq 'agent') { $verb = 'Start' }
+                    elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $verb = 'Attach to' }
+                    if ($verb -ne 'Start' -or $item.installed) { ,@("$verb $(Get-SwAgentLabel $item.agent)",'Enter') }
+                }
+            }
+            { $_ -in 1,2 } { @('Select or clear component',' '),@('Change the manifest','m'),@('Change WinGet agreement','y') }
+            4 { if (@(Get-SwTuiRow -State $State).Count) { ,@('Edit this setting','e') } }
+            6 {
+                if ($State.Agents.Count) { @('Change the agent','a'),@('Start a session','n'),@('Check the account','s'),@('Sign in','l') }
+                ,@('Change the project','d')
+                if ($State.Herdr) { ,@('Change where it runs','b') }
+                if ($State.Index -ge 0 -and $State.Index -lt $State.Sessions.Count) {
+                    $item = $State.Sessions[$State.Index]
+                    if ($item.state -eq 'live' -and $item.backend -eq 'herdr') { @('Attach to this session','Enter'),@('Stop this session','x') }
+                    elseif ($item.state -eq 'stopped' -and $item.canResume) { ,@('Resume this session','r') }
+                }
+            }
+            7 {
+                ,@('Ask a new question','n')
+                if ($State.Ask.Conversation) { ,@('Continue in Sessions','c') }
+            }
+        })
+        if ($State.Tab -notin 1,2) { $keys += ,@('Refresh','f') }
+        if ($State.Tab -in 0,3,4,5) { $keys += ,@('Filter this list','/') }
+    }
+    foreach ($pair in ($keys + @(@('Keyboard shortcuts','?'),@('Quit','q')))) {
+        $name = @{ ' '='Space' }[$pair[1]]
+        if (!$name) { $name = $pair[1] }
+        $char = [char]0
+        if ($pair[1].Length -eq 1) { $char = [char]$pair[1] }
+        @{ kind='key'; label=$pair[0]; note="Shortcut $name"; key=$pair[1]; char=$char }
+    }
+    $table = Get-SwCommandSpec
+    foreach ($name in $table.Keys) {
+        $item = @{ kind='command'; label="shellwave $name"; note=$table[$name].usage[0][1]; usage=$table[$name].usage }
+        # This one has its own page. The others need a terminal.
+        if ($name -eq 'ask') { $item.kind = 'page'; $item.tab = 7 }
+        $item
+    }
+}
+
+function Select-SwPaletteItem {
+    param($Palette)
+    # Best matches first. Letters in order also match, so 'cmsg' finds commit-message.
+    $filter = $Palette.Filter.Trim()
+    if (!$filter) { return $Palette.Items }
+    $groups = @(@(),@(),@())
+    $loose = ($filter.ToCharArray() | ForEach-Object { [regex]::Escape([string]$_) }) -join '.*'
+    foreach ($item in $Palette.Items) {
+        $name = $item.label -replace '^shellwave ',''
+        if ($name.StartsWith($filter,[StringComparison]::OrdinalIgnoreCase)) { $groups[0] += $item }
+        elseif ("$($item.label) $($item.note)".IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -ge 0) { $groups[1] += $item }
+        elseif ($name -match $loose) { $groups[2] += $item }
+    }
+    return @($groups[0]) + @($groups[1]) + @($groups[2])
+}
+
+function Format-SwPaletteView {
+    param($State, $Capabilities, [int]$Width, [int]$Room)
+    $row = @{ Capabilities=$Capabilities; Width=$Width }
+    $palette = $State.Palette
+    $body = [Collections.Generic.List[string]]::new()
+    if ($palette.Detail) {
+        $body.Add((Format-SwTuiTitle -Title $palette.Detail.label -Note 'Runs in a terminal' @row))
+        $body.Add('')
+        foreach ($line in $palette.Detail.usage) {
+            foreach ($part in @(Split-SwTextLine -Text $line[1] -Width $Width)) { $body.Add((Format-SwText -Text $part -Token text -Capabilities $Capabilities)) }
+            $body.Add('')
+            foreach ($part in @(Split-SwTextLine -Text "shellwave $($line[0])" -Width ($Width - 2))) {
+                $body.Add('  ' + (Format-SwText -Text $part -Token accent -Capabilities $Capabilities))
+            }
+            $body.Add('')
+        }
+        $body.Add((Format-SwText -Text 'Nothing was started. Select the text to copy it, then use it in a terminal.' -Token dim -Capabilities $Capabilities -Limit $Width))
+        return @{ Body=$body; Hints=@('Esc','Back') }
+    }
+    $found = @(Select-SwPaletteItem -Palette $palette)
+    $note = 'No matches'
+    if ($found.Count) { $note = "$($palette.Index + 1) of $($found.Count)" }
+    $body.Add((Format-SwTuiTitle -Title Commands -Note $note @row))
+    $body.Add('')
+    $body.Add((Format-SwInputLine -Text $palette.Filter -Cursor $palette.Filter.Length -Hint 'Type to filter' @row))
+    $body.Add('')
+    $count = [Math]::Max(1,$Room - $body.Count)
+    $first = [Math]::Max(0,$palette.Index - $count + 1)
+    for ($i = $first; $i -lt [Math]::Min($found.Count,$first + $count); $i++) {
+        $chosen = $i -eq $palette.Index
+        $mark,$main,$quiet = ' ','','dim'
+        if ($chosen) { $mark,$main,$quiet = (Get-SwGlyph pointer $Capabilities),'text','text' }
+        $body.Add((Format-SwRow @row -Selected:$chosen -Cells @(@($mark,2,'heading'),@($found[$i].label,27,$main),@($found[$i].note,0,$quiet))))
+    }
+    $hints = @('Up/Down','Select','Esc','Close')
+    if ($found.Count) {
+        $verb = @{ page='Open'; key='Run'; command='Show' }[$found[$palette.Index].kind]
+        $hints = @('Enter',$verb) + $hints
+    }
+    return @{ Body=$body; Hints=$hints }
+}
+
 function Format-SwHelpView {
-    param($Capabilities, [int]$Width)
+    param($Capabilities, [int]$Width, [int]$Room)
     $body = [Collections.Generic.List[string]]::new()
     $body.Add((Format-SwText -Text 'Keyboard shortcuts' -Token heading -Capabilities $Capabilities))
-    $body.Add('')
-    $left = @('Everywhere','', '1-7','Open a page', 'Tab, arrows','Next or previous page', 'j k, arrows','Move the selection',
-        'Enter','Open or run', '/','Filter a list', 'f','Refresh', 'q, Esc','Quit', '','',
+    if ($Room -ge 17) { $body.Add('') }
+    $left = @('Everywhere','', '1-8','Open a page', 'Tab, arrows','Next or previous page', ': or Ctrl+P','Find pages and commands',
+        'j k, arrows','Move the selection', 'Enter','Open or run', '/','Filter a list', 'f','Refresh', 'q, Esc','Quit',
         'Install and Update','', 'Space','Select a component', 'Enter','Install or update now', 'm','Manifest path', 'y','Accept WinGet terms')
-    $right = @('Sessions','', 'a','Change the agent', 'd','Change the project', 'b','Change where it runs', 's','Check the account',
-        'l','Sign in', 'n','Start a session', 'Enter','Attach', 'r','Resume', 'x','Stop', '','', 'Config','', 'e','Edit the setting')
+    $right = @('Ask','', 'Enter','Send the question', 'Up, Down','Change agent or scroll', 'Esc','Stop answer or typing', 'n, c','New question, continue',
+        'Sessions','', 'a, d, b','Agent, project, place', 's, l','Check account, sign in', 'n','Start a session', 'Enter','Attach', 'r, x','Resume, stop', '','',
+        'Config','', 'e','Edit the setting')
     $half = [int][Math]::Floor($Width / 2)
     for ($i = 0; $i -lt $left.Count; $i += 2) {
         $line = ''
@@ -572,17 +859,17 @@ function Format-SwTuiFrame {
         $screen[0] = Format-SwText 'Resize to at least 80x24. Press q to quit.' warn $caps -Limit ([Math]::Max(0,$Width - 1))
         return $screen -join [Environment]::NewLine
     }
-    # Leave a gutter on both sides, even at 80 columns. Avoid long lines
-    # on ultrawide displays and leave the last cell free of line wraps.
-    $limit = [Math]::Min(108,$Width - 4)
+    $limit = Get-SwTuiWidth -Width $Width
     $margin = ' ' * [Math]::Floor(($Width - $limit) / 2)
     $room = $Height - 8
-    $exact = $State.Help -or $State.Edit
-    if ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit }
+    $exact = $State.Help -or $State.Edit -or $State.Palette
+    if ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit -Room $room }
+    elseif ($State.Palette) { $view = Format-SwPaletteView -State $State -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Edit) { $view = Format-SwEditView -State $State -Context $Context -Width $limit }
     elseif ($State.Tab -eq 0) {
         $view = Format-SwHomeView -State $State -Capabilities $caps -Width $limit -Room ($room - 1) -Quiet:([bool]$Context.Options.Quiet)
     } elseif ($State.Tab -eq 6) { $view = Format-SwSessionView -State $State -Capabilities $caps -Width $limit -Room ($room - 2) }
+    elseif ($State.Tab -eq 7) { $view = Format-SwAskView -State $State -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Tab -in 1,2) { $view = Format-SwPackageView -State $State -Context $Context -Width $limit }
     else { $view = Format-SwListView -State $State -Context $Context -Width $limit -Room $room }
 
@@ -593,13 +880,25 @@ function Format-SwTuiFrame {
 
     # The two rows above the footer hold detail, progress, results and questions.
     $hints = $view.Hints
+    if ($view.Exact) { $exact = $true }
     if ($view.Detail) { $screen[$Height - 5] = $margin + $view.Detail }
     if ($State.Busy) {
+        $message = $State.Message
+        if ($State.Ask.Running) {
+            $name = Get-SwAgentLabel $State.Ask.Agent
+            $message = "Asking $name, $($State.Ask.Seconds) s"
+            if ($State.Ask.Stop -or $State.CloseAfterWork) { $message = "Stopping $name" }
+        }
         $progressCaps = $caps.PSObject.Copy()
         $progressCaps.width = $limit
         $waiting = $State.Tab -notin 1,2 -and $State.Percent -eq 0
-        $screen[$Height - 4] = $margin + (Format-SwProgress $progressCaps $State.Message $State.Percent $State.Tick -Indeterminate:$waiting)
-        $hints = @('?','Help','q','Quit when finished')
+        $screen[$Height - 4] = $margin + (Format-SwProgress $progressCaps $message $State.Percent $State.Tick -Indeterminate:$waiting)
+        # Keys that still work during a quick read keep their own hints.
+        if (!$exact -and !$State.Ask.Running) { $hints = @('?','Help','q','Quit when finished') }
+        elseif ($State.Help) {
+            $quit = if ($State.Ask.Running) { 'Stop and quit' } else { 'Quit when finished' }
+            $hints = @('?','Close','q',$quit)
+        }
         if ($State.CloseAfterWork) { $hints = @('Quitting','when this command finishes') }
         elseif ($null -ne $State.NextTab) { $hints = @('Next',$State.Tabs[$State.NextTab],'Esc','Stay here','q','Quit when finished') }
         $exact = $true
