@@ -109,6 +109,8 @@ try {
     $start = '%USERPROFILE%\bin;C:\Test Tools'
     Write-UserPath ExpandString $start
 
+    $system = Get-CimInstance Win32_OperatingSystem
+    "$($system.Caption) $($system.Version) $($system.OSArchitecture)"
     '--- first installation'
     $code = Invoke-Msi install @('/i',"`"$current`"")
     Assert-That 'installs silently' ($code -eq 0) -Detail "exit $code"
@@ -217,7 +219,7 @@ try {
         Copy-Item -LiteralPath $current -Destination "$public\cli.msi"
         $script = @"
 `$log = '$public\result.txt'
-`$p = Start-Process msiexec.exe -ArgumentList '/i','$public\cli.msi','/qn','/norestart' -PassThru -Wait
+`$p = Start-Process msiexec.exe -ArgumentList '/i','$public\cli.msi','/qn','/norestart','/l*v','$public\install.log' -PassThru -Wait
 `$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 `$installed = Test-Path "`$env:LOCALAPPDATA\Programs\ShellWaveCLI\shellwave.cmd"
 `$path = [Environment]::GetEnvironmentVariable('Path','User')
@@ -234,7 +236,16 @@ try {
         # Windows Sandbox can hold each unsigned installer for two minutes before it starts.
         $null = $process.WaitForExit(600000)
         $result = if (Test-Path "$public\result.txt") { [IO.File]::ReadAllText("$public\result.txt") } else { "no result, exit $($process.ExitCode)" }
-        Assert-That 'installs and uninstalls without administrator rights' ($result -eq '0 False True True 0 False') -Detail $result
+        $works = $result -eq '0 False True True 0 False'
+        if (!$works -and (Test-Path "$public\install.log")) {
+            Select-String -LiteralPath "$public\install.log" -Pattern 'policy','DisableMSI','rejected','is not permitted' |
+                Select-Object -First 12 -ExpandProperty Line
+        }
+        if ($system.ProductType -ne 1 -and $result -eq '1625 False False False 1605 False') {
+            "SKIP  Windows Server refuses a standard account here, and nothing was installed: $result"
+        } else {
+            Assert-That 'installs and uninstalls without administrator rights' $works -Detail $result
+        }
     }
 } finally {
     $kind, $value = $originalPath -split '\|',2

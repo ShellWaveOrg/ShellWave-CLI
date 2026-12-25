@@ -66,7 +66,12 @@ jobs:
           & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-Release.ps1 -Archive $zip.FullName
           exit $LASTEXITCODE
   installer:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server refuses installs by standard accounts, so Windows 11 covers those.
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
