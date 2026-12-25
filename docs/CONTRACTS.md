@@ -6,6 +6,10 @@ Format-SwTuiFrame in src/Screen.ps1 builds a viewport with a fixed footer and a 
 
 The numbered tabs accept 1 through 8 outside prompts and text entry. During dashboard, doctor and session inventory reads, retain only the requested destination. Discard pending session shortcuts when changing pages. Never queue a mutation or an answer to a confirmation. Enter on a Dashboard agent or running session may carry one start or attach request to Sessions. It opens the prompt only after a successful fresh inventory, and the user must still press y.
 
+## Command cards
+
+src/Cards.ps1 turns a result envelope into the rows a person sees. Format-SwResultCard -Result <envelope> -Capabilities <caps> -Arguments [string[]] [-Unread] returns those rows, or nothing when Format-SwSummary must print the plain form. It returns nothing unless the console is interactive and at least 61 columns wide. Invoke-SwCli also skips it when standard error is redirected. Cards are at most 100 columns wide and leave the last column free. They never change the result, the JSON output or the exit code. Commands to copy stand below the card and are never cut. Answers have edges but no side walls. Error cards may name the closest known command, never the words the user typed. Pass every outside text through the Render.ps1 primitives, which remove control characters. Copy-SwAnswer is the only code that writes to the clipboard, and only the y key calls it.
+
 ## Managed session extension
 
 Managed starts and retries return `data.id` for the same request key and settings. Keep the record if delivery cannot be confirmed and return exit 1 with `changed=true`. Verify the current server and terminal before dispatch, attach and stop. Treat an ambiguous inventory as unknown. Serialize registry edits and release the lock before console handoff. A new persistent server inherits only the Windows environment allowlist in src/Herdr.ps1. See [session recovery](SESSIONS.md).

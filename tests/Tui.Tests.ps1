@@ -1,5 +1,6 @@
 ﻿BeforeAll {
     . "$PSScriptRoot/../src/Tui.ps1"
+    . "$PSScriptRoot/../src/Cards.ps1"
     . "$PSScriptRoot/../src/Screen.ps1"
     . "$PSScriptRoot/../src/Theme.ps1"
     . "$PSScriptRoot/../src/Render.ps1"
@@ -130,11 +131,11 @@ BeforeEach {
             $name = "$number $($state.Tabs[$number - 1])"
             # Eight full names do not fit at 80 columns.
             if ($number -eq 1 -and $width -eq 80) { $name = '1 Home' }
-            $lines[2].IndexOf($strong) | Should -Be $lines[1].IndexOf($name)
-            @($lines[2].ToCharArray() | Where-Object { $_ -eq $strong }).Count | Should -Be $name.Length
+            $lines[1].IndexOf($strong) | Should -Be $lines[0].IndexOf($name)
+            @($lines[1].ToCharArray() | Where-Object { $_ -eq $strong }).Count | Should -Be $name.Length
             # Letters are text while a question is typed, so that page names other keys.
             $keys = if ($number -eq 8) { 'Enter Send +Up/Down Agent +Tab Pages +Esc Stop typing' } else { '\? Help +q Quit' }
-            $lines[22] | Should -Match "$keys.* +ShellWave"
+            $lines[23] | Should -Match "$keys.* +ShellWave"
             @($lines | Where-Object { $_.Length -ge $width }).Count | Should -Be 0
             if ($tier -eq 'ascii') { $frame | Should -Not -Match '[^\x00-\x7f]' }
         }
@@ -157,7 +158,7 @@ BeforeEach {
         $new = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
         $change = Format-SwScreenUpdate $new $old $ctx.Capabilities
         [regex]::Matches($change,'\x1b\[\d+;1H').Count | Should -Be 1
-        $change | Should -Match '^\x1b\[21;1H.*\x1b\[K$'
+        $change | Should -Match '^\x1b\[22;1H.*\x1b\[K$'
     }
     It 'remembers a destination during discovery and never replays actions there' {
         $state.Busy = $true
@@ -222,13 +223,14 @@ BeforeEach {
         $state.Message | Should -Be ''
         $state.Reports | Should -Be 0
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        $frame | Should -Match 'Desktop not installed'
-        $frame | Should -Match 'Coding agents  2 installed'
-        $frame | Should -Match 'Sessions  1 active'
+        $frame | Should -Match 'Desktop +o Not installed'
+        $frame | Should -Match 'Coding agents -+ 2 installed'
+        $frame | Should -Match 'Sessions -+ 1 active'
         foreach ($i in 1..3) { Send-TestKey Tab }
         Invoke-TestWorker
-        ($state.Lines -join ',') | Should -Match repair
-        ($state.Lines -join ',') | Should -Not -Match unneeded
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match repair
+        $frame | Should -Not -Match unneeded
         Send-TestKey Tab
         Invoke-TestWorker
         ($state.Lines -join ',') | Should -Match auto
@@ -289,7 +291,7 @@ BeforeEach {
         Test-SwTuiHandoff -State $state | Should -BeFalse
         Invoke-TestWorker
         $state.Accounts.codex | Should -Be 'Signed out'
-        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Account +Signed out'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Account +! Signed out'
         Send-TestKey L l
         $state.Request | Should -Be ''
         Send-TestKey Escape
@@ -513,7 +515,7 @@ BeforeEach {
         }
     }
     It 'clips long rows, sanitizes controls and fits 80x24' {
-        Send-TestKey Text '4'
+        Send-TestKey Text '6'
         $state.Lines = @("line$([char]7)" + ('a' * 100)) * 30
         $state.Index = 29
         $frame = Format-SwTuiFrame -State $state -Context $ctx -Width 80 -Height 24
@@ -606,11 +608,11 @@ BeforeEach {
         ($state.Sessions | ForEach-Object { $_.id[0] }) -join '' | Should -Be 'cba'
         $frame = Format-SwTuiFrame $state $ctx 100 30
         $frame | Should -Match 'Account +Not checked'
-        $frame | Should -Match '(?s)Active +1.*api +Blocked +Herdr.*Unverified +1.*gone +Unverified +Foreground.*Recent +1.*old +Can resume'
+        $frame | Should -Match '(?s)Active +\|.*api +Blocked +Herdr.*Unverified +\|.*gone +Unverified +Foreground.*Recent +\|.*old +Can resume'
         # An unverified session is never counted as active or offered for
         # attach or stop.
         $state.Tab = 0
-        Format-SwTuiFrame $state $ctx 100 30 | Should -Match 'Sessions  1 active, 1 unverified'
+        Format-SwTuiFrame $state $ctx 100 30 | Should -Match 'Sessions -+ ! 1 blocked, 1 active, 1 unverified'
         $state.Tab = 6
         $state.Index = 1
         $frame = Format-SwTuiFrame $state $ctx 100 30
@@ -632,9 +634,9 @@ BeforeEach {
             $lines = (Format-SwTuiFrame $state $ctx $size[0] $size[1]) -split '\r?\n'
             $lines.Count | Should -Be $size[1]
             foreach ($line in $lines) { Get-SwTextWidth $line | Should -BeLessThan $size[0] }
-            $selected = @($lines | Where-Object { $_ -match "^ +> .*$wide-project-45 " })
+            $selected = @($lines | Where-Object { $_ -match "^ +\|> .*$wide-project-45 " })
             $selected.Count | Should -Be 1
-            $lines[$size[1] - 5] | Should -Match "\.\..*$wide-project-45 +id 00000000002d$"
+            @($lines | Where-Object { $_ -match "^ +'- \.\..*$wide-project-45 -+ id 00000000002d -'$" }).Count | Should -Be 1
             foreach ($tab in 0..7) {
                 $state.Tab = $tab
                 foreach ($line in ((Format-SwTuiFrame $state $ctx $size[0] $size[1]) -split '\r?\n')) {
@@ -652,16 +654,19 @@ BeforeEach {
     }
     It 'names the most urgent dashboard problem' {
         $state.Components = @(@{name='connect';installed=$true;healthy=$false;detail='Service stopped'})
-        Get-SwTuiNotice $state | Should -Be 'Connect needs attention. Service stopped.'
+        Get-SwTuiNotice $state | Should -Be 'Connect needs attention. Service stopped. Press 4 to run Doctor.'
+        # The Sessions card names a blocked session itself, so the notice stays on the component.
         $state.Sessions = @(@{agent='codex';cwd='C:\api';state='live';activity='blocked'})
-        Get-SwTuiNotice $state | Should -Be 'Codex is blocked in api.'
+        Get-SwTuiNotice $state | Should -Match '^Connect'
+        $state.SessionsReady = $true
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Sessions -+ ! 1 blocked'
         $state.SessionError = 'Registry unreadable.'
         Get-SwTuiNotice $state | Should -Be 'Registry unreadable.'
     }
     It 'shows every shortcut in help at the minimum size' {
         $state.Help = $true
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        foreach ($text in 'Open a page','Accept WinGet terms','Start a session','Edit the setting','Find pages and commands','Send the question','Stop answer or typing','Any key Close') {
+        foreach ($text in 'Open a page','WinGet terms','Start a session','Edit the setting','Find a command','Send the question','Copy the answer','Esc +Stop','Any key Close') {
             $frame | Should -Match $text
         }
     }
@@ -739,7 +744,7 @@ BeforeEach {
         Get-SwAskAgent $state | Should -Be opencode
         $frame = Format-SwTuiFrame $state $ctx 80 24
         $frame | Should -Match '> \* OpenCode +Installed'
-        $frame | Should -Match '  - Claude Code +Not installed'
+        $frame | Should -Match '  o Claude Code +Not installed'
         $frame | Should -Not -Match 'Hermes|Goose'
         Send-TestKey UpArrow
         Send-TestKey UpArrow
@@ -817,7 +822,7 @@ BeforeEach {
         $state.Busy = $true
         Send-TestKey Text 'b'
         $state.Ask.Text.Length | Should -Be 4000
-        $notice = 'Cut off at 4,000 characters\. For longer text, use shellwave ask --file\.'
+        $notice = 'Cut off at 4,000 characters\. Use shellwave ask --file\.'
         Format-SwTuiFrame $state $ctx 80 24 | Should -Match $notice
         $state.Request = 'auth'
         Invoke-TestWorker
@@ -829,17 +834,17 @@ BeforeEach {
         $state.Tab = 7
         Show-SwTuiMessage -State $state -Text 'Stopped. The question is still here.' -Tone dim
         $rows = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
-        $rows[20] | Should -Match 'Stopped\. The question is still here\.'
+        $rows[21] | Should -Match 'Stopped\. The question is still here\.'
         # Letters are text here, so the footer does not offer them as keys.
-        $rows[22] | Should -Match 'Enter Send'
-        $rows[22] | Should -Not -Match 'q Quit'
+        $rows[23] | Should -Match 'Enter Send'
+        $rows[23] | Should -Not -Match 'q Quit'
     }
     It 'takes the question from the moment Ask is chosen, even during a read' {
         $state.Busy = $true
         Send-TestKey Text '8'
         $state.NextTab | Should -Be 7
         $rows = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
-        $rows[19] | Should -Match '> _ Type a question about this project'
+        $rows[20] | Should -Match '> _ Type a question about this project'
         foreach ($c in 'quick 7?:'.ToCharArray()) { Send-TestKey Text $c }
         Send-TestKey Enter
         $state.Tab | Should -Be 0
@@ -848,9 +853,9 @@ BeforeEach {
         $state.Help | Should -BeFalse
         $state.Palette | Should -BeNullOrEmpty
         $rows = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
-        $rows[19] | Should -Match '> quick 7\?:_'
-        $rows[22] | Should -Match 'Next Ask +Esc Stay here'
-        $rows[22] | Should -Not -Match 'Quit'
+        $rows[20] | Should -Match '> quick 7\?:_'
+        $rows[23] | Should -Match 'Next Ask +Esc Stay here'
+        $rows[23] | Should -Not -Match 'Quit'
         $state.Request = 'auth'
         Invoke-TestWorker
         $state.Tab | Should -Be 7
@@ -879,7 +884,7 @@ BeforeEach {
         foreach ($c in $filter.ToCharArray()) { Send-TestKey Text $c }
         Send-TestKey Enter
         if ($name -eq 'help') {
-            Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Keyboard shortcuts'
+            Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Everywhere'
             Send-TestKey Spacebar ' '
         } else { $state.Request | Should -Be auth }
         foreach ($c in ' now'.ToCharArray()) { Send-TestKey Text $c }
@@ -894,7 +899,7 @@ BeforeEach {
         $state.Tab = 7
         $state.Request = ''
         Set-SwTuiAnswer -State $state -Result ([pscustomobject]@{exitCode=1;message=$message;data=$null})
-        $frame = (Format-SwTuiFrame $state $ctx 80 24) -replace '\s+',' '
+        $frame = (Format-SwTuiFrame $state $ctx 80 24) -replace '[\s|]+',' '
         $frame.Contains($text) | Should -BeTrue
         $frame | Should -Not -Match '--timeout|--cwd|auth login'
     }
@@ -908,8 +913,8 @@ BeforeEach {
             $state.Ask.Cursor = $cursor
             $lines = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
             $caret = if ($cursor -eq $text.Length) { '_' } else { '\|' }
-            $lines[6] | Should -Match $caret
-            Get-SwTextWidth $lines[6] | Should -Be 78
+            $lines[4].Substring(5).TrimEnd('|') | Should -Match $caret
+            Get-SwTextWidth $lines[4] | Should -Be 78
         }
     }
     It 'wraps an answer with light formatting and scrolls inside its limits' {
@@ -922,39 +927,43 @@ BeforeEach {
         $text[4] | Should -Be '|- one bullet that needs a second row'
         $text[5] | Should -Be '|  here'
         $text[6] | Should -Be '|  2. nested'
-        $text[7] | Should -Be 'accent|  # kept'
-        $text[8] | Should -Be 'accent|      Get-Item'
-        $text[9] | Should -Be ('|' + 'x' * 40)
+        # Code starts in the first column and keeps its fences, so it copies as written.
+        $text[7] | Should -Be 'line|```ps1'
+        $text[8] | Should -Be 'accent|# kept'
+        $text[9] | Should -Be 'accent|    Get-Item'
+        $text[10] | Should -Be 'line|```'
+        $text[11] | Should -Be ('|' + 'x' * 40)
         ($text -join '') | Should -Not -Match "$([char]27)|$([char]0x202e)"
         # Error markers and shorter fences are part of quoted code. One-line code is text.
         $fence = '```'
         $quoted = "$fence`na = b / c`n    ~~^~~`n    ~~~~~~~`n~~~`n    $fence`n# comment`n$fence`n**After**`n${fence}npm install$fence`n" +
             "1. Step`n   ${fence}sh`n   # nested`n   $fence`n````$fence`n$fence`n# four`n````$fence`n~~~ python`n# tilde`n$fence`n~~~`n    ~~~~~`nend"
         $text = @(Get-SwAnswerLine -Width 40 -Text $quoted | ForEach-Object { "$($_[2])|$($_[0])$($_[1])" })
-        $text -join "`n" | Should -BeExactly (@('accent|  a = b / c','accent|      ~~^~~','accent|      ~~~~~~~','accent|  ~~~',"accent|      $fence",'accent|  # comment',
-            '|After',"|${fence}npm install$fence",'|1. Step','accent|     # nested',"accent|  $fence",'accent|  # four','accent|  # tilde',"accent|  $fence",'|    ~~~~~','|end') -join "`n")
+        $text -join "`n" | Should -BeExactly (@("line|$fence",'accent|a = b / c','accent|    ~~^~~','accent|    ~~~~~~~','accent|~~~',"accent|    $fence",'accent|# comment',"line|$fence",
+            '|After',"|${fence}npm install$fence",'|1. Step',"line|   ${fence}sh",'accent|   # nested',"line|   $fence",'line|`````',"accent|$fence",'accent|# four','line|`````',
+            'line|~~~ python','accent|# tilde',"accent|$fence",'line|~~~','|    ~~~~~','|end') -join "`n")
         $answer = [pscustomobject]@{exitCode=0;message='Codex answered in 1 s. Continue with shellwave session start codex --conversation id-1'
             data=[pscustomobject]@{status='answered';agent='codex';text=((1..40 | ForEach-Object { "row $_ end" }) -join "`n");conversation='id-1';directory='C:\work\shop'}}
         $state.Tab = 7
         $state.Request = ''
         Set-SwTuiAnswer -State $state -Result $answer
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        $frame | Should -Match 'Codex answered in 1 s\.\s'
+        $frame | Should -Match '\+ Answered -'
         $frame | Should -Not -Match 'Continue with shellwave'
-        $frame | Should -Match 'Lines 1-13 of 40'
+        $frame | Should -Match 'Codex -+ Lines 1-12 of 40'
         Send-TestKey UpArrow
         $state.Ask.Offset | Should -Be 0
         Send-TestKey DownArrow
         Send-TestKey PageDown
-        $state.Ask.Offset | Should -Be 13
+        $state.Ask.Offset | Should -Be 12
         Send-TestKey PageDown
         Send-TestKey PageDown
         Send-TestKey PageDown
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        $frame | Should -Match 'Lines 28-40 of 40'
+        $frame | Should -Match 'Lines 29-40 of 40'
         $frame | Should -Match 'row 40 end'
         Send-TestKey PageUp
-        $state.Ask.Offset | Should -Be 15
+        $state.Ask.Offset | Should -Be 17
         Send-TestKey Home
         $state.Ask.Offset | Should -Be 0
         # Escape may arrive just after the answer. It must not close the dashboard.
@@ -1198,7 +1207,8 @@ Describe 'Ask page worker' {
         $state.Ask.Conversation | Should -Not -BeNullOrEmpty
         $state.Ask.Folder | Should -Be $work
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        $frame | Should -Match "$(Get-SwAgentLabel $agent) answered in .* s"
+        $frame | Should -Match "$(Get-SwAgentLabel $agent) -+ Read only"
+        $frame | Should -Match 'Answered in .* s -'
         $frame | Should -Match 'c Continue'
         [IO.File]::ReadAllText("$env:SWFAKE_LOG\$agent.prompt.txt") | Should -Be 'PRIVATE_QUESTION?'
         # The question and answer stay in memory.

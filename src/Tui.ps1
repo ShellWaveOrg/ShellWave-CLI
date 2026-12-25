@@ -57,7 +57,7 @@
             Text = ''; Cursor = 0; Typing = $true; Agent = ''; Problem = ''; Notice = ''
             Running = $false; Stop = $false; Seconds = 0
             Question = ''; Answer = ''; Note = ''; Offset = 0
-            AnswerAgent = ''; Conversation = ''; Folder = ''
+            AnswerAgent = ''; Conversation = ''; Folder = ''; Run = $null
         }
     }
 }
@@ -212,6 +212,8 @@ function Set-SwTuiAnswer {
     }
     # The dashboard has its own key for this part of the message.
     $ask.Note = $Result.message -replace ' Continue with shellwave .*$',''
+    # The time and tokens go on the edge below the answer.
+    $ask.Run = $data
     $ask.AnswerAgent = [string]$data.agent
     $ask.Conversation = [string]$data.conversation
     $ask.Folder = [string]$data.directory
@@ -328,13 +330,10 @@ function Receive-SwTuiWork {
                 if (!$result.exitCode) { $State.Message = '' }
             }
             doctor {
-                $State.Lines = @()
                 # The page title already summarizes the results.
-                Show-SwTuiMessage -State $State -Text "Package provider: $($data.provider)" -Tone dim
-                foreach ($check in $data.checks) {
-                    $State.Lines += '{0,-9}{1,-18} {2}' -f "[$($check.state)]",$check.name,$check.detail
-                    if ($check.state -ne 'ok' -and $check.fix) { $State.Lines += "  Fix    $($check.fix)" }
-                }
+                $State.Lines = @(Get-SwCheckGroup -Checks @($data.checks))
+                $source = if ($data.provider -eq 'winget') { 'come from WinGet' } else { 'are downloaded directly' }
+                Show-SwTuiMessage -State $State -Text "Packages $source" -Tone dim
             }
             config {
                 if ($result.exitCode) { return }
@@ -399,8 +398,12 @@ function Format-SwTuiLog {
 
 function Get-SwTuiRow {
     param($State)
+    # Search the words on the screen, not only the raw line behind them.
     foreach ($line in $State.Lines) {
-        if (([string]$line).IndexOf($State.Filter,[StringComparison]::OrdinalIgnoreCase) -ge 0) { $line }
+        $text = [string]$line
+        if ($line -is [hashtable]) { $text = $line.text }
+        elseif ($State.Tab -eq 5 -and $State.Filter) { $text += "  $((Get-SwLogView -Line $text).words)" }
+        if ($text.IndexOf($State.Filter,[StringComparison]::OrdinalIgnoreCase) -ge 0) { $line }
     }
 }
 
@@ -582,7 +585,7 @@ function Add-SwTuiAskText {
     param($State,[string]$Text)
     $ask = $State.Ask
     if ($ask.Text.Length + $Text.Length -gt 4000) {
-        $ask.Notice = 'Cut off at 4,000 characters. For longer text, use shellwave ask --file.'
+        $ask.Notice = 'Cut off at 4,000 characters. Use shellwave ask --file.'
         return
     }
     $ask.Text = $ask.Text.Insert($ask.Cursor,$Text)
@@ -679,6 +682,13 @@ function Update-SwTuiAskKey {
     if ($State.Busy) { return $false }
     if ($char -eq 'f') { $State.Action = 'list'; $State.Request = 'auth'; return $true }
     if ($ask.Answer) {
+        if ($char -eq 'y') {
+            try {
+                Copy-SwAnswer -Text $ask.Answer
+                Show-SwTuiMessage -State $State -Text 'Copied the answer.' -Tone ok
+            } catch { Show-SwTuiMessage -State $State -Text 'The clipboard is not available. Try again.' }
+            return $true
+        }
         if ($char -eq 'c' -and $ask.Conversation) {
             # The session starts in the folder the answer is about, after the
             # usual fresh inventory and confirmation.

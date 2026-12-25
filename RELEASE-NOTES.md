@@ -8,6 +8,10 @@
 * Sessions can have names and notes. `session find`, `read`, `send` and `wait` search and control them from a script. The last three need Herdr.
 * `history` and `usage` show past runs with time, tokens and cost. Questions and answers are never saved. `SHELLWAVE_HISTORY=off` turns this off.
 * The dashboard has an Ask page on **8** and a command list on **Ctrl+P**.
+* Commands print cards in a terminal: status, sessions, history, answers, checks and errors line up in one style, with the next command below. Scripts, pipes and `--json` get the same output as before.
+* Every dashboard page uses the same cards. Doctor puts failed checks first and shows how to repair the selected one.
+* `help COMMAND` explains one command, and `help --all` prints the complete syntax. A mistyped command suggests the closest one.
+* Press **y** on the Ask page to copy the answer.
 * `shell-init` prints an optional PowerShell script with Tab completion and `explain-last`. ShellWave never edits your profile.
 * Adds a per-user Windows installer (MSI) that upgrades in place and uninstalls from Settings > Apps. It replaces a copy from the PowerShell installer. It is not published yet.
 * `shellwave self-update` and `install.ps1` no longer overwrite a copy that the Windows installer manages.

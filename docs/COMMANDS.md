@@ -1,12 +1,12 @@
 # Command reference
 
-Run `shellwave help` for syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
+Run `shellwave help` for the list of commands, `shellwave help ask` for one command in full and `shellwave help --all` for the complete syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
 
 Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 
 | Command | Behavior |
 | --- | --- |
-| `version`, `help` | Show the CLI version or command summary. |
+| `version`, `help [COMMAND]`, `help --all` | Show the CLI version, the list of commands, one command in full or the complete syntax. |
 | `doctor` | Check Windows, shell, console, network, PATH, privileges, providers and components. Review each warning and suggested fix. |
 | `status` | Report installation and health evidence for both MSI families. |
 | `stats` | Count installed components and retained update failure reports. Reports cannot determine a success rate. Usage is null because no supported aggregate API is available. Private histories stay untouched. |
@@ -274,10 +274,16 @@ Press **8** to open Ask. Type a question and press **Enter** to send it. The pag
 * While you type, every letter and number is text. Use **Left**, **Right**, **Home**, **End**, **Backspace** and **Delete** to edit, **Up** and **Down** to change the agent and **Tab** to change page. **Esc** stops typing, so shortcuts such as **?** and **q** work again.
 * The agent can read the project shown on the page. It cannot change files. A question can have up to 4,000 characters. A pasted line break becomes a space and does not send the question.
 * While the agent works, the page shows its name and the seconds so far. **Esc** stops the agent and every process it started. The question stays on the page.
-* Scroll a long answer with **Up**, **Down**, **Page Up**, **Page Down**, **Home** and **End**. Press **n** to ask a new question, **e** to edit the last one or **c** to continue the conversation in Sessions. Sessions asks you to confirm first.
+* Scroll a long answer with **Up**, **Down**, **Page Up**, **Page Down**, **Home** and **End**. Press **n** to ask a new question, **e** to edit the last one, **y** to copy the answer or **c** to continue the conversation in Sessions. Sessions asks you to confirm first.
 * The question and answer are kept in memory and are gone when you close the dashboard or ask again. The agent may keep its own record of the conversation.
 
 Press **:** or **Ctrl+P** to open the command list. Use **Ctrl+P** while you type a question. Type to filter by name or by letters in order, choose with **Up** and **Down**, then press **Enter**. Choosing a page opens it, and choosing an action does what its shortcut does. Choosing a command shows what it does and its syntax, so you can run it in a terminal. The list never installs, updates or stops anything by itself.
+
+## Cards and plain text
+
+In an interactive terminal that is at least 61 columns wide, commands print their results as cards. The commands to run next stand below a card on their own line, so you can select and copy them. Answers have no side borders, and code starts in the first column, so a selection copies as it was written.
+
+Scripts always get plain text. ShellWave prints the plain form when standard output or standard error is redirected, over remoting and in narrower windows. For data, use `--json`. Its format does not change with the window.
 
 ## Terminal controls
 

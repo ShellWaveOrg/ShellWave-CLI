@@ -123,7 +123,7 @@ function Get-SwCompletionTable {
         status='';stats='';doctor='--provider';install='--provider --manifest --yes';update='--provider --manifest --yes'
         uninstall='--provider --manifest --yes';apply='--manifest --provider --yes';export='';config='--scope'
         auth='--device-auth --check --yes';session='--cwd --backend --conversation --request-id --worktree --lines --timeout --notify --yes'
-        'self-update'='--scope';version='';help=''
+        'self-update'='--scope';version='';help='--all'
     }
     foreach ($name in $older.Keys) { $options[$name] = "$($older[$name]) $shared".Trim() }
     $values = [ordered]@{
@@ -145,6 +145,7 @@ function Get-SwCompletionTable {
         auth='list status login logout';'auth status'=$agents;'auth login'=$agents;'auth logout'=$agents
         session='list start attach resume stop forget rename note find read send wait';'session start'=$agents
         'prompt show'='<prompts>';'prompt remove'='<prompts>'
+        help=(Get-SwHelpTopic) -join ' '
     }
     $table = Get-SwCommandSpec
     foreach ($name in $table.Keys) {

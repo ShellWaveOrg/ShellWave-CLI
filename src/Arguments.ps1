@@ -18,6 +18,7 @@
         '--staged' = 'Staged'
         '--notify' = 'Notify'
         '--no-input' = 'NoInput'
+        '--all' = 'All'
     }
     $values = @{
         '--log-level' = 'LogLevel'
@@ -122,6 +123,7 @@
         $operands = @(Assert-SwCommandInput -Command $command -Operands $operands -Options $options)
         return @{ Command = $command; Operands = $operands; Options = $options }
     }
+    if ($options.All -and ($command -ne 'help' -or $operands.Count)) { throw '2: Use --all with shellwave help only.' }
     foreach ($key in 'Agent','Agents','File','Prompt','Timeout','Base','Days','Lines','Edit','Staged','Notify','NoInput','Worktree') {
         if (!$options.ContainsKey($key)) { continue }
         if ($command -eq 'session' -and $key -eq 'Worktree') {
@@ -209,6 +211,9 @@
             throw '2: Expected config list, config get KEY or config set KEY VALUE.'
         }
         $operands[0] = $operands[0].ToLowerInvariant()
+    } elseif ($command -eq 'help' -and $operands.Count) {
+        $operands[0] = $operands[0].ToLowerInvariant()
+        if ($operands.Count -gt 1 -or $operands[0] -notin (Get-SwHelpTopic)) { throw '2: Name one command after help. Run shellwave help.' }
     } elseif ($command -notin '','status','stats','doctor','version','help','export','self-update' -or $operands.Count) {
         throw '2: Unknown command or unexpected arguments. Run shellwave help.'
     }

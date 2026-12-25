@@ -51,17 +51,12 @@ function Get-SwTuiItem {
 
 function Get-SwTuiNotice {
     param($State)
-    # The one thing on the dashboard that most needs attention.
+    # The one thing on the dashboard that most needs attention. The Sessions
+    # card names blocked sessions in its own title line.
     if ($State.SessionError) { return $State.SessionError }
-    $blocked = @($State.Sessions | Where-Object { $_.state -eq 'live' -and $_.activity -eq 'blocked' })
-    if ($blocked.Count -eq 1) {
-        return "$(Get-SwAgentLabel $blocked[0].agent) is blocked in $(Get-SwProjectLabel $blocked[0].cwd)."
-    }
-    if ($blocked.Count) { return "$($blocked.Count) sessions are blocked." }
     foreach ($item in $State.Components) {
         if ($item.installed -and !$item.healthy) {
-            $name = if ($item.name -eq 'desktop') { 'Desktop' } else { 'Connect' }
-            return "$name needs attention. $(([string]$item.detail).TrimEnd('.'))."
+            return "$((Get-SwComponentLook $item).name) needs attention. $(([string]$item.detail).TrimEnd('.')). Press 4 to run Doctor."
         }
     }
     if ($State.Agents.Count -and !@($State.Agents | Where-Object { $_.installed }).Count) {
@@ -103,16 +98,6 @@ function Format-SwTuiTab {
         (Format-SwText -Text ($line * ($Width - $start - $size)) -Token line -Capabilities $Capabilities)
 }
 
-function Format-SwTuiTitle {
-    param([string]$Title, [string]$Note, [string]$Token = 'dim', $Capabilities, [int]$Width)
-    $text = Format-SwText -Text $Title -Token heading -Capabilities $Capabilities
-    if (!$Note) { return $text }
-    $room = [Math]::Max(0,$Width - $Title.Length - 2)
-    $clean = Limit-SwText -Text (ConvertTo-SwPlainText -Text $Note) -Limit $room -Mark (Get-SwGlyph -Name more -Capabilities $Capabilities)
-    return $text + (' ' * ($Width - $Title.Length - (Get-SwTextWidth -Text $clean))) +
-        (Format-SwText -Text $clean -Token $Token -Capabilities $Capabilities)
-}
-
 function Format-SwTuiFooter {
     param([string[]]$Hints, [string]$Version, $Capabilities, [int]$Width, [switch]$Exact)
     # Hints are key and label pairs in priority order. Help and quit always stay.
@@ -149,26 +134,6 @@ function Format-SwTuiPath {
     return Limit-SwText -Text (ConvertTo-SwPlainText -Text $Path) -Limit $Width -Mark (Get-SwGlyph -Name more -Capabilities $Capabilities) -Tail
 }
 
-function Format-SwComponentLine {
-    param($State, $Capabilities, [int]$Width)
-    $cells = @(,@('This PC',12,'dim'))
-    if (!$State.Components.Count) {
-        $text = if ($State.Busy) { "Checking$(Get-SwGlyph more $Capabilities)" } else { 'Unavailable' }
-        $cells += ,@($text,0,'dim')
-    }
-    foreach ($item in $State.Components) {
-        $name = if ($item.name -eq 'desktop') { 'Desktop' } else { 'Connect' }
-        $text = "$name $($item.version)"
-        $glyph = 'active'
-        $token = 'ok'
-        $tone = ''
-        if (!$item.installed) { $glyph = 'inactive'; $token = 'dim'; $tone = 'dim'; $text = "$name not installed" }
-        elseif (!$item.healthy) { $glyph = 'warn'; $token = 'warn' }
-        $cells += @((Get-SwGlyph $glyph $Capabilities),2,$token),@($text,($text.Length + 4),$tone)
-    }
-    return Format-SwRow -Cells $cells -Width $Width -Capabilities $Capabilities
-}
-
 function Format-SwAgentCell {
     param($Agent, [bool]$Chosen, [int]$Width, $Capabilities)
     $mark = ' '
@@ -177,9 +142,10 @@ function Format-SwAgentCell {
     if ($Chosen) { $mark = Get-SwGlyph pointer $Capabilities; $tone = 'text' }
     $glyph,$dot,$status = 'inactive','dim','Not installed'
     if ($Agent.installed) { $glyph,$dot,$status = 'active','ok','Installed' }
-    return Format-SwRow -Width $Width -Capabilities $Capabilities -Selected:$Chosen -Fill -Cells @(
+    $label = [Math]::Max(12,[Math]::Min(17,$Width - 21))
+    return Format-SwCardRow -Width $Width -Capabilities $Capabilities -Selected:$Chosen -Cells @(
         @($mark,2,'heading'),@((Get-SwGlyph $glyph $Capabilities),2,$dot),
-        @((Get-SwAgentLabel $Agent.agent),13,$tone),@($status,0,'dim'))
+        @((Get-SwAgentLabel $Agent.agent),$label,$tone),@($status,0,'dim'))
 }
 
 function Format-SwSessionCell {
@@ -191,68 +157,73 @@ function Format-SwSessionCell {
     $look = Get-SwSessionLook $Session
     $where = 'Foreground'
     if ($Session.backend -eq 'herdr') { $where = 'Herdr' }
-    $label = 14
-    $rest = 29
-    if ($Backend) { $rest = 42 }
+    $rest = 31
+    if ($Backend) { $rest = 44 }
     $cells = @(@($mark,2,'heading'),@((Get-SwGlyph $look.glyph $Capabilities),2,$look.token),
-        @((Get-SwAgentLabel $Session.agent),$label,$tone),@((Get-SwProjectLabel $Session.cwd),($Width - $rest),$quiet))
+        @((Get-SwAgentLabel $Session.agent),13,$tone),@((Get-SwProjectLabel $Session.cwd),($Width - $rest),$quiet))
     if ($Backend) { $cells += @($look.label,13,$look.token),@($where,0,'dim') }
     else { $cells += ,@($look.label,0,$look.token) }
-    return Format-SwRow -Width $Width -Capabilities $Capabilities -Selected:$Chosen -Cells $cells
+    return Format-SwCardRow -Width $Width -Capabilities $Capabilities -Selected:$Chosen -Cells $cells
 }
 
 function Format-SwHomeView {
     param($State, $Capabilities, [int]$Width, [int]$Room, [switch]$Quiet)
-    $row = @{ Capabilities=$Capabilities; Width=$Width }
     $body = [Collections.Generic.List[string]]::new()
-    if (!$Quiet) {
-        $art = $Capabilities.PSObject.Copy()
-        $art.width = $Width
-        foreach ($line in ((Get-SwBanner -Capabilities $art -Elapsed $State.Swim) -split '\r?\n')) { $body.Add($line) }
-        $body.Add('')
+    $wide = $Width -ge 92 -and $Room -ge 19
+    $art = $Capabilities.PSObject.Copy()
+    $art.width = $Width
+    if ($wide) {
+        if (!$Quiet) {
+            foreach ($line in ((Get-SwBanner -Capabilities $art -Elapsed $State.Swim) -split '\r?\n')) { $body.Add($line) }
+            $body.Add('')
+        }
+        foreach ($line in Format-SwWorkspaceCard -State $State -Width $Width -Capabilities $Capabilities -Strip) { $body.Add($line) }
+    } elseif ($Quiet -or $Capabilities.glyphs -eq 'ascii') {
+        foreach ($line in Format-SwWorkspaceCard -State $State -Width $Width -Capabilities $Capabilities) { $body.Add($line) }
+    } else {
+        # No room for the name. The nautilus keeps its size beside the card.
+        $size = 22
+        $lines = @((Get-SwBanner -Capabilities $art -Elapsed $State.Swim -Alone) -split '\r?\n')
+        $card = @(Format-SwWorkspaceCard -State $State -Width ($Width - $size) -Capabilities $Capabilities)
+        for ($i = 0; $i -lt $card.Count; $i++) {
+            $line = if ($i -lt $lines.Count) { $lines[$i] } else { '' }
+            $body.Add($line + (' ' * ($size - (Get-SwLineWidth -Line $line))) + $card[$i])
+        }
     }
-    $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 12) -Capabilities $Capabilities
-    $body.Add((Format-SwRow @row -Cells @(@('Workspace',12,'dim'),@($path,0,''))))
-    $body.Add((Format-SwComponentLine -State $State @row))
     $body.Add('')
 
-    $gap = if ($Width -ge 96) { 4 } else { 3 }
-    $left = [Math]::Max(30,[int][Math]::Floor($Width * 0.4))
+    $gap = if ($Width -ge 92) { 2 } else { 1 }
+    $left = [Math]::Max(33,[int][Math]::Floor($Width * 0.4))
     $right = $Width - $left - $gap
-    $space = ' ' * $gap
     $items = @(Get-SwTuiItem -State $State)
     $installed = @($State.Agents | Where-Object { $_.installed }).Count
-    $active = @($State.Sessions | Where-Object { $_.state -eq 'live' }).Count
-    $unverified = @($State.Sessions | Where-Object { $_.state -notin 'live','stopped' }).Count
     $checking = "Checking$(Get-SwGlyph more $Capabilities)"
-    $agentNote = ''
-    $sessionNote = ''
-    if ($State.Agents.Count) { $agentNote = "$installed installed" }
-    if ($State.SessionsReady) {
-        $sessionNote = "$active active"
-        if ($unverified) { $sessionNote += ", $unverified unverified" }
-    }
-    if ($State.Filter) { $agentNote = 'filtered'; $sessionNote = "filter $($State.Filter)" }
-    $body.Add((Format-SwRow -Width $left -Capabilities $Capabilities -Fill -Cells @(@('Coding agents',15,'heading'),@($agentNote,0,'dim'))) +
-        $space + (Format-SwRow -Width $right -Capabilities $Capabilities -Cells @(@('Sessions',10,'heading'),@($sessionNote,0,'dim'))))
-    if ($Room -ge 20) { $body.Add('') }
+    $agentNote = @()
+    $sessionNote = @()
+    if ($State.Agents.Count) { $agentNote = @("$installed installed",'dim') }
+    if ($State.SessionsReady) { $sessionNote = @(Get-SwSessionStatus -Sessions $State.Sessions -Capabilities $Capabilities) }
+    if ($State.Filter) { $agentNote = @('Filtered','dim'); $sessionNote = @("Filter: $($State.Filter)",'dim') }
 
     $agentRows = @()
     $sessionRows = @()
     $selectedRow = 0
+    $footer = @()
     for ($i = 0; $i -lt $items.Count; $i++) {
         $chosen = $i -eq $State.Index
         if ($items[$i].kind -eq 'agent') {
             $agentRows += Format-SwAgentCell -Agent $items[$i].value -Chosen $chosen -Width $left -Capabilities $Capabilities
         } else {
-            if ($chosen) { $selectedRow = $sessionRows.Count }
+            if ($chosen) {
+                $selectedRow = $sessionRows.Count
+                $footer = @((Format-SwTuiPath -Path $items[$i].value.cwd -Width ($right - 28) -Capabilities $Capabilities),'dim')
+            }
             $sessionRows += Format-SwSessionCell -Session $items[$i].value -Chosen $chosen -Width $right -Capabilities $Capabilities
         }
     }
     if (!$agentRows.Count) {
         $text = 'Agent list unavailable.'
         if ($State.Filter) { $text = 'No matching agents.' } elseif ($State.Busy) { $text = $checking }
-        $agentRows = @(Format-SwRow -Width $left -Capabilities $Capabilities -Fill -Cells @(@('',2,''),@($text,0,'dim')))
+        $agentRows = @(Format-SwNoteRow -Text $text -Width $left -Capabilities $Capabilities)
     }
     if (!$sessionRows.Count) {
         $notes = @('No active sessions.','Choose an agent and press Enter.')
@@ -261,28 +232,25 @@ function Format-SwHomeView {
             $notes = @('Session list unavailable.')
             if ($State.Busy -and !$State.SessionError) { $notes = @($checking) }
         }
-        $sessionRows = @(foreach ($note in $notes) {
-            Format-SwRow -Width $right -Capabilities $Capabilities -Cells @(@('',2,''),@($note,0,'dim'))
-        })
+        $sessionRows = @(foreach ($note in $notes) { Format-SwNoteRow -Text $note -Width $right -Capabilities $Capabilities })
     }
-    $count = [Math]::Max(1,$Room - $body.Count)
-    $first = 0
-    $visible = $sessionRows.Count
-    if ($visible -gt $count) {
-        # The last row reports what is hidden. Keep the selection in view.
-        $visible = $count - 1
-        $first = [Math]::Max(0,$selectedRow - $visible + 1)
+    $space = [Math]::Max(3,$Room - $body.Count)
+    $most = [Math]::Max(6,[Math]::Max($agentRows.Count,$sessionRows.Count))
+    $air = $space -ge 10
+    $high = [Math]::Min($space,$most + $(if ($air) { 4 } else { 2 }))
+    $count = $high - $(if ($air) { 4 } else { 2 })
+    # Keep the selection in view and report what is hidden.
+    $first = [Math]::Max(0,[Math]::Min($selectedRow - $count + 1,$sessionRows.Count - $count))
+    $more = @()
+    if ($sessionRows.Count -gt $count) {
+        $more = @("$($sessionRows.Count - $count) more in Sessions",'dim')
+        $sessionRows = $sessionRows[$first..($first + $count - 1)]
     }
-    for ($i = 0; $i -lt [Math]::Min($count,[Math]::Max($agentRows.Count,$sessionRows.Count)); $i++) {
-        $line = ' ' * $left
-        if ($i -lt $agentRows.Count) { $line = $agentRows[$i] }
-        $line += $space
-        if ($i -lt $visible) { $line += $sessionRows[$first + $i] }
-        elseif ($i -eq $visible -and $visible -lt $sessionRows.Count) {
-            $line += Format-SwRow -Width $right -Capabilities $Capabilities -Cells @(@('',4,''),@("$($sessionRows.Count - $visible) more in Sessions",0,'dim'))
-        }
-        $body.Add($line)
-    }
+    if ($agentRows.Count -gt $count) { $agentRows = $agentRows[0..($count - 1)] }
+    $card = @{ Capabilities=$Capabilities; Height=$high; Air=$air }
+    $a = @(Format-SwCard @card -Width $left -Title @('Coding agents','heading') -Status $agentNote -Rows $agentRows)
+    $b = @(Format-SwCard @card -Width $right -Title @('Sessions','heading') -Status $sessionNote -Rows $sessionRows -Footer $footer -FooterStatus $more)
+    for ($i = 0; $i -lt $high; $i++) { $body.Add($a[$i] + (' ' * $gap) + $b[$i]) }
 
     $hints = @()
     if ($State.Index -lt $items.Count) {
@@ -297,11 +265,11 @@ function Format-SwHomeView {
 function Format-SwSettingRow {
     param([string]$Name, [string]$Value, [string]$Token, [string[]]$Keys, $Capabilities, [int]$Width)
     # A label, its value and the keys that change it, always in the same columns.
-    $cells = @(@($Name,12,'dim'),@($Value,($Width - 32),$Token))
+    $cells = @(@('',2,''),@($Name,12,'dim'),@($Value,($Width - 40),$Token))
     for ($i = 0; $i -lt $Keys.Count; $i += 2) {
         $cells += @($Keys[$i],2,'accent'),@($Keys[$i + 1],($Keys[$i + 1].Length + 3),'dim')
     }
-    return Format-SwRow -Cells $cells -Width $Width -Capabilities $Capabilities
+    return Format-SwCardRow -Cells $cells -Width $Width -Capabilities $Capabilities
 }
 
 function Format-SwSessionView {
@@ -309,10 +277,8 @@ function Format-SwSessionView {
     $row = @{ Capabilities=$Capabilities; Width=$Width }
     $checking = "Checking$(Get-SwGlyph more $Capabilities)"
     $body = [Collections.Generic.List[string]]::new()
-    $note = ''
-    if ($State.Agents.Count) { $note = if ($State.Herdr) { 'Herdr installed' } else { 'Herdr not installed' } }
-    $body.Add((Format-SwTuiTitle -Title Sessions -Note $note @row))
-    if ($Room -ge 20) { $body.Add('') }
+    $note = @()
+    if ($State.Agents.Count) { $note = @($(if ($State.Herdr) { 'Herdr installed' } else { 'Herdr not installed' }),'dim') }
 
     $label = $checking
     $tone = 'dim'
@@ -324,18 +290,23 @@ function Format-SwSessionView {
         if (!$agent.installed) { $label += ' is not installed'; $tone = 'warn' }
         if ($State.Accounts[$agent.agent]) { $account = $State.Accounts[$agent.agent] }
     } elseif (!$State.Busy) { $label = 'Unavailable' }
-    $body.Add((Format-SwSettingRow -Name Agent -Value $label -Token $tone -Keys a,change @row))
-    $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 33) -Capabilities $Capabilities
-    $body.Add((Format-SwSettingRow -Name Project -Value $path -Keys d,change @row))
+    $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 41) -Capabilities $Capabilities
     $backend = $checking
     $keys = @()
-    if ($State.Backend -eq 'herdr') { $backend = 'Herdr, keeps running after you detach' }
-    elseif ($State.Backend) { $backend = 'This console, until you exit the agent' }
+    if ($State.Backend -eq 'herdr') { $backend = 'Herdr, runs on after detaching' }
+    elseif ($State.Backend) { $backend = 'This console, until you exit' }
     if ($State.Herdr) { $keys = @('b','change') }
-    $body.Add((Format-SwSettingRow -Name 'Run in' -Value $backend -Keys $keys @row))
-    $tone = switch ($account) { 'Signed in' { 'ok' } 'Signed out' { 'warn' } default { 'dim' } }
-    $body.Add((Format-SwSettingRow -Name Account -Value $account -Token $tone -Keys s,check,l,'sign in' @row))
-    $body.Add('')
+    $sign = 'dim'
+    if ($account -eq 'Signed in') { $sign = 'ok'; $account = "$(Get-SwGlyph ok $Capabilities) $account" }
+    elseif ($account -eq 'Signed out') { $sign = 'warn'; $account = "$(Get-SwGlyph warn $Capabilities) $account" }
+    $form = @(
+        Format-SwSettingRow -Name Agent -Value $label -Token $tone -Keys a,change @row
+        Format-SwSettingRow -Name Project -Value $path -Keys d,change @row
+        Format-SwSettingRow -Name 'Run in' -Value $backend -Keys $keys @row
+        Format-SwSettingRow -Name Account -Value $account -Token $sign -Keys s,check,l,'sign in' @row
+    )
+    foreach ($line in Format-SwCard @row -Title @('New session','heading') -Status $note -Rows $form) { $body.Add($line) }
+    if ($Room -ge 20) { $body.Add('') }
 
     # Build the grouped list first, then show the window around the selection.
     $lines = @()
@@ -343,42 +314,40 @@ function Format-SwSessionView {
     $active = @($State.Sessions | Where-Object { $_.state -eq 'live' }).Count
     $recent = @($State.Sessions | Where-Object { $_.state -eq 'stopped' }).Count
     $unverified = $State.Sessions.Count - $active - $recent
-    $shown = ''
-    if ($State.SessionsReady) { $shown = "$active" }
-    $lines += Format-SwRow @row -Cells @(@('Active',8,'heading'),@($shown,0,'dim'))
     if (!$active) {
         $text = 'No active sessions. Press n to start one.'
         if (!$State.SessionsReady) {
             $text = 'Session list unavailable. Press f to try again.'
             if ($State.Busy) { $text = $checking }
         }
-        $lines += Format-SwRow @row -Cells @(@('',2,''),@($text,0,'dim'))
-    }
+        $lines += Format-SwNoteRow -Text $text @row
+    } else { $lines += Format-SwNoteRow -Text Active -Token tide @row }
     for ($i = 0; $i -lt $State.Sessions.Count; $i++) {
         # Sessions arrive in this order, so each heading appears once.
-        if ($unverified -and $i -eq $active) {
-            $lines += ''
-            $lines += Format-SwRow @row -Cells @(@('Unverified',12,'heading'),@("$unverified",0,'dim'))
-        }
-        if ($recent -and $i -eq $active + $unverified) {
-            $lines += ''
-            $lines += Format-SwRow @row -Cells @(@('Recent',8,'heading'),@("$recent",0,'dim'))
-        }
+        if ($unverified -and $i -eq $active) { $lines += '',(Format-SwNoteRow -Text Unverified -Token tide @row) }
+        if ($recent -and $i -eq $active + $unverified) { $lines += '',(Format-SwNoteRow -Text Recent -Token tide @row) }
         if ($i -eq $State.Index) { $selectedLine = $lines.Count }
         $lines += Format-SwSessionCell -Session $State.Sessions[$i] -Chosen ($i -eq $State.Index) -Backend @row
     }
-    $count = [Math]::Max(1,$Room - $body.Count)
-    $first = [Math]::Max(0,$selectedLine - $count + 1)
-    for ($i = $first; $i -lt [Math]::Min($lines.Count,$first + $count); $i++) { $body.Add($lines[$i]) }
-
+    if ($lines.Count -gt $Room - $body.Count - 2) {
+        # Sessions matter more than the space between the groups.
+        $selectedLine -= @($lines[0..$selectedLine] | Where-Object { !$_ }).Count
+        $lines = @($lines | Where-Object { $_ })
+    }
+    $status = @()
+    if ($State.SessionsReady) { $status = @(Get-SwSessionStatus -Sessions $State.Sessions -Capabilities $Capabilities -Recent) }
+    $footer = @()
+    $id = @()
     $view = @{ Body=$body; Hints=@('n','New') }
     if ($State.Index -ge 0 -and $State.Index -lt $State.Sessions.Count) {
         $item = $State.Sessions[$State.Index]
-        $path = Format-SwTuiPath -Path $item.cwd -Width ($Width - 20) -Capabilities $Capabilities
-        $view.Detail = Format-SwRow @row -Cells @(@('',2,''),@($path,($Width - 17),'dim'),@("id $($item.id)",0,'dim'))
+        $footer = @((Format-SwTuiPath -Path $item.cwd -Width ($Width - 28) -Capabilities $Capabilities),'dim')
+        $id = @("id $($item.id)",'dim')
         if ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $view.Hints += 'Enter','Attach','x','Stop' }
         elseif ($item.state -eq 'stopped' -and $item.canResume) { $view.Hints += 'r','Resume' }
     }
+    foreach ($line in Format-SwListCard @row -Title @('Sessions','heading') -Status $status -Rows $lines -Index $selectedLine -Room ($Room - $body.Count) `
+        -Footer $footer -FooterStatus $id) { $body.Add($line) }
     $view.Hints += 'f','Refresh',':','Commands','Tab','Pages'
     return $view
 }
@@ -429,16 +398,14 @@ function Get-SwConfirmText {
 }
 
 function Format-SwPackageView {
-    param($State, $Context, [int]$Width)
+    param($State, $Context, [int]$Width, [int]$Room)
     $caps = $Context.Capabilities
     $row = @{ Capabilities=$caps; Width=$Width }
     $verb = $State.Tabs[$State.Tab]
     $body = [Collections.Generic.List[string]]::new()
     $picked = @($State.Selected | Where-Object { $_ }).Count
-    $body.Add((Format-SwTuiTitle -Title "$verb components" -Note "$picked selected" @row))
-    $body.Add('')
-    $about = @('The ShellWave app for this account','Background service, needs administrator')
-    foreach ($i in 0,1) {
+    $about = @('The ShellWave app for this account','Background service, needs admin')
+    $rows = @(foreach ($i in 0,1) {
         $chosen = $State.Index -eq $i
         $mark,$tone,$quiet = ' ','','dim'
         if ($chosen) { $mark,$tone,$quiet = (Get-SwGlyph pointer $caps),'text','text' }
@@ -449,21 +416,26 @@ function Format-SwPackageView {
             if ($item.name -ne @('desktop','connect')[$i]) { continue }
             $status = if ($item.installed) { "Installed $($item.version)" } else { 'Not installed' }
         }
-        $body.Add((Format-SwRow -Selected:$chosen @row -Cells @(
+        Format-SwCardRow -Selected:$chosen @row -Cells @(
             @($mark,2,'heading'),@((Get-SwGlyph $box $caps),4,$check),@(@('Desktop','Connect')[$i],10,$tone),
-            @($about[$i],($Width - 35),$quiet),@($status,0,'dim'))))
-    }
+            @($about[$i],($Width - 37),$quiet),@($status,0,'dim'))
+    })
+    $note = @("$picked selected",$(if ($picked) { 'ok' } else { 'dim' }))
+    foreach ($line in Format-SwCard @row -Title @("$verb components",'heading') -Status $note -Rows $rows -Air) { $body.Add($line) }
     $body.Add('')
     $path = 'Default'
-    if ($State.Manifest) { $path = Format-SwTuiPath -Path $State.Manifest -Width ($Width - 33) -Capabilities $caps }
+    if ($State.Manifest) { $path = Format-SwTuiPath -Path $State.Manifest -Width ($Width - 41) -Capabilities $caps }
     $agreed = if ($State.Yes) { 'WinGet terms accepted' } else { 'WinGet terms not accepted yet' }
-    $body.Add((Format-SwSettingRow -Name Manifest -Value $path -Keys m,change @row))
-    $body.Add((Format-SwSettingRow -Name Agreements -Value $agreed -Keys y,change @row))
-    if ($Context.Options.WhatIf) { $body.Add((Format-SwSettingRow -Name Preview -Value 'On, nothing will be changed' -Token accent @row)) }
+    $rows = @(
+        Format-SwSettingRow -Name Manifest -Value $path -Keys m,change @row
+        Format-SwSettingRow -Name Agreements -Value $agreed -Keys y,change @row
+        if ($Context.Options.WhatIf) { Format-SwSettingRow -Name Preview -Value 'On, nothing will be changed' -Token accent @row }
+    )
+    foreach ($line in Format-SwCard @row -Title @('Options','heading') -Rows $rows) { $body.Add($line) }
     if ($State.Lines.Count) {
         $body.Add('')
-        $body.Add((Format-SwText -Text Results -Token heading -Capabilities $caps))
-        foreach ($line in $State.Lines) { $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($line,0,'')))) }
+        $rows = @(foreach ($line in $State.Lines) { Format-SwNoteRow -Text $line -Token '' @row })
+        foreach ($line in Format-SwListCard @row -Title @('Results','heading') -Rows $rows -Room ($Room - $body.Count)) { $body.Add($line) }
     }
     return @{ Body=$body; Hints=@('Space','Select','Enter',$verb,':','Commands','Tab','Pages') }
 }
@@ -473,48 +445,42 @@ function Format-SwListView {
     $caps = $Context.Capabilities
     $row = @{ Capabilities=$caps; Width=$Width }
     $rows = @(Get-SwTuiRow $State)
-    $title = @('','','','System checks','Settings','Recent activity')[$State.Tab]
-    $note = ''
-    $tone = 'dim'
-    if ($State.Filter) { $note = "filter $($State.Filter)" }
-    elseif ($State.Tab -eq 4) { $note = 'Applies on the next launch' }
-    elseif ($State.Tab -eq 3 -and $rows.Count) {
-        $errors = @($rows | Where-Object { $_ -match '^\[error\]' }).Count
-        $warnings = @($rows | Where-Object { $_ -match '^\[warn\]' }).Count
-        $note = 'All checks passed'
-        $tone = 'ok'
-        if ($warnings) { $note = "$warnings to review"; $tone = 'warn' }
-        if ($errors) { $note = "$errors failed, $warnings to review"; $tone = 'error' }
-    } elseif ($rows.Count) { $note = 'Newest first' }
-    $body = [Collections.Generic.List[string]]::new()
-    $body.Add((Format-SwTuiTitle -Title $title -Note $note -Token $tone @row))
-    $body.Add('')
-    $count = [Math]::Max(1,$Room - $body.Count)
-    $first = [Math]::Max(0,$State.Index - $count + 1)
-    for ($i = $first; $i -lt [Math]::Min($rows.Count,$first + $count); $i++) {
+    $config = $State.Tab -eq 4
+    $title = if ($config) { 'Settings' } else { 'Recent activity' }
+    $status = @()
+    if ($State.Filter) { $status = @("Filter: $($State.Filter)",'dim') }
+    elseif ($config) { $status = @('Used from the next start','dim') }
+    elseif ($rows.Count) { $status = @('Newest first, times in UTC','dim') }
+    $lines = @(for ($i = 0; $i -lt $rows.Count; $i++) {
         $chosen = $i -eq $State.Index
         $mark,$main,$quiet = ' ','','dim'
         if ($chosen) { $mark,$main,$quiet = (Get-SwGlyph pointer $caps),'text','text' }
         $line = [string]$rows[$i]
         $cells = @(,@($mark,2,'heading'))
-        if ($line -match '^\[(ok|warn|error)\]\s+(\S+)\s+(.*)$') {
-            $cells += @((Get-SwGlyph $Matches[1] $caps),2,$Matches[1]),@($Matches[2],20,$main),@($Matches[3],0,$quiet)
-        } elseif ($line -match '^  Fix\s+(.+)$') {
-            $cells += @('',2,''),@('Suggested fix',20,'dim'),@($Matches[1],0,'accent')
-        } elseif ($State.Tab -eq 4 -and $line -match '^(\S+)\s+(.*)$') {
-            $cells += @($Matches[1],22,$main),@($Matches[2],0,'accent')
-        } elseif ($line -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ)  (.*)$') {
-            $cells += @($Matches[1],22,'dim'),@($Matches[2],0,$main)
-        } else { $cells += ,@($line,0,$main) }
-        $body.Add((Format-SwRow -Cells $cells -Selected:$chosen @row))
-    }
-    if (!$rows.Count -and !$State.Busy) {
+        if ($config -and $line -match '^(\S+)\s+(.*)$') {
+            $name = $Matches[1]
+            $value = $Matches[2]
+            if ($value -in 'True','False') { $value = @{ True='On'; False='Off' }[$value] }
+            $cells += @($name,16,$main),@($value,16,'accent'),@((Get-SwSettingText $name),0,$quiet)
+        } elseif ($config) { $cells += ,@($line,0,$main) }
+        else {
+            $view = Get-SwLogView -Line $line
+            $cells += ,@((Get-SwGlyph $view.glyph $caps),2,$view.token)
+            if ($view.time) { $cells += @($view.time,21,$quiet),@($view.name,18,$main),@($view.words,0,$quiet) }
+            else { $cells += ,@($view.name,0,$main) }
+        }
+        Format-SwCardRow -Cells $cells -Selected:$chosen @row
+    })
+    if (!$rows.Count) {
         $text = 'Nothing here yet.'
         if ($State.Filter) { $text = 'No matches. Press / and clear the filter.' }
-        $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($text,0,'dim'))))
+        elseif ($State.Busy) { $text = "Reading$(Get-SwGlyph more $caps)" }
+        $lines = @(Format-SwNoteRow -Text $text @row)
     }
+    $body = [Collections.Generic.List[string]]::new()
+    foreach ($line in Format-SwListCard -Title @($title,'heading') -Status $status -Rows $lines -Index $State.Index -Room $Room @row) { $body.Add($line) }
     $hints = @(':','Commands','f','Refresh','/','Filter','Tab','Pages')
-    if ($State.Tab -eq 4) { $hints = @('e','Edit') + $hints }
+    if ($config) { $hints = @('e','Edit') + $hints }
     return @{ Body=$body; Hints=$hints }
 }
 
@@ -562,10 +528,13 @@ function Split-SwTextLine {
 }
 
 function Get-SwAnswerLine {
-    param([AllowEmptyString()][string]$Text,[int]$Width)
-    # Wrap an answer into rows of @(indent, text, token). The last result is
-    # kept, because scrolling asks for the same rows on every key.
-    if ($script:SwAnswerRows -and $script:SwAnswerRows.width -eq $Width -and $script:SwAnswerRows.text -ceq $Text) {
+    param([AllowEmptyString()][string]$Text,[int]$Width,[switch]$Whole)
+    # Turn an answer into rows of @(indent, text, token). Code starts in the first
+    # column and keeps its fences, so a selection copies as it was written. Whole
+    # leaves long code lines alone for output that the terminal can reflow. The
+    # last result is kept, because scrolling asks for the same rows on every key.
+    if ($script:SwAnswerRows -and $script:SwAnswerRows.width -eq $Width -and $script:SwAnswerRows.whole -eq $Whole -and
+        $script:SwAnswerRows.text -ceq $Text) {
         return $script:SwAnswerRows.rows
     }
     $rows = [Collections.Generic.List[object]]::new()
@@ -573,18 +542,21 @@ function Get-SwAnswerLine {
     $code = ''
     foreach ($line in $Text.Split("`n")) {
         $line = (ConvertTo-SwPlainText -Text $line.Replace("`t",'    ')).TrimEnd()
-        if ($code) { if ($line -match $code) { $code = ''; continue } }
+        if ($code) { if ($line -match $code) { $code = ''; $rows.Add(@('',(Limit-SwText -Text $line -Limit $Width),'line')); continue } }
         elseif ($line -match '^( *)(`{3,})[^`]*$' -or $line -match '^( {0,3})(~{3,}) *[\w+#.-]*$') {
             # Quoted code can hold shorter fences and rows of ~~~ that mark an
             # error. Only the same character, as long and no deeper, ends a block.
             $code = '^ {0,' + ($Matches[1].Length + 3) + '}' + $Matches[2][0] + '{' + $Matches[2].Length + ',}$'
+            $rows.Add(@('',(Limit-SwText -Text $line -Limit $Width),'line'))
             continue
         }
         $indent = 0
         $token = ''
         $mark = ''
-        if ($code) { $indent = 2; $token = 'accent' }
-        else {
+        if ($code) {
+            $token = 'accent'
+            if ($Whole) { $rows.Add(@('',$line,$token)); continue }
+        } else {
             # Bold marks add noise in a terminal. Leave the ones that touch a word alone.
             $line = $line -replace '(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\w)','$1'
             if ($line -match '^#{1,6}\s+(.+)$') { $line = $Matches[1]; $token = 'heading' }
@@ -600,14 +572,16 @@ function Get-SwAnswerLine {
             $rows.Add(@($space,$part,$token))
         }
     }
-    $script:SwAnswerRows = @{ text=$Text; width=$Width; rows=$rows.ToArray() }
+    $script:SwAnswerRows = @{ text=$Text; width=$Width; whole=$Whole; rows=$rows.ToArray() }
     return $script:SwAnswerRows.rows
 }
 
 function Get-SwAnswerRoom {
     param([int]$Height)
-    # Rows left for the answer below the page title and the question.
-    return [Math]::Max(1,$Height - 11)
+    # Rows left for the answer below the question card and between its two edges.
+    $room = Get-SwTuiRoom -Height $Height
+    if ($room -ge 20) { return $room - 8 }
+    return [Math]::Max(1,$room - 6)
 }
 
 function Format-SwInputLine {
@@ -635,60 +609,64 @@ function Format-SwInputLine {
 }
 
 function Format-SwAskView {
-    param($State, $Capabilities, [int]$Width, [int]$Room)
+    param($State, $Capabilities, [int]$Width, [int]$Room, [int]$Height)
     $row = @{ Capabilities=$Capabilities; Width=$Width }
     $ask = $State.Ask
     $body = [Collections.Generic.List[string]]::new()
     if ($ask.Answer -and !$ask.Typing) {
-        $body.Add((Format-SwTuiTitle -Title Ask -Note $ask.Note @row))
+        $folder = Format-SwTuiPath -Path $ask.Folder -Width ($Width - 20) -Capabilities $Capabilities
+        $question = Format-SwNoteRow -Text $ask.Question -Token text @row
+        foreach ($line in Format-SwCard @row -Title @('Ask','heading') -Status @($folder,'dim') -Rows $question) { $body.Add($line) }
+        $body.Add('')
         $lines = @(Get-SwAnswerLine -Text $ask.Answer -Width $Width)
-        $count = Get-SwAnswerRoom -Height ($Room + 8)
+        $count = Get-SwAnswerRoom -Height $Height
         $first = [Math]::Max(0,[Math]::Min($ask.Offset,$lines.Count - $count))
         $last = [Math]::Min($lines.Count,$first + $count)
-        $place = ''
-        if ($lines.Count -gt $count) { $place = "Lines $($first + 1)-$last of $($lines.Count)" }
-        $body.Add((Format-SwRow @row -Cells @(@($ask.Question,($Width - $place.Length - 1),'text'),@(" $place",0,'dim'))))
-        $body.Add('')
+        $place = 'Read only'
+        $scroll = $lines.Count -gt $count
+        if ($scroll) { $place = "Lines $($first + 1)-$last of $($lines.Count)" }
+        # A short answer leaves room for a blank row at both ends in any window.
+        $air = $Room -ge 20 -or $lines.Count + 2 -le $count
+        $body.Add((Format-SwEdge -Place top -Left @((Get-SwAgentLabel $ask.AnswerAgent),'heading') -Right @($place,'dim') @row))
+        if ($air) { $body.Add('') }
         for ($i = $first; $i -lt $last; $i++) {
             $body.Add((Format-SwRow @row -Cells @(,@(($lines[$i][0] + $lines[$i][1]),0,$lines[$i][2]))))
         }
+        if ($air) { $body.Add('') }
+        $end = Get-SwRunPart -Outcome $ask.Run -Capabilities $Capabilities
+        $body.Add((Format-SwEdge -Place bottom -Left $end.Left -Right $end.Right @row))
         $hints = @('n','Ask again')
         if ($ask.Conversation) { $hints += 'c','Continue' }
-        if ($place) { $hints += 'Up/Down','Scroll' }
-        $hints += 'e','Edit'
+        $hints += 'e','Edit','y','Copy'
+        if ($scroll) { $hints += 'Up/Down','Scroll' }
         return @{ Body=$body; Hints=($hints + @(':','Commands','Tab','Pages')) }
     }
 
-    $body.Add((Format-SwTuiTitle -Title Ask -Note 'Reads this project, cannot change it' @row))
-    $body.Add('')
     $hint = 'Type a question about this project'
-    if ($ask.Typing -and !$ask.Running) { $body.Add((Format-SwInputLine -Text $ask.Text -Cursor $ask.Cursor -Hint $hint @row)) }
-    else {
-        $shown = @($ask.Text,0,'text')
-        if (!$ask.Text) { $shown = @($hint,0,'dim') }
-        $body.Add((Format-SwRow @row -Cells @(@('',2,''),$shown)))
-    }
-    $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($ask.Notice,0,'warn'))))
-    $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 12) -Capabilities $Capabilities
-    $body.Add((Format-SwRow @row -Cells @(@('Project',12,'dim'),@($path,0,''))))
+    if ($ask.Typing -and !$ask.Running) {
+        $rows = @(Format-SwInputLine -Text $ask.Text -Cursor $ask.Cursor -Hint $hint -Width ($Width - 2) -Capabilities $Capabilities)
+    } elseif ($ask.Text) { $rows = @(Format-SwNoteRow -Text $ask.Text -Token text @row) }
+    else { $rows = @(Format-SwNoteRow -Text $hint @row) }
+    $note = @()
+    if ($ask.Notice) { $note = @(@("$(Get-SwGlyph warn $Capabilities) ",'warn'),@($ask.Notice,'warn')) }
+    $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 20) -Capabilities $Capabilities
+    foreach ($line in Format-SwCard @row -Title @('Ask','heading') -Status @($path,'dim') -Rows $rows -Footer $note) { $body.Add($line) }
     $body.Add('')
-    $body.Add((Format-SwText -Text Agent -Token heading -Capabilities $Capabilities))
+
     $chosen = Get-SwAskAgent -State $State
     $choices = @(Get-SwAskChoice -State $State)
-    foreach ($agent in $choices) {
-        $body.Add((Format-SwAgentCell -Agent $agent -Chosen ($agent.agent -eq $chosen) @row))
-    }
-    $note = ''
+    $rows = @(foreach ($agent in $choices) { Format-SwAgentCell -Agent $agent -Chosen ($agent.agent -eq $chosen) @row })
     if (!$choices.Count) {
-        $note = 'Agent list unavailable. Press Enter to try again.'
-        if ($State.Busy) { $note = "Checking$(Get-SwGlyph more $Capabilities)" }
-    } elseif (!$chosen) { $note = 'None of these is installed. Install one, then press Enter to check again.' }
-    if ($note) { $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($note,0,'dim')))) }
+        $text = 'Agent list unavailable. Press Enter to try again.'
+        if ($State.Busy) { $text = "Checking$(Get-SwGlyph more $Capabilities)" }
+        $rows = @(Format-SwNoteRow -Text $text @row)
+    } elseif (!$chosen) { $rows += '',(Format-SwNoteRow -Text 'None is installed. Install one, then press Enter to check again.' @row) }
+    $air = $Room -ge 20
+    foreach ($line in Format-SwCard @row -Title @('Agent','heading') -Status @('Reads this project, cannot change it','dim') -Rows $rows -Air:$air) { $body.Add($line) }
     if ($ask.Problem) {
         $body.Add('')
-        foreach ($line in @(Split-SwTextLine -Text (ConvertTo-SwPlainText -Text $ask.Problem) -Width $Width)) {
-            $body.Add((Format-SwText -Text $line -Token warn -Capabilities $Capabilities))
-        }
+        $rows = @(foreach ($line in @(Split-SwTextLine -Text (ConvertTo-SwPlainText -Text $ask.Problem) -Width ($Width - 6))) { Format-SwNoteRow -Text $line -Token '' @row })
+        foreach ($line in Format-SwCard @row -Title @(@("$(Get-SwGlyph warn $Capabilities) ",'warn'),@('No answer','heading')) -Rows $rows) { $body.Add($line) }
     }
     if ($ask.Running) { return @{ Body=$body; Hints=@('Esc','to stop','?','Help','q','Stop and quit') } }
     if ($ask.Typing) {
@@ -730,7 +708,7 @@ function Get-SwPaletteItem {
             }
             7 {
                 ,@('Ask a new question','n')
-                if ($State.Ask.Answer -and !$State.Ask.Typing) { ,@('Edit the last question','e') }
+                if ($State.Ask.Answer -and !$State.Ask.Typing) { @('Copy the answer','y'),@('Edit the last question','e') }
                 if ($State.Ask.Conversation) { ,@('Continue in Sessions','c') }
             }
         })
@@ -775,34 +753,36 @@ function Format-SwPaletteView {
     $palette = $State.Palette
     $body = [Collections.Generic.List[string]]::new()
     if ($palette.Detail) {
-        $body.Add((Format-SwTuiTitle -Title $palette.Detail.label -Note 'Runs in a terminal' @row))
-        $body.Add('')
+        # The command itself stays outside the card, so it copies cleanly.
         foreach ($line in $palette.Detail.usage) {
-            foreach ($part in @(Split-SwTextLine -Text $line[1] -Width $Width)) { $body.Add((Format-SwText -Text $part -Token text -Capabilities $Capabilities)) }
+            $rows = @(foreach ($part in @(Split-SwTextLine -Text $line[1] -Width ($Width - 6))) { Format-SwNoteRow -Text $part -Token text @row })
+            foreach ($part in Format-SwCard @row -Title @($palette.Detail.label,'heading') -Status @('Runs in a terminal','dim') -Rows $rows) { $body.Add($part) }
             $body.Add('')
-            foreach ($part in @(Split-SwTextLine -Text "shellwave $($line[0])" -Width ($Width - 2))) {
-                $body.Add('  ' + (Format-SwText -Text $part -Token accent -Capabilities $Capabilities))
+            foreach ($part in @(Split-SwTextLine -Text "shellwave $($line[0])" -Width ($Width - 6))) {
+                $body.Add('   ' + (Format-SwText -Text $part -Token accent -Capabilities $Capabilities))
             }
             $body.Add('')
         }
-        $body.Add((Format-SwText -Text 'Nothing was started. Select the text to copy it, then use it in a terminal.' -Token dim -Capabilities $Capabilities -Limit $Width))
+        $body.Add('   ' + (Format-SwText -Text 'Nothing was started. Select the text to copy it, then use it in a terminal.' -Token dim -Capabilities $Capabilities -Limit ($Width - 3)))
         return @{ Body=$body; Hints=@('Esc','Back') }
     }
     $found = @(Select-SwPaletteItem -Palette $palette)
     $note = 'No matches'
     if ($found.Count) { $note = "$($palette.Index + 1) of $($found.Count)" }
-    $body.Add((Format-SwTuiTitle -Title Commands -Note $note @row))
-    $body.Add('')
-    $body.Add((Format-SwInputLine -Text $palette.Filter -Cursor $palette.Filter.Length -Hint 'Type to filter' @row))
-    $body.Add('')
-    $count = [Math]::Max(1,$Room - $body.Count)
+    $count = [Math]::Max(1,$Room - 4)
     $first = [Math]::Max(0,$palette.Index - $count + 1)
-    for ($i = $first; $i -lt [Math]::Min($found.Count,$first + $count); $i++) {
-        $chosen = $i -eq $palette.Index
-        $mark,$main,$quiet = ' ','','dim'
-        if ($chosen) { $mark,$main,$quiet = (Get-SwGlyph pointer $Capabilities),'text','text' }
-        $body.Add((Format-SwRow @row -Selected:$chosen -Cells @(@($mark,2,'heading'),@($found[$i].label,27,$main),@($found[$i].note,0,$quiet))))
-    }
+    $rows = @(
+        Format-SwInputLine -Text $palette.Filter -Cursor $palette.Filter.Length -Hint 'Type to filter' -Width ($Width - 2) -Capabilities $Capabilities
+        ''
+        for ($i = $first; $i -lt [Math]::Min($found.Count,$first + $count); $i++) {
+            $chosen = $i -eq $palette.Index
+            $mark,$main,$quiet = ' ','','dim'
+            if ($chosen) { $mark,$main,$quiet = (Get-SwGlyph pointer $Capabilities),'text','text' }
+            Format-SwCardRow @row -Selected:$chosen -Cells @(@($mark,2,'heading'),@($found[$i].label,27,$main),@($found[$i].note,0,$quiet))
+        }
+    )
+    # The card keeps its size while the list gets shorter, so nothing jumps.
+    foreach ($line in Format-SwCard @row -Title @('Commands','heading') -Status @($note,'dim') -Rows $rows -Height $Room) { $body.Add($line) }
     $hints = @('Up/Down','Select','Esc','Close')
     if ($found.Count) {
         $verb = @{ page='Open'; key='Run'; command='Show' }[$found[$palette.Index].kind]
@@ -814,23 +794,32 @@ function Format-SwPaletteView {
 function Format-SwHelpView {
     param($Capabilities, [int]$Width, [int]$Room)
     $body = [Collections.Generic.List[string]]::new()
-    $body.Add((Format-SwText -Text 'Keyboard shortcuts' -Token heading -Capabilities $Capabilities))
-    if ($Room -ge 17) { $body.Add('') }
-    $left = @('Everywhere','', '1-8','Open a page', 'Tab, arrows','Next or previous page', ': or Ctrl+P','Find pages and commands',
-        'j k, arrows','Move the selection', 'Enter','Open or run', '/','Filter a list', 'f','Refresh', 'q, Esc','Quit',
-        'Install and Update','', 'Space','Select a component', 'Enter','Install or update now', 'm','Manifest path', 'y','Accept WinGet terms')
-    $right = @('Ask','', 'Enter','Send the question', 'Up, Down','Change agent or scroll', 'Esc','Stop answer or typing', 'n, e, c','New, edit, continue',
-        'Sessions','', 'a, d, b','Agent, project, place', 's, l','Check account, sign in', 'n','Start a session', 'Enter','Attach', 'r, x','Resume, stop', '','',
-        'Config','', 'e','Edit the setting')
-    $half = [int][Math]::Floor($Width / 2)
-    for ($i = 0; $i -lt $left.Count; $i += 2) {
-        $line = ''
-        foreach ($side in $left,$right) {
-            if ($i -ge $side.Count) { continue }
-            $cells = @(,@($side[$i],0,'tide'))
-            if ($side[$i + 1]) { $cells = @(@($side[$i],13,'accent'),@($side[$i + 1],0,'')) }
-            $line += Format-SwRow -Cells $cells -Width $half -Capabilities $Capabilities -Fill
-        }
+    $gap = if ($Width -ge 92) { 2 } else { 1 }
+    $left = [int][Math]::Floor(($Width - $gap) / 2)
+    $sides = @(
+        @{ width=$left; cards=@(
+            @('Everywhere','1-8','Open a page','Tab, arrows','Change the page',':, Ctrl+P','Find a command','j k, arrows','Move the selection',
+                'Enter','Open or run','/','Filter a list','f','Refresh','q, Esc','Quit'),
+            @('Install and Update','Space','Select a component','Enter','Start the work','m','Manifest path','y','WinGet terms')) },
+        @{ width=($Width - $gap - $left); cards=@(
+            @('Ask','Enter','Send the question','Up, Down','Agent, or scroll','Esc','Stop','n, e, c','New, edit, continue','y','Copy the answer'),
+            @('Sessions','a, d, b','Change the form','s, l','Account, sign in','n','Start a session','Enter','Attach','r, x','Resume, stop'),
+            @('Config','e','Edit the setting')) })
+    $space = $Room -ge 19
+    $columns = @(foreach ($side in $sides) {
+        $lines = @(foreach ($card in $side.cards) {
+            $rows = @(for ($i = 1; $i -lt $card.Count; $i += 2) {
+                Format-SwCardRow -Width $side.width -Capabilities $Capabilities -Cells @(@('',2,''),@($card[$i],13,'accent'),@($card[$i + 1],0,''))
+            })
+            Format-SwCard -Title @($card[0],'heading') -Rows $rows -Width $side.width -Capabilities $Capabilities
+            if ($space) { '' }
+        })
+        ,$lines
+    })
+    for ($i = 0; $i -lt [Math]::Max($columns[0].Count,$columns[1].Count); $i++) {
+        $line = ' ' * $left
+        if ($i -lt $columns[0].Count -and $columns[0][$i]) { $line = $columns[0][$i] }
+        if ($i -lt $columns[1].Count) { $line += (' ' * $gap) + $columns[1][$i] }
         $body.Add($line)
     }
     return @{ Body=$body; Hints=@('Any key','Close') }
@@ -852,14 +841,10 @@ function Format-SwEditView {
         }
         $note = "$($Context.Options.Scope) setting. Choose $choices."
     }
-    $text = Format-SwTuiPath -Path $State.Buffer -Width ($Width - 4) -Capabilities $caps
+    $text = Format-SwTuiPath -Path $State.Buffer -Width ($Width - 8) -Capabilities $caps
+    $row = Format-SwCardRow -Width $Width -Capabilities $caps -Selected -Cells @(@((Get-SwGlyph pointer $caps),2,'heading'),@("${text}_",0,'text'))
     $body = [Collections.Generic.List[string]]::new()
-    $body.Add((Format-SwText -Text $title -Token heading -Capabilities $caps))
-    $body.Add('')
-    $body.Add((Format-SwRow -Width $Width -Capabilities $caps -Selected -Cells @(
-        @((Get-SwGlyph pointer $caps),2,'heading'),@("${text}_",0,'text'))))
-    $body.Add('')
-    $body.Add((Format-SwText -Text $note -Token dim -Capabilities $caps -Limit $Width))
+    foreach ($line in Format-SwCard -Title @($title,'heading') -Rows $row -Footer @($note,'dim') -Air -Width $Width -Capabilities $caps) { $body.Add($line) }
     return @{ Body=$body; Hints=@('Enter','Save','Esc','Cancel') }
 }
 
@@ -873,28 +858,32 @@ function Format-SwTuiFrame {
     }
     $limit = Get-SwTuiWidth -Width $Width
     $margin = ' ' * [Math]::Floor(($Width - $limit) / 2)
-    $room = $Height - 8
+    # A tall window has a blank row above the tabs and below the keys.
+    $room = Get-SwTuiRoom -Height $Height
+    $top = ($Height - 6 - $room) / 2
+    $foot = $Height - 3 - $top
     $exact = $State.Help -or $State.Edit -or $State.Palette
     if ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Palette) { $view = Format-SwPaletteView -State $State -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Edit) { $view = Format-SwEditView -State $State -Context $Context -Width $limit }
     elseif ($State.Tab -eq 0) {
+        # Questions take one row more than messages, on this page and on Sessions.
         $view = Format-SwHomeView -State $State -Capabilities $caps -Width $limit -Room ($room - 1) -Quiet:([bool]$Context.Options.Quiet)
-    } elseif ($State.Tab -eq 6) { $view = Format-SwSessionView -State $State -Capabilities $caps -Width $limit -Room ($room - 2) }
-    elseif ($State.Tab -eq 7) { $view = Format-SwAskView -State $State -Capabilities $caps -Width $limit -Room $room }
-    elseif ($State.Tab -in 1,2) { $view = Format-SwPackageView -State $State -Context $Context -Width $limit }
+    } elseif ($State.Tab -eq 6) { $view = Format-SwSessionView -State $State -Capabilities $caps -Width $limit -Room ($room - 1) }
+    elseif ($State.Tab -eq 7) { $view = Format-SwAskView -State $State -Capabilities $caps -Width $limit -Room $room -Height $Height }
+    elseif ($State.Tab -in 1,2) { $view = Format-SwPackageView -State $State -Context $Context -Width $limit -Room $room }
+    elseif ($State.Tab -eq 3) { $view = Format-SwDoctorView -State $State -Capabilities $caps -Width $limit -Room $room }
     else { $view = Format-SwListView -State $State -Context $Context -Width $limit -Room $room }
 
     $nav = @(Format-SwTuiTab -State $State -Capabilities $caps -Width $limit)
-    $screen[1] = $margin + $nav[0]
-    $screen[2] = $margin + $nav[1]
-    for ($i = 0; $i -lt [Math]::Min($view.Body.Count,$room); $i++) { $screen[4 + $i] = $margin + $view.Body[$i] }
+    $screen[$top] = $margin + $nav[0]
+    $screen[$top + 1] = $margin + $nav[1]
+    for ($i = 0; $i -lt [Math]::Min($view.Body.Count,$room); $i++) { $screen[$top + 3 + $i] = $margin + $view.Body[$i] }
 
-    # The two rows above the footer hold detail, progress, results and questions.
+    # The row above the footer holds progress, results and warnings. A question takes two.
     $hints = $view.Hints
     # Letters are text while a question is typed, so ? and q are not offered.
     $typing = !$exact -and (Test-SwTuiTyping -State $State)
-    if ($view.Detail) { $screen[$Height - 5] = $margin + $view.Detail }
     if ($State.Busy) {
         $message = $State.Message
         if ($State.Ask.Running) {
@@ -905,7 +894,7 @@ function Format-SwTuiFrame {
         $progressCaps = $caps.PSObject.Copy()
         $progressCaps.width = $limit
         $waiting = $State.Tab -notin 1,2 -and $State.Percent -eq 0
-        $screen[$Height - 4] = $margin + (Format-SwProgress $progressCaps $message $State.Percent $State.Tick -Indeterminate:$waiting)
+        $screen[$foot] = $margin + (Format-SwProgress $progressCaps $message $State.Percent $State.Tick -Indeterminate:$waiting)
         # Keys that still work during a quick read keep their own hints.
         if (!$exact -and !$typing -and !$State.Ask.Running) { $hints = @('?','Help','q','Quit when finished') }
         elseif ($State.Help) {
@@ -918,14 +907,14 @@ function Format-SwTuiFrame {
             if (!$typing) { $hints += 'q','Quit when finished' }
             elseif ($State.Tab -ne 7) {
                 # The question can be typed before its page opens. Show it here meanwhile.
-                $screen[$Height - 5] = $margin + (Format-SwInputLine -Text $State.Ask.Text -Cursor $State.Ask.Cursor -Hint 'Type a question about this project' -Capabilities $caps -Width $limit)
+                $screen[$foot - 1] = $margin + (Format-SwInputLine -Text $State.Ask.Text -Cursor $State.Ask.Cursor -Hint 'Type a question about this project' -Capabilities $caps -Width $limit)
             }
         }
         $exact = $true
     } elseif ($State.Confirm -and !$exact) {
         $ask = Get-SwConfirmText -State $State
-        $screen[$Height - 5] = $margin + (Format-SwText $ask.Question heading $caps -Limit $limit)
-        $screen[$Height - 4] = $margin + (Format-SwText $ask.Note $ask.Tone $caps -Limit $limit)
+        $screen[$foot - 1] = $margin + (Format-SwText $ask.Question heading $caps -Limit $limit)
+        $screen[$foot] = $margin + (Format-SwText $ask.Note $ask.Tone $caps -Limit $limit)
         $hints = @('y',$ask.Verb,'Any other key','Cancel')
         $exact = $true
     } elseif (!$exact) {
@@ -934,11 +923,215 @@ function Format-SwTuiFrame {
         if (!$message -and $State.Tab -eq 0) { $message = Get-SwTuiNotice -State $State; $tone = 'warn' }
         if ($message) {
             $mark = if ($tone -eq 'warn') { 'warn' } else { 'info' }
-            $screen[$Height - 4] = $margin + (Format-SwRow -Width $limit -Capabilities $caps -Cells @(
+            $screen[$foot] = $margin + (Format-SwRow -Width $limit -Capabilities $caps -Cells @(
                 @((Get-SwGlyph $mark $caps),2,$tone),@($message,0,$tone)))
         }
     }
-    $screen[$Height - 3] = $margin + (Format-SwText ((Get-SwGlyph line $caps) * $limit) line $caps)
-    $screen[$Height - 2] = $margin + (Format-SwTuiFooter -Hints $hints -Version $State.Version -Capabilities $caps -Width $limit -Exact:($exact -or $typing))
+    $screen[$foot + 1] = $margin + (Format-SwText ((Get-SwGlyph line $caps) * $limit) line $caps)
+    $screen[$foot + 2] = $margin + (Format-SwTuiFooter -Hints $hints -Version $State.Version -Capabilities $caps -Width $limit -Exact:($exact -or $typing))
     return $screen -join [Environment]::NewLine
+}
+
+function Get-SwComponentLook {
+    param($Item)
+    # One mark and one short word for what Windows Installer reported.
+    $look = @{ name='Connect'; glyph='active'; token='ok'; word=[string]$Item.version; state='Installed' }
+    if ($Item.name -eq 'desktop') { $look.name = 'Desktop' }
+    if (!$Item.installed) { $look.glyph,$look.token,$look.word,$look.state = 'inactive','dim','not installed','Not installed' }
+    elseif (!$Item.healthy) {
+        $look.glyph,$look.token,$look.word,$look.state = 'error','error','needs repair','Needs repair'
+        if ($Item.detail -match '^Service not running') { $look.word,$look.state = 'stopped','Stopped' }
+    }
+    return $look
+}
+
+function Get-SwSessionStatus {
+    param([object[]]$Sessions, $Capabilities, [switch]$Recent)
+    # Parts for the title line of a session list. Blocked sessions come first.
+    $live = @($Sessions | Where-Object { $_.state -eq 'live' })
+    $blocked = @($live | Where-Object { $_.activity -eq 'blocked' }).Count
+    $stopped = @($Sessions | Where-Object { $_.state -eq 'stopped' }).Count
+    $unverified = @($Sessions).Count - $live.Count - $stopped
+    if ($blocked) { ,@("$(Get-SwGlyph warn $Capabilities) $blocked blocked",'warn'); ,@(', ','dim') }
+    ,@("$($live.Count) active",'dim')
+    if ($unverified) { ,@(", $unverified unverified",'dim') }
+    if ($Recent -and $stopped) { ,@(", $stopped recent",'dim') }
+}
+
+function Format-SwNoteRow {
+    param([AllowEmptyString()][string]$Text, [string]$Token = 'dim', [int]$Width, $Capabilities)
+    return Format-SwCardRow -Width $Width -Capabilities $Capabilities -Cells @(@('',2,''),@($Text,0,$Token))
+}
+
+function Format-SwWorkspaceCard {
+    param($State, $Capabilities, [int]$Width, [switch]$Strip)
+    # Where the user works and what this PC has. One row when there is room,
+    # otherwise one row per fact.
+    $row = @{ Capabilities=$Capabilities; Width=$Width }
+    $facts = @(foreach ($item in $State.Components) { Get-SwComponentLook $item })
+    if (!$State.Components.Count) {
+        $word = 'Unavailable'
+        if ($State.Busy) { $word = "Checking$(Get-SwGlyph more $Capabilities)" }
+        $facts = @(@{ name='This PC'; glyph=''; token='dim'; word=$word })
+    }
+    if ($State.Agents.Count) {
+        $herdr = @{ name='Herdr'; glyph='inactive'; token='dim'; word='not installed' }
+        if ($State.Herdr) { $herdr.glyph,$herdr.token,$herdr.word = 'active','ok','installed' }
+        $facts += $herdr
+    }
+    if ($Strip) {
+        $cells = @(foreach ($fact in $facts) {
+            if ($fact.glyph) { ,@((Get-SwGlyph $fact.glyph $Capabilities),2,$fact.token) }
+            $text = "$($fact.name) $($fact.word)"
+            ,@($text,($text.Length + 3),$(if ($fact.token -eq 'dim') { 'dim' }))
+        })
+        # No gap after the last fact, so it ends at the inner edge.
+        $cells[-1][1] -= 3
+        $room = [Math]::Max(12,$Width - 6 - ($cells | ForEach-Object { $_[1] } | Measure-Object -Sum).Sum)
+        $path = Format-SwTuiPath -Path $State.Project -Width ($room - 2) -Capabilities $Capabilities
+        $rows = @(Format-SwCardRow @row -Cells (@(@('',2,''),@($path,$room,'text')) + $cells))
+    } else {
+        $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 16) -Capabilities $Capabilities
+        $rows = @(Format-SwCardRow @row -Cells @(@('',2,''),@('Folder',10,'dim'),@($path,0,'text')))
+        foreach ($fact in $facts) {
+            $cells = @(@('',2,''),@($fact.name,10,'dim'))
+            if ($fact.glyph) { $cells += ,@((Get-SwGlyph $fact.glyph $Capabilities),2,$fact.token) }
+            $word = if ($fact.word) { $fact.word.Substring(0,1).ToUpperInvariant() + $fact.word.Substring(1) } else { 'Installed' }
+            $rows += Format-SwCardRow @row -Cells ($cells + ,@($word,0,$(if ($fact.token -eq 'dim') { 'dim' })))
+        }
+    }
+    Format-SwCard @row -Title @('Workspace','heading') -Rows $rows -Height $(if ($Strip) { 3 } else { 6 })
+}
+
+function Format-SwListCard {
+    param([object[]]$Title, [object[]]$Status, [AllowEmptyCollection()][AllowEmptyString()][string[]]$Rows, [int]$Index, [int]$Room, [int]$Least,
+        [object[]]$Footer, [object[]]$FooterStatus, [int]$Width, $Capabilities)
+    # A card that scrolls. Blank rows inside the edges go first when space is short.
+    $air = $Rows.Count + 4 -le $Room
+    $count = [Math]::Max(1,$Room - 2)
+    $first = [Math]::Max(0,$Index - $count + 1)
+    if ($Rows.Count -gt $count) { $Rows = $Rows[$first..([Math]::Min($Rows.Count,$first + $count) - 1)] }
+    Format-SwCard -Title $Title -Status $Status -Rows $Rows -Air:$air -Footer $Footer -FooterStatus $FooterStatus -Width $Width `
+        -Height ([Math]::Min($Room,$Least)) -Capabilities $Capabilities
+}
+
+function Get-SwTuiRoom {
+    param([int]$Height)
+    # Rows between the tabs and the message row. The outer blank rows go first.
+    if ($Height -ge 26) { return $Height - 8 }
+    return $Height - 6
+}
+
+function Format-SwCheckList {
+    param([AllowEmptyCollection()][object[]]$Checks, [int]$Index, [int]$Width, [int]$Room, $Capabilities)
+    # Checks arrive in groups, problems first. The group names need extra rows.
+    $row = @{ Capabilities=$Capabilities; Width=$Width }
+    $lines = @()
+    $line = 0
+    $names = @{ error='Failed'; warn='To review'; ok='Passed' }
+    $groups = @($Checks | ForEach-Object { $_.state } | Select-Object -Unique)
+    $spread = $Checks.Count + 2 * $groups.Count + 1 -le $Room
+    for ($i = 0; $i -lt $Checks.Count; $i++) {
+        $check = $Checks[$i]
+        if ($spread -and (!$i -or $check.state -ne $Checks[$i - 1].state)) {
+            if ($i) { $lines += '' }
+            $lines += Format-SwNoteRow -Text $names[$check.state] -Token tide @row
+        }
+        $chosen = $i -eq $Index
+        $mark,$main,$quiet = ' ','','dim'
+        if ($chosen) { $mark,$main,$quiet = (Get-SwGlyph pointer $Capabilities),'text','text'; $line = $lines.Count }
+        $lines += Format-SwCardRow -Selected:$chosen @row -Cells @(@($mark,2,'heading'),@((Get-SwGlyph $check.state $Capabilities),2,$check.state),
+            @($check.title,15,$main),@($check.detail,0,$quiet))
+    }
+    return @{ Rows=$lines; Line=$line }
+}
+
+function Format-SwCheckDetail {
+    param($Check, [int]$Width, $Capabilities, [switch]$Brief)
+    # What was found, how to fix it, and the command that does it.
+    $row = @{ Capabilities=$Capabilities; Width=$Width }
+    $parts = @(,@('Found',"$($Check.detail). $($Check.reason)".Trim(),''))
+    if ($Brief) { $parts = @(,@('',$Check.reason,'')) }
+    if ($Check.state -ne 'ok') { $parts += @('Fix',$Check.fix,''),@('Command',$Check.command,'accent') }
+    $first = $true
+    foreach ($part in $parts) {
+        if (!$part[1]) { continue }
+        if (!$Brief) {
+            if (!$first) { '' }
+            Format-SwNoteRow -Text $part[0] -Token tide @row
+        }
+        $first = $false
+        foreach ($line in @(Split-SwTextLine -Text (ConvertTo-SwPlainText -Text $part[1]) -Width ($Width - 6))) { Format-SwNoteRow -Text $line -Token $part[2] @row }
+    }
+}
+
+function Format-SwDoctorView {
+    param($State, $Capabilities, [int]$Width, [int]$Room)
+    $body = [Collections.Generic.List[string]]::new()
+    $checks = @(Get-SwTuiRow $State)
+    $card = @{ Capabilities=$Capabilities }
+    $title = @('System checks','heading')
+    $hints = @('Up/Down','Select','f','Refresh','/','Filter',':','Commands','Tab','Pages')
+    if (!$checks.Count) {
+        $text = 'Nothing here yet. Press f to run the checks.'
+        if ($State.Filter) { $text = 'No matches. Press / and clear the filter.' }
+        elseif ($State.Busy) { $text = "Checking this PC$(Get-SwGlyph more $Capabilities)" }
+        foreach ($line in Format-SwCard @card -Title $title -Width $Width -Rows @(Format-SwNoteRow -Text $text -Width $Width @card)) { $body.Add($line) }
+        return @{ Body=$body; Hints=$hints }
+    }
+    $status = @(Get-SwCheckStatus -Checks $checks -Capabilities $Capabilities)
+    if ($State.Filter) { $status = @("Filter: $($State.Filter)",'dim') }
+    $check = $checks[[Math]::Min($State.Index,$checks.Count - 1)]
+    $tone = @{ ok='ok'; warn='warn'; error='error' }[$check.state]
+    $word = @{ ok='Passed'; warn='To review'; error='Failed' }[$check.state]
+    $name = @(@("$(Get-SwGlyph $check.state $Capabilities) ",$tone),@($check.title,'heading'))
+    if ($Width -ge 92) {
+        $side = [Math]::Max(36,[int][Math]::Floor($Width * 0.36))
+        $left = $Width - $side - 2
+        $list = Format-SwCheckList -Checks $checks -Index $State.Index -Width $left -Room $Room @card
+        $a = @(Format-SwListCard @card -Title $title -Status $status -Rows $list.Rows -Index $list.Line -Room $Room -Width $left)
+        $detail = @(Format-SwCheckDetail -Check $check -Width $side @card)
+        $b = @(Format-SwCard @card -Title $name -Status @($word,$tone) -Rows $detail -Air:($detail.Count + 4 -le $a.Count) -Height $a.Count -Width $side)
+        for ($i = 0; $i -lt [Math]::Max($a.Count,$b.Count); $i++) {
+            $line = if ($i -lt $a.Count) { $a[$i] } else { ' ' * $left }
+            $body.Add("$line  $($b[$i])")
+        }
+        return @{ Body=$body; Hints=$hints }
+    }
+    $detail = @(Format-SwCheckDetail -Check $check -Width $Width -Brief @card)
+    $rest = $Room
+    if ($detail.Count) { $rest -= $detail.Count + 2 }
+    $list = Format-SwCheckList -Checks $checks -Index $State.Index -Width $Width -Room $rest @card
+    foreach ($line in Format-SwListCard @card -Title $title -Status $status -Rows $list.Rows -Index $list.Line -Room $rest -Width $Width) { $body.Add($line) }
+    if ($detail.Count) {
+        if ($body.Count + $detail.Count + 3 -le $Room) { $body.Add('') }
+        foreach ($line in Format-SwCard @card -Title $name -Status @($word,$tone) -Rows $detail -Width $Width) { $body.Add($line) }
+    }
+    return @{ Body=$body; Hints=$hints }
+}
+
+function Get-SwLogView {
+    param([string]$Line)
+    # Say what one log line means. Lines come from Format-SwTuiLog.
+    $view = @{ time=''; glyph='info'; token='dim'; name=$Line; words='' }
+    if ($Line -notmatch '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)Z  (.*)$') { return $view }
+    $view.time = $Matches[1]
+    $parts = @($Matches[2] -split '  ')
+    $level = ''
+    if ($parts[0] -in 'debug','info','warn','error') { $level = $parts[0]; $parts = @($parts | Select-Object -Skip 1) }
+    $verb = "$($parts[0])"
+    $view.name = 'shellwave'
+    if ($parts.Count -gt 1) { $view.name = $parts[1] }
+    $rest = @($parts | Select-Object -Skip 2)
+    if ($verb -eq 'start') { $view.words = 'Started' }
+    elseif ($verb -eq 'end') {
+        $view.glyph,$view.token,$view.words = 'ok','ok','Finished'
+        foreach ($code in $rest -match '^exit [1-6]$') { $view.glyph,$view.token,$view.words = 'error','error',"Ended with $code" }
+    } else { $view.words = $verb }
+    foreach ($item in $rest) {
+        if ($item -eq 'changed') { $view.words += ', made changes' }
+        elseif ($item -notmatch '^exit \d$') { $view.words += "  $item" }
+    }
+    if ($level -in 'warn','error' -and $view.glyph -ne 'error') { $view.glyph,$view.token = $level,$level }
+    return $view
 }

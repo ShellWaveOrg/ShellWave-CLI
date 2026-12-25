@@ -94,6 +94,8 @@ shellwave commit-message
 
 Only `ask --edit` lets an agent change files, and it needs a Git project. ShellWave saves the time, agent, folder, tokens and cost of each run on this computer, never the question or answer. Turn that off with `$env:SHELLWAVE_HISTORY = 'off'`.
 
+Results appear as cards in a terminal and as plain text in scripts. Run `shellwave help ask` to see one command in full.
+
 You can also [save prompts](docs/COMMANDS.md#saved-prompts), give each agent [its own worktree](docs/COMMANDS.md#worktrees), see [what each agent loads](docs/COMMANDS.md#context) in a folder and [send text to a running session](docs/COMMANDS.md#session-tools). Press **8** in the dashboard to ask a question there.
 
 ## Try it from the checkout

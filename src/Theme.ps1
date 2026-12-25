@@ -188,19 +188,19 @@ function Get-SwLetterPixel {
 }
 
 function Get-SwBanner {
-    param($Capabilities, [int]$Elapsed = -1)
-
+    param($Capabilities, [int]$Elapsed = -1, [switch]$Alone)
+    # Alone draws the large nautilus without the name, for a card beside it.
     $width = [Math]::Max(0, [int]$Capabilities.width)
-    if ($width -lt 24) {
+    if (!$Alone -and $width -lt 24) {
         return Format-SwText -Text ('ShellWave'.Substring(0, [Math]::Min(9, $width))) -Token heading -Capabilities $Capabilities
     }
-    if ($width -lt 76) {
+    if (!$Alone -and $width -lt 76) {
         $mark = if ($Capabilities.glyphs -eq 'ascii') { '~' } else { '≈' }
         return (Format-SwText -Text $mark -Token tide -Capabilities $Capabilities) + ' ' + (Get-SwBrand -Capabilities $Capabilities)
     }
     if ($Elapsed -ge $script:SwSwim.end) { $Elapsed = -1 }
-    $size = if ($width -ge 82 -and $Capabilities.height -ge 26) { 'large' } else { 'small' }
-    $key = "$size $($Capabilities.glyphs) $($Capabilities.vt) $($Capabilities.colorDepth) $($Capabilities.theme)"
+    $size = if ($Alone -or ($width -ge 82 -and $Capabilities.height -ge 26)) { 'large' } else { 'small' }
+    $key = "$size $Alone $($Capabilities.glyphs) $($Capabilities.vt) $($Capabilities.colorDepth) $($Capabilities.theme)"
     if ($Elapsed -lt 0 -and $script:SwBannerCache[$key]) { return $script:SwBannerCache[$key] }
 
     # The nautilus swims in from the left in two strokes, facing the name.
@@ -208,10 +208,12 @@ function Get-SwBanner {
     $high = $sprite.rows.Count
     # Nothing has swum into view yet. Skip the drawing, so the first screen appears sooner.
     if (!$Elapsed) { return [Environment]::NewLine * ($high / 2 - 1) }
-    $letters = Get-SwLetterPixel
+    $letters = @()
+    if (!$Alone) { $letters = Get-SwLetterPixel }
     $long = $sprite.rows[0].Length
     $first = $long + $(if ($size -eq 'large') { 3 } else { 2 })
     $total = $first + $letters.Count
+    if ($Alone) { $total = $long }
     $left = 0
     $pose = @{}
     $crest = $total
