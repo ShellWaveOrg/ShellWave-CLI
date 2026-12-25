@@ -59,15 +59,21 @@ function Get-Registration {
     }) -join ','
 }
 function Invoke-Installed {
-    # Start from the saved PATH, as a new terminal window would.
+    # Start from the saved PATH, as a new terminal window would. Leave the current folder,
+    # because cmd.exe looks there first and a source checkout has its own shellwave.cmd.
     param([string]$ShellHost, [string]$Command)
     $saved = $env:PATH
     $env:SHELLWAVE_PS = $ShellHost
     $env:PATH = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Push-Location -LiteralPath $env:SystemRoot
     try {
+        $found = @(& "$env:SystemRoot\System32\cmd.exe" /d /c 'where shellwave.cmd 2>nul')
+        if ($found.Count -ne 1 -or $found[0] -ne "$folder\shellwave.cmd") {
+            return [pscustomobject]@{ code=-1; text="A new terminal would find: $($found -join ', ')" }
+        }
         $text = & "$env:SystemRoot\System32\cmd.exe" /d /c "shellwave $Command 2>&1"
         [pscustomobject]@{ code=$LASTEXITCODE; text=($text -join "`n") }
-    } finally { $env:PATH = $saved; $env:SHELLWAVE_PS = $null }
+    } finally { Pop-Location; $env:PATH = $saved; $env:SHELLWAVE_PS = $null }
 }
 function Write-BrokenInstaller {
     # Fail after files and PATH were written, to check that Windows Installer puts everything back.
@@ -219,13 +225,15 @@ try {
 `$left = Test-Path "`$env:LOCALAPPDATA\Programs\ShellWaveCLI"
 [IO.File]::WriteAllText(`$log,"`$(`$p.ExitCode) `$admin `$installed `$(`$path -like '*ShellWaveCLI') `$(`$q.ExitCode) `$left")
 "@
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+        # Windows allows only 1,024 characters when starting a program as another user.
+        [IO.File]::WriteAllText("$public\test.txt",$script)
         $credential = [Management.Automation.PSCredential]::new('swstandard',$secret)
-        $process = Start-Process -FilePath $legacy -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand',$encoded `
+        $process = Start-Process -FilePath $legacy -ArgumentList '-NoProfile','-NonInteractive','-Command',
+            "`"& ([scriptblock]::Create([IO.File]::ReadAllText('$public\test.txt')))`"" `
             -Credential $credential -LoadUserProfile -WorkingDirectory $env:PUBLIC -PassThru -WindowStyle Hidden
         # Windows Sandbox can hold each unsigned installer for two minutes before it starts.
         $null = $process.WaitForExit(600000)
-        $result = if (Test-Path "$public\result.txt") { [IO.File]::ReadAllText("$public\result.txt") } else { 'no result' }
+        $result = if (Test-Path "$public\result.txt") { [IO.File]::ReadAllText("$public\result.txt") } else { "no result, exit $($process.ExitCode)" }
         Assert-That 'installs and uninstalls without administrator rights' ($result -eq '0 False True True 0 False') -Detail $result
     }
 } finally {
