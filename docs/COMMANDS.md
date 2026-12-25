@@ -117,7 +117,31 @@ Both commands send the changes to the agent's provider. Some files are left out,
 
 With `--json`, `data` also holds `scope` (`uncommitted`, `staged` or `base`), `files` (the number of files sent) and the names in `excluded`, `omitted` and `binary`.
 
-<!-- section: prompt -->
+### Saved prompts
+
+Keep a prompt you use often, then send it with `--prompt NAME` on `ask` or `compare`.
+
+```powershell
+'Explain $ARGUMENTS to a new developer.' | shellwave prompt save explain-file
+shellwave prompt save release-notes --file notes-prompt.md
+shellwave ask "src/app.ts" --prompt explain-file
+```
+
+* `$ARGUMENTS` in a prompt is replaced with the text you give. The command fails if you give none. Without `$ARGUMENTS`, your text is added at the end. Your text is never run or expanded.
+* `prompt list` shows each name, where it comes from and a description. `prompt show NAME` prints the whole prompt. `prompt remove NAME --yes` deletes one of yours.
+* Names use lowercase letters, numbers, dots and dashes. A prompt can be up to 64 KB. Replacing one needs `--yes`. If Windows PowerShell changes accented letters in piped text, use `--file`.
+* An optional first block sets the description. It is not sent to the agent. Without it, the list shows the first line.
+
+```markdown
+---
+description: Explain one file
+---
+Explain $ARGUMENTS to a new developer.
+```
+
+Your prompts are Markdown files in `%LOCALAPPDATA%\ShellWave\cli\prompts`. A project can share its own in `.shellwave\prompts\NAME.md` at the top of the repository, or in the current folder outside one. The list labels these `project`. They were written by the authors of that project, not by you, so read one with `prompt show NAME` before you use it. If a project prompt has the same name as yours, yours is used and the list marks the other as `hidden`. Links are not followed.
+
+With `--json`, `prompt list` returns `data.prompts` with `name`, `description`, `source` (`personal` or `project`) and `hidden`. `prompt show` returns `data.text` and `data.source`.
 
 <!-- section: worktree -->
 
