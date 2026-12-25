@@ -18,6 +18,7 @@ dotnet tool install wix --version 4.0.6 --tool-path .tools\wix
 * **Location.** The installer uses `%LOCALAPPDATA%\Programs\ShellWaveCLI`, the same folder as `install.ps1`. It replaces a copy from the PowerShell installer, so an account has one copy and one PATH entry. It needs no administrator rights.
 * **Updates.** A newer MSI upgrades in place. An older one is refused. `shellwave self-update` and `install.ps1` leave a copy from the MSI alone.
 * **Removal.** Uninstalling removes the program folder and its PATH entry. Settings and logs stay in `%APPDATA%\ShellWave\cli` and `%LOCALAPPDATA%\ShellWave\cli`.
+* **Windows Server.** Standard accounts are refused with error 1625 when the `DisableMSI` policy is 1, as on the hosted Windows Server 2025 image. An administrator can install it for their own account.
 * **UpgradeCode.** Keep the value in [ShellWave.CLI.wxs](ShellWave.CLI.wxs) for every release. Windows uses it to find earlier versions.
 
 `verification/Test-Installer.ps1` installs, repairs, upgrades and removes the MSI for real. It changes the account's PATH and refuses to run on an ordinary PC. Use the `installer` job in GitHub Actions. Windows Sandbox also works, but it runs a virtual machine for about 45 minutes, so start one only with the PC owner's agreement, one at a time, and close it with `wsb stop`.

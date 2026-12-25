@@ -1,3 +1,21 @@
+# Windows installer verification (unreleased)
+
+Hosted checks on 24 December 2026 of an unsigned MSI built from this source with version number 0.4.1. It is a test build and has not been published. [GitHub Actions run](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/51700077222).
+
+| Check | Windows 11 Enterprise 26200, ARM64 | Windows Server 2025, x64 |
+| --- | --- | --- |
+| Install, repair and repeat | Passed | Passed |
+| Uninstall, PATH restored and settings kept | Passed | Passed |
+| Upgrade, failed upgrade rollback and downgrade refusal | Passed | Passed |
+| Takeover from `install.ps1`, including a failed takeover | Passed | Passed |
+| Missing, plain text and trailing separator PATH values | Passed | Passed |
+| Installed copy runs in PowerShell 5.1 and 7 | Passed | Passed |
+| Standard account without administrator rights | Passed | Refused by Windows, nothing installed |
+
+The server log reports `DisableMsi` as 1, which blocks per-user installs by standard accounts. The test does not change that policy.
+
+Not covered yet: the complete set on an x64 Windows 10 or 11 PC, a signed MSI, SmartScreen, and an actual WinGet installation.
+
 # ShellWave CLI 0.4.1 verification
 
 Windows x64 checks on 23 December 2026. ZIP results are for the published `ShellWave.CLI-0.4.1-x64.zip`, SHA-256 `87583778D4734AA6D3A3D760BE35F3C3FFAA270235CCBC1737499E2D9351C7A9`. It was built from a clean clone of commit `f051c1d`. Apart from the version number, `src/Entry.ps1` is the only file in it that changed since 0.4.0.
