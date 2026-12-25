@@ -138,8 +138,9 @@ function Invoke-SwCapture {
 }
 
 function Resolve-SwGit {
-    foreach ($folder in $env:ProgramFiles,(Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs')) {
-        if ($folder -and [IO.File]::Exists("$folder\Git\cmd\git.exe")) { return "$folder\Git\cmd\git.exe" }
+    # Windows can return an empty local folder, which Join-Path refuses.
+    foreach ($folder in $env:ProgramFiles,"$([Environment]::GetFolderPath('LocalApplicationData'))\Programs") {
+        if ($folder -match '^[A-Za-z]:\\' -and [IO.File]::Exists("$folder\Git\cmd\git.exe")) { return "$folder\Git\cmd\git.exe" }
     }
     # Absolute PATH entries only. A project folder must never supply its own git.exe.
     foreach ($folder in ($env:PATH -split ';')) {
@@ -356,7 +357,7 @@ function Get-SwRunFailure {
         return "This version of $label does not accept the options ShellWave uses. Update $label, then try again."
     }
     if ($Text -match '(?i)rate.?limit|usage limit|quota|too many requests|\b429\b|insufficient.{0,20}(credit|balance|funds)|billing') {
-        return "$label reported a usage limit. Wait for it to reset, or choose another agent with --agent."
+        return "$label reported a usage limit. Wait for it to reset, or choose another agent."
     }
     if ($Text -match '(?i)not (logged|signed) in|not authenticated|unauthori[sz]ed|\b401\b|invalid api key|please (log|sign) ?in|run /?login|authentication') {
         return "$label is not signed in. Run shellwave auth login $Agent."

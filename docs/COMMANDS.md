@@ -34,7 +34,23 @@ These commands run an agent you already installed and signed in to. ShellWave pr
 
 <!-- section: explain and shell-init -->
 
-<!-- section: compare -->
+### Compare answers
+
+`shellwave compare TEXT --agents claude,codex` asks two to four agents the same question at the same time and prints every answer, then a table with status, time and tokens. Without `--agents` it asks each installed agent of Claude Code, Codex, Grok and OpenCode.
+
+```powershell
+shellwave compare "How should we cache this?" --agents claude,codex --file .\src\Core.ps1
+git diff | shellwave compare "Is this change safe?"
+shellwave compare "What does this project do?" --what-if
+```
+
+* Every agent uses its own quota. Asking four agents sends the question, file and piped input to four services.
+* All agents can read the project folder, and none can change files. Choose another folder with `--cwd PATH`.
+* `--file`, `--prompt` and piped input work as they do for `ask`. `--timeout SECONDS` applies to each agent. The default is 300.
+* A missing agent stops the command before anything is sent. If an agent fails later, you still get the other answers.
+* Costs come from the agents. One that reports none shows `not reported`, which does not mean the run was free.
+
+The exit code is 0 when every agent answered, 4 when only some did and 1 when none did. With `--json`, `data` holds `directory` and `runs`. Each run has agent, status, reason, text, conversation, seconds, tokens, cost and refused. The status is `answered`, `failed` or `timeout`. With `--what-if` it is `planned`.
 
 <!-- section: review and commit-message -->
 

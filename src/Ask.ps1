@@ -21,7 +21,7 @@ function Get-SwAskPrompt {
     if ($options.File) { $file = Read-SwTextFile -Path $options.File -Base $Context.StartDirectory }
     $piped = (Read-SwPipedText -Context $Context).Trim()
     if (!$text) {
-        if (!$piped) { throw '2: Add a question, for example shellwave ask "What does this project do?"' }
+        if (!$piped) { throw "2: Add a question, for example shellwave $($Context.Command) ""What does this project do?""" }
         $text = $piped
         $piped = ''
     }
