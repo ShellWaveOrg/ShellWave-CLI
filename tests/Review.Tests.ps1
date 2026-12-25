@@ -213,6 +213,43 @@
             (Invoke-SwTestCommand -Words 'review' -Directory $repo).exitCode | Should -Be 3
         }
 
+        It 'downloads nothing for a partial clone' {
+            Set-TestFile "$repo\readme.md" "second`n"
+            $null = Invoke-TestGit $repo 'commit','-q','-am','second'
+            $id = Invoke-TestGit $repo 'rev-parse','HEAD~1:readme.md'
+            [IO.File]::SetAttributes("$repo\.git\objects\$($id.Substring(0,2))\$($id.Substring(2))",'Normal')
+            [IO.File]::Delete("$repo\.git\objects\$($id.Substring(0,2))\$($id.Substring(2))")
+            $mark = "$repo-fetched"
+            Set-TestFile "$repo-fetch.cmd" "@echo ran>`"$mark`"`r`n@exit /b 1`r`n"
+            foreach ($pair in @('core.repositoryformatversion','1'),@('extensions.partialClone','origin'),@('remote.origin.url',$repo.Replace('\','/')),
+                @('remote.origin.promisor','true'),@('remote.origin.uploadpack',"$repo-fetch.cmd".Replace('\','/'))) {
+                $null = Invoke-TestGit $repo 'config',$pair[0],$pair[1]
+            }
+            # Prove that Git would start the program, so the silence below means something.
+            $null = Invoke-SwGit -AllowFetch -Arguments 'cat-file','-p',$id -Directory $repo
+            [IO.File]::Exists($mark) | Should -BeTrue
+            [IO.File]::Delete($mark)
+            $result = Invoke-SwTestCommand -Words 'review','--base','HEAD~1' -Directory $repo
+            $result.exitCode | Should -Be 3 -Because $result.message
+            [IO.File]::Exists($mark) | Should -BeFalse
+            Test-AgentRan | Should -BeFalse
+        }
+
+        It 'does not read through a junction' {
+            Set-TestFile "$repo\kept\a.txt" "inside`n"
+            $null = Invoke-TestGit $repo 'add','.'
+            $null = Invoke-TestGit $repo 'commit','-q','-m','kept'
+            Set-TestFile "$repo-outside\a.txt" "PRIVATE_OUTSIDE`n"
+            [IO.Directory]::Delete("$repo\kept",$true)
+            foreach ($name in 'kept','linked') { $null = New-Item -ItemType Junction -Path "$repo\$name" -Target "$repo-outside" }
+            Set-TestFile "$repo\ok.txt" "fine`n"
+            try { $result = Invoke-SwTestCommand -Words 'review' -Directory $repo }
+            finally { foreach ($name in 'kept','linked') { [IO.Directory]::Delete("$repo\$name") } }
+            $result.data.files | Should -Be 1 -Because $result.message
+            ($result.data.omitted | Sort-Object) -join ' ' | Should -Be 'kept/a.txt linked/a.txt'
+            Get-Prompt | Should -Not -Match 'PRIVATE_OUTSIDE'
+        }
+
         It 'names files in a merge conflict instead of dropping them' {
             $null = Invoke-TestGit $repo 'switch','-q','-c','other'
             Set-TestFile "$repo\readme.md" "theirs`n"

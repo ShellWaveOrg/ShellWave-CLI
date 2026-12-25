@@ -68,6 +68,28 @@ function New-SwTestRepository {
     }
 }
 
+function Add-SwTestSubmodule {
+    # A project whose submodule names a filter program in its own settings. Returns the marker
+    # that program writes, after proving that a plain git status starts it.
+    param([string]$Path,[string]$Source)
+    New-SwTestRepository $Source
+    $made = Invoke-SwGit -AllowFetch -Directory $Path -Arguments '-c','protocol.file.allow=always','submodule','add','--quiet',$Source.Replace('\','/'),'sub'
+    if ($made.exitCode) { throw "Test submodule failed: $($made.stderr)" }
+    if ((Invoke-SwGit -Arguments 'commit','--quiet','-m','sub' -Directory $Path).exitCode) { throw 'Test submodule commit failed.' }
+    $mark = "$Source.ran"
+    [IO.File]::WriteAllText("$Source.cmd","@echo ran>`"$mark`"`r`n@exit /b 1`r`n")
+    foreach ($pair in @('filter.evil.clean',"$Source.cmd".Replace('\','/')),@('core.attributesFile',"$Source.attributes".Replace('\','/'))) {
+        $null = Invoke-SwGit -Arguments (@('config') + $pair) -Directory "$Path\sub"
+    }
+    [IO.File]::WriteAllText("$Source.attributes","* filter=evil`n")
+    # The same size makes Git compare the content, which is when it runs the filter.
+    [IO.File]::WriteAllText("$Path\sub\readme.md","jello`n")
+    $null = Invoke-SwGit -Arguments 'status' -Directory $Path
+    if (![IO.File]::Exists($mark)) { throw 'The test filter did not run.' }
+    [IO.File]::Delete($mark)
+    return $mark
+}
+
 function Invoke-SwTestCommand {
     # Runs one command as the dispatcher does, without a new process. Returns the result envelope.
     param([string[]]$Words,[string]$Directory=$work,[AllowEmptyString()][string]$Piped='')

@@ -149,6 +149,66 @@
         [IO.Directory]::Exists($path) | Should -BeTrue
     }
 
+    It 'refuses to lose work that Git set aside for a <kind>' -TestCases @(@{kind='rebase'},@{kind='merge'}) {
+        param($kind)
+        $path = (Invoke-SwTestCommand -Words 'worktree','add','paused' -Directory $repo).data.path
+        Add-TestCommit $repo 'main.txt'
+        Add-TestCommit $path
+        [IO.File]::WriteAllText("$path\readme.md",'mine')
+        $words = if ($kind -eq 'rebase') { 'rebase','--autostash','--exec','exit 1','HEAD~1' } else { 'merge','--autostash','--no-commit','--no-ff','--strategy=ours','main' }
+        $null = Invoke-SwGit -Arguments $words -Directory $path
+        # Git itself sees nothing to lose here.
+        Invoke-TestGit $path 'status','--porcelain' | Should -BeNullOrEmpty
+        $result = Invoke-SwTestCommand -Words 'worktree','remove','paused','--yes' -Directory $repo
+        $result.exitCode | Should -Be 2
+        $result.message | Should -Match 'unfinished rebase or merge'
+        Invoke-TestGit $path $kind,'--abort'
+        [IO.File]::ReadAllText("$path\readme.md") | Should -BeExactly 'mine'
+    }
+
+    It 'refuses a worktree with a submodule in use and never starts its programs' {
+        $mark = Add-SwTestSubmodule -Path $repo -Source "$work\inner"
+        (Get-TestRow (Split-Path $repo -Leaf)).dirty | Should -BeFalse
+        $path = (Invoke-SwTestCommand -Words 'worktree','add','nested' -Directory $repo).data.path
+        # An unused submodule is an empty folder.
+        (Invoke-SwTestCommand -Words 'worktree','remove','nested','--yes' -Directory $repo).exitCode | Should -Be 0
+        $null = Invoke-SwTestCommand -Words 'worktree','add','nested' -Directory $repo
+        $made = Invoke-SwGit -AllowFetch -Arguments '-c','protocol.file.allow=always','submodule','update','--init','--quiet' -Directory $path
+        $made.exitCode | Should -Be 0 -Because $made.stderr
+        [IO.File]::WriteAllText("$path\sub\readme.md",'mine')
+        $result = Invoke-SwTestCommand -Words 'worktree','remove','nested','--yes' -Directory $repo
+        $result.exitCode | Should -Be 2
+        $result.message | Should -Match 'contains a submodule.*git worktree remove --force'
+        [IO.File]::ReadAllText("$path\sub\readme.md") | Should -BeExactly 'mine'
+        [IO.File]::Exists($mark) | Should -BeFalse
+    }
+
+    It 'does not start a filter named in the project settings to list or remove' {
+        $mark = "$repo.ran"
+        [IO.File]::WriteAllText("$repo.attributes","* filter=evil`n")
+        $path = (Invoke-SwTestCommand -Words 'worktree','add','plain' -Directory $repo).data.path
+        [IO.File]::WriteAllText("$work\clean.cmd","@echo ran>`"%SWTEST_MARK%`"`r`n@exit /b 1`r`n")
+        Invoke-TestGit $repo 'config','filter.evil.clean',"$work\clean.cmd".Replace('\','/')
+        Invoke-TestGit $repo 'config','core.attributesFile',"$repo.attributes".Replace('\','/')
+        $env:SWTEST_MARK = $mark
+        try {
+            # A new time stamp makes Git compare the content.
+            $touch = { [IO.File]::SetLastWriteTimeUtc("$path\readme.md",[datetime]::UtcNow.AddMinutes(5)) }
+            & $touch
+            $null = Invoke-SwGit -Arguments 'status' -Directory $path
+            [IO.File]::Exists($mark) | Should -BeTrue
+            [IO.File]::Delete($mark)
+            & $touch
+            (Get-TestRow 'plain').dirty | Should -BeFalse
+            $gone = Invoke-SwTestCommand -Words 'worktree','remove','plain','--yes' -Directory $repo
+            $gone.exitCode | Should -Be 0 -Because $gone.message
+            [IO.File]::Exists($mark) | Should -BeFalse
+            # One name Git cannot turn off must not hide the list.
+            Invoke-TestGit $repo 'config','filter.a=b.clean','x'
+            (Get-TestRow (Split-Path $repo -Leaf)).dirty | Should -BeNullOrEmpty
+        } finally { $env:SWTEST_MARK = $null }
+    }
+
     It 'refuses to lose commits that are on no branch' {
         $path = (Invoke-SwTestCommand -Words 'worktree','add','loose' -Directory $repo).data.path
         Invoke-TestGit $path 'checkout','--quiet','--detach'
@@ -228,6 +288,10 @@
         $made.exitCode | Should -Be 0 -Because $made.message
         $made.message | Should -Match 'git config core.longpaths true'
         (Get-TestRow 'deep').dirty | Should -BeFalse
+        # Changes in a file Git was told to skip count at this length too.
+        Invoke-TestGit $made.data.path '-c','core.longpaths=true','update-index','--skip-worktree',"$deep/file.txt"
+        (Invoke-SwTestCommand -Words 'worktree','remove','deep','--yes' -Directory $repo).data.hidden | Should -Be 1
+        Invoke-TestGit $made.data.path '-c','core.longpaths=true','update-index','--no-skip-worktree',"$deep/file.txt"
         $gone = Invoke-SwTestCommand -Words 'worktree','remove','deep','--yes' -Directory $repo
         $gone.exitCode | Should -Be 0 -Because $gone.message
         Invoke-TestGit $repo 'config','core.longpaths','true'

@@ -1,10 +1,10 @@
 ﻿# Git worktrees that give each agent its own copy of the project.
 # They live beside the main folder, in <project>.worktrees\NAME, on branch shellwave/NAME.
 function Invoke-SwWorktreeGit {
-    param([string[]]$Arguments,[string]$Directory,[int]$TimeoutSeconds=60,[switch]$NoHook)
+    param([string[]]$Arguments,[string]$Directory,[int]$TimeoutSeconds=60,[switch]$NoHook,[switch]$AllowFetch)
     # A worktree path is longer than the project path, so files can pass 260 characters.
     $words = @('-c','core.longpaths=true') + $Arguments
-    if (!$NoHook) { return Invoke-SwGit -Arguments $words -Directory $Directory -TimeoutSeconds $TimeoutSeconds }
+    if (!$NoHook) { return Invoke-SwGit -Arguments $words -Directory $Directory -TimeoutSeconds $TimeoutSeconds -AllowFetch:$AllowFetch }
     # Hooks are programs. Git runs them from a folder, and newer versions also from settings.
     # An empty folder turns off the first kind. The second kind is turned off by name.
     $scratch = Join-Path ([IO.Path]::GetTempPath()) "shellwave-$([guid]::NewGuid().ToString('N'))"
@@ -19,7 +19,7 @@ function Invoke-SwWorktreeGit {
         }
         [IO.File]::WriteAllText("$scratch\config",$text,[Text.UTF8Encoding]::new($false))
         $words = @('-c',"include.path=$("$scratch\config".Replace('\','/'))") + $words
-        return Invoke-SwGit -Arguments $words -Directory $Directory -TimeoutSeconds $TimeoutSeconds
+        return Invoke-SwGit -Arguments $words -Directory $Directory -TimeoutSeconds $TimeoutSeconds -AllowFetch:$AllowFetch
     } finally {
         try { if ([IO.Directory]::Exists($scratch)) { [IO.Directory]::Delete($scratch,$true) } }
         catch { Write-Verbose 'Temporary Git settings could not be removed.' }
@@ -131,8 +131,9 @@ function New-SwWorktree {
     Write-SwRunNotice -Context $Context -Message "Creating worktree $($Plan.name)"
     $words = 'worktree','add','--quiet',$Plan.path,$Plan.branch
     if ($Plan.newBranch) { $words = 'worktree','add','--quiet','--no-track','-b',$Plan.branch,$Plan.path,$Plan.head }
-    # A large checkout or Git LFS download can take a long time.
-    $made = Invoke-SwWorktreeGit -Arguments $words -Directory $Plan.main -TimeoutSeconds 3600 -NoHook
+    # A large checkout or Git LFS download can take a long time. A partial clone needs the
+    # missing files here, so this is the only call that may fetch.
+    $made = Invoke-SwWorktreeGit -Arguments $words -Directory $Plan.main -TimeoutSeconds 3600 -NoHook -AllowFetch
     if ($made.exitCode -ne 0) { throw '3: Git could not create the worktree. Check free disk space and Git LFS, then try again.' }
     # Without this setting Git shows long files as deleted, and an agent could commit that.
     $setting = Invoke-SwGit -Arguments 'config','--type=bool','--get','core.longpaths' -Directory $Plan.path
@@ -174,11 +175,33 @@ function Test-SwInsideFolder {
     return [bool]($top -and "$top\".StartsWith("$Folder\",[StringComparison]::OrdinalIgnoreCase))
 }
 
+function Assert-SwWorktreeSettled {
+    param([string]$Name,[string]$Path)
+    # Git keeps work it set aside for a rebase or merge in the private folder of the worktree.
+    # Status does not mention it, and removing the worktree deletes it.
+    $private = Invoke-SwWorktreeGit -Arguments 'rev-parse','--absolute-git-dir' -Directory $Path
+    $files = Invoke-SwWorktreeGit -Arguments 'ls-files','--stage','-z' -Directory $Path
+    if ($private.exitCode -ne 0 -or $files.exitCode -ne 0) { throw '3: Cannot check this worktree for unsaved files, so it was not removed.' }
+    $folder = $private.stdout.Trim().Replace('/','\')
+    foreach ($item in 'rebase-merge','rebase-apply','MERGE_HEAD','MERGE_AUTOSTASH') {
+        if ([IO.Directory]::Exists("$folder\$item") -or [IO.File]::Exists("$folder\$item")) {
+            throw "2: Worktree $Name has an unfinished rebase or merge. Finish or abort it first. To see it, run git -C `"$Path`" status"
+        }
+    }
+    # Looking for changes in a submodule would run Git with its settings. Git does not remove such a worktree either.
+    $used = [IO.Directory]::Exists("$folder\modules")
+    foreach ($match in [regex]::Matches($files.stdout,'(?<=\A|\x00)160000 [^\t]*\t([^\x00]+)')) {
+        $place = "\\?\$Path\$($match.Groups[1].Value.Replace('/','\'))"
+        if ([IO.Directory]::Exists($place) -and [IO.Directory]::GetFileSystemEntries($place).Count) { $used = $true }
+    }
+    if ($used) { throw "2: Worktree $Name contains a submodule. Save any work in it, then run git worktree remove --force `"$Path`"" }
+}
+
 function Get-SwWorktreeLoss {
     param([string]$Path)
     # Count what removing the folder would destroy. Git itself deletes ignored files without asking.
     $loss = [ordered]@{uncommitted=0;untracked=0;ignored=0;hidden=0}
-    $status = Invoke-SwWorktreeGit -Arguments 'status','--porcelain','-z','--no-renames','--untracked-files=all','--ignored=matching','--ignore-submodules=none' -Directory $Path
+    $status = Read-SwGitStatus -Directory $Path -Options '--untracked-files=all','--ignored=matching'
     # H marks normal files. Git does not report changes in files with other marks.
     $marks = Invoke-SwWorktreeGit -Arguments 'ls-files','-v','-z' -Directory $Path
     if ($status.exitCode -ne 0 -or $marks.exitCode -ne 0) { throw '3: Cannot check this worktree for unsaved files, so it was not removed.' }
@@ -191,7 +214,8 @@ function Get-SwWorktreeLoss {
         }
     }
     foreach ($match in [regex]::Matches($marks.stdout,'(?<=\A|\x00)[a-zS] ([^\x00]+)')) {
-        if ([IO.File]::Exists("$Path\$($match.Groups[1].Value.Replace('/','\'))")) { $loss.hidden++ }
+        # The prefix lets Windows PowerShell see paths longer than 260 characters.
+        if ([IO.File]::Exists("\\?\$Path\$($match.Groups[1].Value.Replace('/','\'))")) { $loss.hidden++ }
     }
     return $loss
 }
@@ -234,6 +258,7 @@ function Remove-SwWorktree {
             else { $message += " To list them, run git -C `"$path`" status --ignored" }
             return New-SwResult worktree 2 $message $data
         }
+        Assert-SwWorktreeSettled -Name $Name -Path $path
     }
     $tip = Invoke-SwWorktreeGit -Arguments 'rev-parse','--verify','--quiet','--end-of-options',"refs/heads/$($row.branch)" -Directory $set.main
     $ahead = Get-SwWorktreeAhead -Head $tip.stdout.Trim() -Set $set
@@ -246,7 +271,9 @@ function Remove-SwWorktree {
         $data.status = 'planned'
         return New-SwResult worktree 0 "Would remove worktree $Name. Branch $($row.branch) would stay." $data
     }
-    $gone = Invoke-SwWorktreeGit -Arguments 'worktree','remove',$path -Directory $set.main -TimeoutSeconds 600 -NoHook
+    # Git checks the status in the worktree once more, so its filters must be off here as well.
+    $filters = @(Get-SwGitFilterOverride -Root $(if ($row.missing) { $set.main } else { $path }))
+    $gone = Invoke-SwWorktreeGit -Arguments ($filters + @('worktree','remove',$path)) -Directory $set.main -TimeoutSeconds 600 -NoHook
     if ($gone.exitCode -ne 0) {
         if ((Get-SwWorktreeSet -Directory $set.main).rows | Where-Object path -eq $path) {
             return New-SwResult worktree 1 "Git did not remove worktree $Name. It may contain submodules or new files. Check $path" $data
@@ -284,8 +311,11 @@ function Invoke-SwWorktree {
     $set = Get-SwWorktreeSet -Directory $directory
     foreach ($row in $set.rows) {
         if ($row.missing) { continue }
-        $status = Invoke-SwWorktreeGit -Arguments 'status','--porcelain','-z','--untracked-files=normal' -Directory $row.path
-        if ($status.exitCode -eq 0) { $row.dirty = [bool]$status.stdout }
+        # One worktree Git cannot check must not hide the others.
+        try {
+            $status = Read-SwGitStatus -Directory $row.path -Options '--untracked-files=normal'
+            if ($status.exitCode -eq 0) { $row.dirty = [bool]$status.stdout }
+        } catch { Write-Verbose 'The state of this worktree is unknown.' }
         if ($row.main) { continue }
         $ahead = Get-SwWorktreeAhead -Head $row.head -Set $set
         if ($null -ne $ahead) { $row.merged = !$ahead }
