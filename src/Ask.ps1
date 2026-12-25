@@ -16,7 +16,10 @@ function Get-SwAskPrompt {
     # Combine the question, a saved prompt, a file and piped input into one prompt.
     $options = $Context.Options
     $text = ($Context.Operands -join ' ').Trim()
-    if ($options.Prompt) { $text = Resolve-SwPromptText -Name $options.Prompt -Argument $text }
+    if ($options.Prompt) {
+        $directory = Get-SwSessionDirectory $options.Cwd $Context.StartDirectory
+        $text = Resolve-SwPromptText -Name $options.Prompt -Argument $text -Directory $directory
+    }
     $file = ''
     if ($options.File) { $file = Read-SwTextFile -Path $options.File -Base $Context.StartDirectory }
     $piped = (Read-SwPipedText -Context $Context).Trim()
