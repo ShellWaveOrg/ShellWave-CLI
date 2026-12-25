@@ -32,7 +32,43 @@ These commands run an agent you already installed and signed in to. ShellWave pr
 
 <!-- section: ask -->
 
-<!-- section: explain and shell-init -->
+### Explain an error
+
+```powershell
+npm test 2>&1 | shellwave explain
+shellwave explain --file .\build.log
+shellwave explain "error MSB1003: Specify a project or solution file"
+```
+
+`explain` sends an error or log to one agent and prints what happened, the most likely cause and what to try. Suggestions that change your system are marked. ShellWave never runs them, and the agent gets no tools and no project folder. With `--file` or piped input, any words you add are sent as a note about it. Only the last 64 KB of each file or pipe is sent.
+
+Before sending, ShellWave removes text that looks like a secret: known token formats, `Authorization` and `Cookie` values, `password=` and similar settings, private keys and sign-in details in URLs. The note after the answer says how many it removed. In JSON the count is `data.redactions`. This is best effort. It can miss a secret or remove harmless text, and it keeps names, paths and addresses. Read a sensitive log before you send it.
+
+### Add Tab completion and explain-last
+
+`shell-init` prints an optional script for Windows PowerShell 5.1 and PowerShell 7. ShellWave never edits your profile. To use the script, open your profile:
+
+```powershell
+if (!(Test-Path $PROFILE)) { New-Item $PROFILE -ItemType File -Force }
+notepad $PROFILE
+```
+
+Then add this line and open a new window:
+
+```powershell
+shellwave shell-init | Out-String | Invoke-Expression
+```
+
+This runs ShellWave each time PowerShell starts. For a faster start, save the script once with the first line below and put only the second line in your profile. Save it again after each ShellWave CLI update.
+
+```powershell
+shellwave shell-init > "$env:LOCALAPPDATA\ShellWave\cli\shell-init.ps1"
+. "$env:LOCALAPPDATA\ShellWave\cli\shell-init.ps1"
+```
+
+Tab then completes commands, actions, options, agents and saved prompt names without starting a program.
+
+`explain-last` sends the last PowerShell error in this window to `shellwave explain`, with its position, script stack trace and your last command line. It runs only when you call it, and the same secret removal applies. Options pass through, for example `explain-last --agent codex`. Programs such as `npm` do not always leave an error in PowerShell. Pipe their output to `shellwave explain` instead.
 
 ### Compare answers
 
