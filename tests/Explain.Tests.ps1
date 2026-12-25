@@ -350,7 +350,8 @@ Describe 'Profile script' {
     ) {
         param($line,$word)
         Remove-Item "$env:SWFAKE_LOG\*"
-        { Invoke-InShell $line } | Should -Throw "PowerShell takes $word as its own option*"
+        $typed = $line
+        { Invoke-InShell $typed } | Should -Throw "PowerShell takes $word as its own option*"
         Invoke-InShell '$LASTEXITCODE' | Should -Be 2
         Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
     }
