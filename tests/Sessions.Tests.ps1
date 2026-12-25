@@ -1,6 +1,6 @@
 ﻿Describe 'Managed session lifecycle' {
     BeforeAll {
-        foreach ($file in 'Core','Agent','Herdr','Sessions','Arguments') { . "$PSScriptRoot\..\src\$file.ps1" }
+        foreach ($file in 'Core','Agent','Herdr','Sessions','Commands','Arguments') { . "$PSScriptRoot\..\src\$file.ps1" }
         function Invoke-TestSession {
             param([string[]]$Words)
             $ctx = ConvertFrom-SwArguments -Arguments $Words

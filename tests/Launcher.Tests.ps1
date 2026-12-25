@@ -1,5 +1,6 @@
 ﻿BeforeAll {
     $root = Split-Path $PSScriptRoot
+    . "$root/src/Commands.ps1"
     . "$root/src/Arguments.ps1"
 }
 Describe 'Launcher arguments' {

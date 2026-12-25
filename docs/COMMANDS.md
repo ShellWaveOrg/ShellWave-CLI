@@ -26,6 +26,30 @@ Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to r
 
 Install, update and uninstall default to desktop outside Server Core. With `--manifest PATH`, explicit component names select a subset. Omitting names processes every component in that file. Only apply interprets desired state and writes manifest settings. There is no automatic elevation. Use a matching elevated context for Connect and machine changes.
 
+## Ask your agents
+
+These commands run an agent you already installed and signed in to. ShellWave prints the answer and keeps no copy of the question or the answer.
+
+<!-- section: ask -->
+
+<!-- section: explain and shell-init -->
+
+<!-- section: compare -->
+
+<!-- section: review and commit-message -->
+
+<!-- section: prompt -->
+
+<!-- section: worktree -->
+
+<!-- section: context -->
+
+<!-- section: session tools -->
+
+<!-- section: history and usage -->
+
+<!-- section: dashboard -->
+
 ## Terminal controls
 
 Use Tab or the left and right arrows to switch screens. Use j/k or the up and down arrows to move. On Install or Update, Space selects each component, m edits the manifest path and y accepts WinGet agreements. Enter runs the selected action. On Config, e edits the selected user setting. Press Enter to save and relaunch to use the new settings. On the other screens, / filters rows. Press ? for help or q to exit. During an operation, q or Ctrl+C waits for it to finish before closing the terminal view.

@@ -109,7 +109,8 @@ function Write-SwLog {
             provider=@('auto','direct','winget')
             operation=@('Find','GetInstalled','Install','Upgrade','Uninstall')
             name=@('desktop','connect')
-                command=@('install','update','uninstall','status','stats','doctor','version','help','export','apply','config','self-update','tui','session','auth')
+                command=@('install','update','uninstall','status','stats','doctor','version','help','export','apply','config','self-update','tui','session','auth') +
+                    @('ask','explain','compare','review','commit-message','prompt','worktree','context','history','usage','shell-init')
         }
         foreach ($key in $allowed.Keys) {
             if ($Fields[$key] -is [string] -and $Fields[$key] -in $allowed[$key]) { $record[$key]=$Fields[$key] }
