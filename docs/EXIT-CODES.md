@@ -21,7 +21,7 @@ Each JSON invocation that reaches the CLI returns one object, including on comma
 | changed | Boolean indicating changes. False for successful previews. |
 | data | Object, empty when there is no payload |
 
-Version returns `version`, help returns `text`, status returns `components`, and doctor returns `provider` and `checks` with name, state, detail and fix. Stats returns installedComponents, updateFailureReports, usage and usageNote. Config returns settings and self-update reports version. Package operations report an `operations` array with name, action, exitCode, message and changed. Export places the [manifest](MANIFEST.md) directly in data.
+Version returns `version`, help returns `text`, status returns `components`, and doctor returns `provider` and `checks` with name, state, detail and fix. Stats returns installedComponents, updateFailureReports, usage and usageNote. Config returns settings and self-update reports version. Package operations report an `operations` array with name, action, exitCode, message and changed. Export places the [manifest](MANIFEST.md) directly in data. The assistant commands describe their fields in the [command reference](COMMANDS.md#ask-your-agents).
 
 | Code | Meaning | Action |
 | --- | --- | --- |
