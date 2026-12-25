@@ -1,6 +1,6 @@
-# Unreleased development build 0.4.99
+# ShellWave CLI 0.5.0 (unsigned release candidate)
 
-* OpenCode 2 authentication checks and unsuccessful runs surface Console reconnection warnings without printing provider logs.
+* OpenCode 2 diagnostics distinguish sign-in problems from unreachable model servers without printing provider logs.
 * Git operations reject inherited repository overrides. Review previews list included paths and diff size. Ask, Compare and Review support `--text-only`.
 * Automatic removal uses MSI registration. Native package timeouts stop later writes and report uncertainty.
 * Script updates verify the destination scope, version and staged module. Config writers serialize changes.

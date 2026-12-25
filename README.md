@@ -8,7 +8,7 @@ This is an **unsigned preview**. The CLI, TUI, module, installer and tests are o
 
 ## Choose a version
 
-The public installer below installs **0.4.1**. For that version use the [released guide](https://github.com/ShellWaveOrg/ShellWave-CLI/tree/v0.4.1). This branch is **0.4.99**, an unreleased development build for 0.5.0. The assistant commands, cards, expanded session tools and eight-page dashboard below require the development build. From a trusted checkout run `.\shellwave.cmd version` and `.\shellwave.cmd help` without changing PATH.
+The public installer below installs **0.4.1**. For that version use the [released guide](https://github.com/ShellWaveOrg/ShellWave-CLI/tree/v0.4.1). This branch is the **0.5.0** release candidate. The assistant commands, cards, expanded session tools and eight-page dashboard below require the release candidate. From a trusted checkout run `.\shellwave.cmd version` and `.\shellwave.cmd help` without changing PATH.
 
 Read [what leaves your computer](docs/PRIVACY.md) before using agents. To inspect a Git review without starting an agent, run `.\shellwave.cmd review --text-only --what-if --json`.
 
