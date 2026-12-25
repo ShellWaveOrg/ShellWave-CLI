@@ -242,7 +242,7 @@ class AgentFixture {
     $script:position = 0
     try {
         Wait-SwAgentFrame 'f Refresh'
-        $terminal.Send(([string][char]27 + '[D'))
+        $terminal.Send('7')
         Wait-SwAgentFrame 'Press n to start one.'
         $terminal.Send('l')
         Wait-SwAgentFrame 'Sign in to Claude Code?'
