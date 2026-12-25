@@ -546,7 +546,10 @@ function Split-SwTextLine {
     while ($true) {
         $head = $Text.Substring(0,[Math]::Min($Text.Length,$Width))
         # Only wide or combining characters need the slower measuring.
-        if ((Get-SwTextWidth -Text $head) -ne $head.Length) { $head = Limit-SwText -Text $Text -Limit $Width }
+        # Measure a short piece, because a whole answer can be one line.
+        if ((Get-SwTextWidth -Text $head) -ne $head.Length) {
+            $head = Limit-SwText -Text $Text.Substring(0,[Math]::Min($Text.Length,4 * $Width)) -Limit $Width
+        }
         if (!$head -or $head.Length -ge $Text.Length) { return $Text }
         $cut = $head.Length
         if ($Text[$cut] -ne ' ') {
@@ -566,10 +569,17 @@ function Get-SwAnswerLine {
         return $script:SwAnswerRows.rows
     }
     $rows = [Collections.Generic.List[object]]::new()
-    $code = $false
+    # The pattern that ends the open code block, or nothing outside one.
+    $code = ''
     foreach ($line in $Text.Split("`n")) {
         $line = (ConvertTo-SwPlainText -Text $line.Replace("`t",'    ')).TrimEnd()
-        if ($line -match '^\s*(```|~~~)') { $code = !$code; continue }
+        if ($code) { if ($line -match $code) { $code = ''; continue } }
+        elseif ($line -match '^( *)(`{3,})[^`]*$' -or $line -match '^( {0,3})(~{3,}) *[\w+#.-]*$') {
+            # Quoted code can hold shorter fences and rows of ~~~ that mark an
+            # error. Only the same character, as long and no deeper, ends a block.
+            $code = '^ {0,' + ($Matches[1].Length + 3) + '}' + $Matches[2][0] + '{' + $Matches[2].Length + ',}$'
+            continue
+        }
         $indent = 0
         $token = ''
         $mark = ''
@@ -645,6 +655,7 @@ function Format-SwAskView {
         $hints = @('n','Ask again')
         if ($ask.Conversation) { $hints += 'c','Continue' }
         if ($place) { $hints += 'Up/Down','Scroll' }
+        $hints += 'e','Edit'
         return @{ Body=$body; Hints=($hints + @(':','Commands','Tab','Pages')) }
     }
 
@@ -657,7 +668,7 @@ function Format-SwAskView {
         if (!$ask.Text) { $shown = @($hint,0,'dim') }
         $body.Add((Format-SwRow @row -Cells @(@('',2,''),$shown)))
     }
-    $body.Add('')
+    $body.Add((Format-SwRow @row -Cells @(@('',2,''),@($ask.Notice,0,'warn'))))
     $path = Format-SwTuiPath -Path $State.Project -Width ($Width - 12) -Capabilities $Capabilities
     $body.Add((Format-SwRow @row -Cells @(@('Project',12,'dim'),@($path,0,''))))
     $body.Add('')
@@ -681,7 +692,7 @@ function Format-SwAskView {
     }
     if ($ask.Running) { return @{ Body=$body; Hints=@('Esc','to stop','?','Help','q','Stop and quit') } }
     if ($ask.Typing) {
-        return @{ Body=$body; Exact=$true; Hints=@('Enter','Send','Up/Down','Agent','Tab','Pages','Esc','Stop typing','Ctrl+P','Commands') }
+        return @{ Body=$body; Hints=@('Enter','Send','Up/Down','Agent','Tab','Pages','Esc','Stop typing','Ctrl+P','Commands') }
     }
     return @{ Body=$body; Hints=@('Enter','Type',':','Commands','f','Refresh','Tab','Pages') }
 }
@@ -719,6 +730,7 @@ function Get-SwPaletteItem {
             }
             7 {
                 ,@('Ask a new question','n')
+                if ($State.Ask.Answer -and !$State.Ask.Typing) { ,@('Edit the last question','e') }
                 if ($State.Ask.Conversation) { ,@('Continue in Sessions','c') }
             }
         })
@@ -807,7 +819,7 @@ function Format-SwHelpView {
     $left = @('Everywhere','', '1-8','Open a page', 'Tab, arrows','Next or previous page', ': or Ctrl+P','Find pages and commands',
         'j k, arrows','Move the selection', 'Enter','Open or run', '/','Filter a list', 'f','Refresh', 'q, Esc','Quit',
         'Install and Update','', 'Space','Select a component', 'Enter','Install or update now', 'm','Manifest path', 'y','Accept WinGet terms')
-    $right = @('Ask','', 'Enter','Send the question', 'Up, Down','Change agent or scroll', 'Esc','Stop answer or typing', 'n, c','New question, continue',
+    $right = @('Ask','', 'Enter','Send the question', 'Up, Down','Change agent or scroll', 'Esc','Stop answer or typing', 'n, e, c','New, edit, continue',
         'Sessions','', 'a, d, b','Agent, project, place', 's, l','Check account, sign in', 'n','Start a session', 'Enter','Attach', 'r, x','Resume, stop', '','',
         'Config','', 'e','Edit the setting')
     $half = [int][Math]::Floor($Width / 2)
@@ -880,7 +892,8 @@ function Format-SwTuiFrame {
 
     # The two rows above the footer hold detail, progress, results and questions.
     $hints = $view.Hints
-    if ($view.Exact) { $exact = $true }
+    # Letters are text while a question is typed, so ? and q are not offered.
+    $typing = !$exact -and (Test-SwTuiTyping -State $State)
     if ($view.Detail) { $screen[$Height - 5] = $margin + $view.Detail }
     if ($State.Busy) {
         $message = $State.Message
@@ -894,13 +907,20 @@ function Format-SwTuiFrame {
         $waiting = $State.Tab -notin 1,2 -and $State.Percent -eq 0
         $screen[$Height - 4] = $margin + (Format-SwProgress $progressCaps $message $State.Percent $State.Tick -Indeterminate:$waiting)
         # Keys that still work during a quick read keep their own hints.
-        if (!$exact -and !$State.Ask.Running) { $hints = @('?','Help','q','Quit when finished') }
+        if (!$exact -and !$typing -and !$State.Ask.Running) { $hints = @('?','Help','q','Quit when finished') }
         elseif ($State.Help) {
             $quit = if ($State.Ask.Running) { 'Stop and quit' } else { 'Quit when finished' }
             $hints = @('?','Close','q',$quit)
         }
         if ($State.CloseAfterWork) { $hints = @('Quitting','when this command finishes') }
-        elseif ($null -ne $State.NextTab) { $hints = @('Next',$State.Tabs[$State.NextTab],'Esc','Stay here','q','Quit when finished') }
+        elseif ($null -ne $State.NextTab) {
+            $hints = @('Next',$State.Tabs[$State.NextTab],'Esc','Stay here')
+            if (!$typing) { $hints += 'q','Quit when finished' }
+            elseif ($State.Tab -ne 7) {
+                # The question can be typed before its page opens. Show it here meanwhile.
+                $screen[$Height - 5] = $margin + (Format-SwInputLine -Text $State.Ask.Text -Cursor $State.Ask.Cursor -Hint 'Type a question about this project' -Capabilities $caps -Width $limit)
+            }
+        }
         $exact = $true
     } elseif ($State.Confirm -and !$exact) {
         $ask = Get-SwConfirmText -State $State
@@ -919,6 +939,6 @@ function Format-SwTuiFrame {
         }
     }
     $screen[$Height - 3] = $margin + (Format-SwText ((Get-SwGlyph line $caps) * $limit) line $caps)
-    $screen[$Height - 2] = $margin + (Format-SwTuiFooter -Hints $hints -Version $State.Version -Capabilities $caps -Width $limit -Exact:$exact)
+    $screen[$Height - 2] = $margin + (Format-SwTuiFooter -Hints $hints -Version $State.Version -Capabilities $caps -Width $limit -Exact:($exact -or $typing))
     return $screen -join [Environment]::NewLine
 }

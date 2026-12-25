@@ -755,16 +755,27 @@ BeforeEach {
     It 'sends only a typed question, with read-only access' {
         $state.Tab = 7
         $state.Request = ''
+        # Without an installed agent, Enter looks again and sends nothing, as the page says.
+        foreach ($agents in @(),@(@{agent='codex';installed=$false})) {
+            $state.Agents = $agents
+            foreach ($text in '','why?') {
+                $state.Ask.Text = $text
+                $state.Ask.Cursor = $text.Length
+                Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'press Enter to (try|check) again'
+                Send-TestKey Enter
+                $state.Request | Should -Be auth
+                $state.Ask.Running | Should -BeFalse
+                $state.Request = ''
+            }
+        }
+        $state.Agents = @(@{agent='codex';installed=$true})
+        $state.Ask.Text = ''
+        $state.Ask.Cursor = 0
         Send-TestKey Enter
         $state.Request | Should -Be ''
-        $state.Message | Should -Be 'Type a question first.'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Type a question first\.'
         foreach ($c in 'why?'.ToCharArray()) { Send-TestKey Text $c }
-        # Without an agent list, Enter looks for agents and sends nothing.
-        Send-TestKey Enter
-        $state.Request | Should -Be auth
-        $state.Ask.Running | Should -BeFalse
-        $state.Request = ''
-        $state.Agents = @(@{agent='codex';installed=$true})
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Not -Match 'Type a question first'
         $state.Project = 'C:\work\shop'
         $ctx.Options.Edit = $true
         $ctx.Options.File = 'secret.txt'
@@ -799,12 +810,93 @@ BeforeEach {
         $state.Ask.Text | Should -BeExactly 'a  b '
         $state.Request | Should -Be ''
         $state.Tab | Should -Be 7
-        $state.Message | Should -Match 'then press Enter to send'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Review the pasted text, then press Enter to send it\.'
+        # A paste can be longer than the question allows, also while agents load.
         $state.Ask.Text = 'a' * 4000
         $state.Ask.Cursor = 4000
+        $state.Busy = $true
         Send-TestKey Text 'b'
         $state.Ask.Text.Length | Should -Be 4000
-        $state.Message | Should -Match '4,000 characters'
+        $notice = 'Cut off at 4,000 characters\. For longer text, use shellwave ask --file\.'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match $notice
+        $state.Request = 'auth'
+        Invoke-TestWorker
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match $notice
+        Send-TestKey Backspace
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Not -Match 'Cut off'
+    }
+    It 'shows a message from the bottom line while a question is typed' {
+        $state.Tab = 7
+        Show-SwTuiMessage -State $state -Text 'Stopped. The question is still here.' -Tone dim
+        $rows = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        $rows[20] | Should -Match 'Stopped\. The question is still here\.'
+        # Letters are text here, so the footer does not offer them as keys.
+        $rows[22] | Should -Match 'Enter Send'
+        $rows[22] | Should -Not -Match 'q Quit'
+    }
+    It 'takes the question from the moment Ask is chosen, even during a read' {
+        $state.Busy = $true
+        Send-TestKey Text '8'
+        $state.NextTab | Should -Be 7
+        $rows = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        $rows[19] | Should -Match '> _ Type a question about this project'
+        foreach ($c in 'quick 7?:'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        $state.Tab | Should -Be 0
+        $state.NextTab | Should -Be 7
+        $state.CloseAfterWork | Should -BeFalse
+        $state.Help | Should -BeFalse
+        $state.Palette | Should -BeNullOrEmpty
+        $rows = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+        $rows[19] | Should -Match '> quick 7\?:_'
+        $rows[22] | Should -Match 'Next Ask +Esc Stay here'
+        $rows[22] | Should -Not -Match 'Quit'
+        $state.Request = 'auth'
+        Invoke-TestWorker
+        $state.Tab | Should -Be 7
+        $state.Ask.Running | Should -BeFalse
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match '> quick 7\?:_'
+        $frame | Should -Match 'Not sent yet'
+        # Escape takes the page back, and letters are shortcuts again.
+        Send-TestKey Tab
+        $state.Busy = $true
+        Send-TestKey Text '8'
+        Send-TestKey Escape
+        $state.NextTab | Should -BeNullOrEmpty
+        Send-TestKey Q q
+        $state.CloseAfterWork | Should -BeTrue
+        $state.Ask.Text | Should -Be 'quick 7?:'
+    }
+    It 'returns to the same question after <name> from the palette' -ForEach @(
+        @{ name='help'; filter='keyboard' }
+        @{ name='refresh'; filter='refresh' }
+    ) {
+        $state.Tab = 7
+        $state.Request = ''
+        foreach ($c in 'my question'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey P ([char]16)
+        foreach ($c in $filter.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        if ($name -eq 'help') {
+            Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Keyboard shortcuts'
+            Send-TestKey Spacebar ' '
+        } else { $state.Request | Should -Be auth }
+        foreach ($c in ' now'.ToCharArray()) { Send-TestKey Text $c }
+        $state.Quit | Should -BeFalse
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match '> my question now_'
+    }
+    It 'names dashboard keys instead of options when <name>' -ForEach @(
+        @{ name='time runs out'; message='Codex did not answer in time. Raise the limit with --timeout.'; text='Codex did not answer in time. Ask a shorter question, or use shellwave ask in a terminal.' }
+        @{ name='the folder is gone'; message='Select an existing local project directory with --cwd.'; text='This project folder cannot be used. Choose another on the Sessions page with d.' }
+        @{ name='signed out'; message='Codex is not signed in. Run shellwave auth login codex.'; text='Codex is not signed in. On the Sessions page, choose it with a and sign in with l.' }
+    ) {
+        $state.Tab = 7
+        $state.Request = ''
+        Set-SwTuiAnswer -State $state -Result ([pscustomobject]@{exitCode=1;message=$message;data=$null})
+        $frame = (Format-SwTuiFrame $state $ctx 80 24) -replace '\s+',' '
+        $frame.Contains($text) | Should -BeTrue
+        $frame | Should -Not -Match '--timeout|--cwd|auth login'
     }
     It 'keeps the cursor visible in a long question of <name>' -ForEach @(
         @{ name='plain text'; text='abcdefghij' * 30 }
@@ -834,6 +926,13 @@ BeforeEach {
         $text[8] | Should -Be 'accent|      Get-Item'
         $text[9] | Should -Be ('|' + 'x' * 40)
         ($text -join '') | Should -Not -Match "$([char]27)|$([char]0x202e)"
+        # Error markers and shorter fences are part of quoted code. One-line code is text.
+        $fence = '```'
+        $quoted = "$fence`na = b / c`n    ~~^~~`n    ~~~~~~~`n~~~`n    $fence`n# comment`n$fence`n**After**`n${fence}npm install$fence`n" +
+            "1. Step`n   ${fence}sh`n   # nested`n   $fence`n````$fence`n$fence`n# four`n````$fence`n~~~ python`n# tilde`n$fence`n~~~`n    ~~~~~`nend"
+        $text = @(Get-SwAnswerLine -Width 40 -Text $quoted | ForEach-Object { "$($_[2])|$($_[0])$($_[1])" })
+        $text -join "`n" | Should -BeExactly (@('accent|  a = b / c','accent|      ~~^~~','accent|      ~~~~~~~','accent|  ~~~',"accent|      $fence",'accent|  # comment',
+            '|After',"|${fence}npm install$fence",'|1. Step','accent|     # nested',"accent|  $fence",'accent|  # four','accent|  # tilde',"accent|  $fence",'|    ~~~~~','|end') -join "`n")
         $answer = [pscustomobject]@{exitCode=0;message='Codex answered in 1 s. Continue with shellwave session start codex --conversation id-1'
             data=[pscustomobject]@{status='answered';agent='codex';text=((1..40 | ForEach-Object { "row $_ end" }) -join "`n");conversation='id-1';directory='C:\work\shop'}}
         $state.Tab = 7
@@ -861,6 +960,17 @@ BeforeEach {
         # Escape may arrive just after the answer. It must not close the dashboard.
         Send-TestKey Escape
         $state.Quit | Should -BeFalse
+        # A repeated Enter must not send the same question again.
+        $state.Ask.Text = $state.Ask.Question = 'why?'
+        Send-TestKey Enter
+        Send-TestKey Enter
+        $state.Request | Should -Be ''
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'row 1 end'
+        Send-TestKey N n
+        Send-TestKey Escape
+        Send-TestKey E e
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match '> why\?_'
+        Send-TestKey Escape
         Send-TestKey N n
         $state.Ask.Typing | Should -BeTrue
         $state.Ask.Text | Should -Be ''
@@ -868,6 +978,31 @@ BeforeEach {
         Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'row 1 end'
         Send-TestKey Q q
         $state.Quit | Should -BeTrue
+    }
+    It 'wraps one very long line of wide text quickly and completely' {
+        $wide = [string][char]0x6771
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $lines = Get-SwAnswerLine -Width 76 -Text ($wide * 20000)
+        # This took more than four seconds when every row measured the whole line.
+        $clock.ElapsedMilliseconds | Should -BeLessThan 3000
+        ($lines | ForEach-Object { $_[1] }) -join '' | Should -BeExactly ($wide * 20000)
+        @($lines | Where-Object { $_[1].Length -ne 38 }).Count | Should -Be 1
+        # Combining marks take no cell, so a short piece may not fill the row.
+        $marks = ('e' + [string][char]0x0301 * 9) * 100
+        $lines = Get-SwAnswerLine -Width 20 -Text $marks
+        ($lines | ForEach-Object { $_[1] }) -join '' | Should -BeExactly $marks
+    }
+    It 'counts common emoji as two cells' {
+        foreach ($code in 0x231a,0x23f3,0x26a1,0x2705,0x274c,0x2753,0x2b50) { Get-SwTextWidth ([string][char]$code) | Should -Be 2 }
+        # Our own symbols stay one cell wide.
+        $ctx.Capabilities.glyphs = 'unicode'
+        foreach ($name in 'ok','warn','error','info','pointer','active','inactive','more') {
+            Get-SwTextWidth (Get-SwGlyph $name $ctx.Capabilities) | Should -Be 1
+        }
+        $check = [string][char]0x2705
+        Limit-SwText -Text "a$check$check" -Limit 4 | Should -BeExactly "a$check"
+        $shell = [char]::ConvertFromUtf32(0x1F41A)
+        Limit-SwText -Text "$shell$shell" -Limit 3 | Should -BeExactly $shell
     }
     It 'continues an answer in Sessions only after the usual confirmation' {
         $state.Tab = 7

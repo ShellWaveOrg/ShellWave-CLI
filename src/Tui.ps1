@@ -54,7 +54,7 @@
         Conversation = ''
         # Questions and answers stay here and are never written anywhere.
         Ask = @{
-            Text = ''; Cursor = 0; Typing = $true; Agent = ''; Problem = ''
+            Text = ''; Cursor = 0; Typing = $true; Agent = ''; Problem = ''; Notice = ''
             Running = $false; Stop = $false; Seconds = 0
             Question = ''; Answer = ''; Note = ''; Offset = 0
             AnswerAgent = ''; Conversation = ''; Folder = ''
@@ -198,8 +198,11 @@ function Set-SwTuiAnswer {
     $State.Message = ''
     $data = $Result.data
     if ($Result.exitCode -or $data.status -ne 'answered') {
-        # Keep the question, so the user can send it again.
-        $ask.Problem = $Result.message
+        # Keep the question, so the user can send it again. Name the keys of the
+        # dashboard where the message names options and commands.
+        $ask.Problem = $Result.message -replace 'Raise the limit with --timeout\.','Ask a shorter question, or use shellwave ask in a terminal.' `
+            -replace '^Select an existing local project directory with --cwd\.$','This project folder cannot be used. Choose another on the Sessions page with d.' `
+            -replace 'Run shellwave auth login \w+\.','On the Sessions page, choose it with a and sign in with l.'
         return
     }
     $ask.Question = $ask.Text
@@ -503,6 +506,13 @@ function Open-SwTuiPage {
     }
 }
 
+function Test-SwTuiTyping {
+    param($State)
+    # Keys are text of the question on the Ask page, and as soon as the user
+    # chose that page while a read still runs.
+    return $State.Ask.Typing -and !$State.Ask.Running -and ($State.Tab -eq 7 -or ($State.Busy -and $State.NextTab -eq 7))
+}
+
 function Test-SwTuiReading {
     param($State)
     # Work that only reads this machine. The user may pick the next page meanwhile.
@@ -518,6 +528,7 @@ function Move-SwTuiPage {
         $State.NextTab = $Tab
         $State.NextKey = $null
         $State.PendingSessionKey = $null
+        if ($Tab -eq 7 -and !$State.Ask.Answer) { $State.Ask.Typing = $true }
     }
 }
 
@@ -556,8 +567,11 @@ function Update-SwTuiPaletteKey {
             return
         }
         # Replay the page's own shortcut, so its checks and questions still apply.
+        $typing = $State.Ask.Typing
         $State.Ask.Typing = $false
         Update-SwTuiKey -State $State -Key ([pscustomobject]@{ Key=$item.key; KeyChar=$item.char; Modifiers=0 })
+        # The user goes on with the same question afterwards.
+        if ($typing) { $State.Ask.Typing = $true }
     } elseif (![char]::IsControl($Key.KeyChar) -and $palette.Filter.Length -lt 40) {
         $palette.Filter += [string]$Key.KeyChar
         $palette.Index = 0
@@ -568,7 +582,7 @@ function Add-SwTuiAskText {
     param($State,[string]$Text)
     $ask = $State.Ask
     if ($ask.Text.Length + $Text.Length -gt 4000) {
-        Show-SwTuiMessage -State $State -Text 'A question here can have 4,000 characters. Put longer text in a file and use shellwave ask --file.'
+        $ask.Notice = 'Cut off at 4,000 characters. For longer text, use shellwave ask --file.'
         return
     }
     $ask.Text = $ask.Text.Insert($ask.Cursor,$Text)
@@ -578,8 +592,10 @@ function Add-SwTuiAskText {
 function Send-SwTuiQuestion {
     param($State)
     # The only place in the dashboard that sends a question to an agent.
-    if ($State.Busy) { return }
-    if (!$State.Ask.Text.Trim()) { Show-SwTuiMessage -State $State -Text 'Type a question first.'; return }
+    if ($State.Busy) {
+        if ($State.Ask.Text.Trim()) { $State.Ask.Notice = 'Not sent yet. ShellWave is still reading. Press Enter again in a moment.' }
+        return
+    }
     $agent = Get-SwAskAgent -State $State
     if (!$agent) {
         # The first read may have failed, or an agent may have been installed since.
@@ -587,6 +603,7 @@ function Send-SwTuiQuestion {
         $State.Request = 'auth'
         return
     }
+    if (!$State.Ask.Text.Trim()) { $State.Ask.Notice = 'Type a question first.'; return }
     $State.Ask.Agent = $agent
     $State.Ask.Problem = ''
     $State.Ask.Seconds = 0
@@ -610,10 +627,11 @@ function Update-SwTuiAskKey {
     if ($ask.Typing) {
         # Escape first takes back a page chosen during a read.
         if ($code -eq 'Escape' -and $null -ne $State.NextTab) { return $false }
+        $ask.Notice = ''
         # A pasted line break or tab is part of the text. It never sends or leaves.
         if ($Pasted -and $code -in 'Enter','Tab') {
             Add-SwTuiAskText -State $State -Text ' '
-            if (!$State.Message) { Show-SwTuiMessage -State $State -Text 'Review the pasted text, then press Enter to send it.' -Tone dim }
+            if (!$ask.Notice) { $ask.Notice = 'Review the pasted text, then press Enter to send it.' }
             return $true
         }
         # Empty input leaves the arrows free to change page, as everywhere else.
@@ -650,8 +668,10 @@ function Update-SwTuiAskKey {
         }
         return $true
     }
-    if ($code -eq 'Enter' -or $char -eq 'n') {
+    # Enter does nothing on an answer. A second Enter would send the same question again.
+    if (($code -eq 'Enter' -and !$ask.Answer) -or $char -eq 'n' -or ($char -eq 'e' -and $ask.Answer)) {
         if ($char -eq 'n') { $ask.Text = ''; $ask.Cursor = 0; $ask.Problem = '' }
+        elseif (!$ask.Text) { $ask.Text = $ask.Question; $ask.Cursor = $ask.Text.Length }
         $ask.Typing = $true
         $State.Message = ''
         return $true
@@ -712,9 +732,9 @@ function Update-SwTuiKey {
     }
     if ($State.Palette) { Update-SwTuiPaletteKey -State $State -Key $Key; return }
     if (!$State.Edit -and !$State.Confirm -and !$State.Help) {
-        $typing = $State.Tab -eq 7 -and $State.Ask.Typing
+        $typing = Test-SwTuiTyping -State $State
         if ($Key.KeyChar -eq [char]16 -or ($char -eq ':' -and !$typing)) { Open-SwTuiPalette -State $State; return }
-        if ($State.Tab -eq 7 -and (Update-SwTuiAskKey -State $State -Key $Key -Pasted $Pasted)) { return }
+        if (($typing -or $State.Tab -eq 7) -and (Update-SwTuiAskKey -State $State -Key $Key -Pasted $Pasted)) { return }
         if ($char -match '^[1-8]$') { Move-SwTuiPage -State $State -Tab ([int]$char - 1); return }
         if ($code -in 'Tab','RightArrow','LeftArrow') {
             $tab = $State.Tab
@@ -974,7 +994,7 @@ function Start-SwTui {
                     # real Enter by the keys that arrive around it.
                     $waiting = [Console]::KeyAvailable
                     Update-SwTuiKey -State $state -Key $key -Pasted $waiting
-                    while ($waiting -and $state.Tab -eq 7 -and $state.Ask.Typing -and !$state.Request -and
+                    while ($waiting -and (Test-SwTuiTyping -State $state) -and !$state.Request -and
                         !$state.Quit -and !$state.Palette) {
                         $key = [Console]::ReadKey($true)
                         Update-SwTuiKey -State $state -Key $key -Pasted $true

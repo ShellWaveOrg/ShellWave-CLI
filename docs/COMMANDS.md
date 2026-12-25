@@ -267,12 +267,12 @@ The records stay on this computer in `%LOCALAPPDATA%\ShellWave\cli\runs.jsonl` a
 
 ### Ask and find commands in the dashboard
 
-Press **8** to open Ask. Type a question and press **Enter** to send it. The page lists Claude Code, Codex, Grok Build and OpenCode, and only installed agents can be chosen. Opening the page never starts an agent.
+Press **8** to open Ask. Type a question and press **Enter** to send it. The page lists Claude Code, Codex, Grok Build and OpenCode, and only installed agents can be chosen. Opening the page never starts an agent. If the dashboard is still reading when you press **8**, you can start typing at once.
 
 * While you type, every letter and number is text. Use **Left**, **Right**, **Home**, **End**, **Backspace** and **Delete** to edit, **Up** and **Down** to change the agent and **Tab** to change page. **Esc** stops typing, so shortcuts such as **?** and **q** work again.
 * The agent can read the project shown on the page. It cannot change files. A question can have up to 4,000 characters. A pasted line break becomes a space and does not send the question.
 * While the agent works, the page shows its name and the seconds so far. **Esc** stops the agent and every process it started. The question stays on the page.
-* Scroll a long answer with **Up**, **Down**, **Page Up**, **Page Down**, **Home** and **End**. Press **Enter** to edit the question, **n** to ask a new one or **c** to continue the conversation in Sessions. Sessions asks you to confirm first.
+* Scroll a long answer with **Up**, **Down**, **Page Up**, **Page Down**, **Home** and **End**. Press **n** to ask a new question, **e** to edit the last one or **c** to continue the conversation in Sessions. Sessions asks you to confirm first.
 * The question and answer are kept in memory and are gone when you close the dashboard or ask again. The agent may keep its own record of the conversation.
 
 Press **:** or **Ctrl+P** to open the command list. Use **Ctrl+P** while you type a question. Type to filter by name or by letters in order, choose with **Up** and **Down**, then press **Enter**. Choosing a page opens it, and choosing an action does what its shortcut does. Choosing a command shows what it does and its syntax, so you can run it in a terminal. The list never installs, updates or stops anything by itself.
