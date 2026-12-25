@@ -3,6 +3,8 @@
     . "$PSScriptRoot/../src/Screen.ps1"
     . "$PSScriptRoot/../src/Theme.ps1"
     . "$PSScriptRoot/../src/Render.ps1"
+    . "$PSScriptRoot/../src/Commands.ps1"
+    . "$PSScriptRoot/../src/Assist.ps1"
     function Invoke-SwCommand { param($Context) throw "Unexpected fixture call $($Context.Command)" }
     function Send-TestKey {
         param($Name,[char]$Character = [char]0)
@@ -57,6 +59,32 @@ function Invoke-SwCommand {
         $state.Busy | Should -BeFalse
         $state.Percent | Should -Be 55
     }
+    function Set-TestScene {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Test state only.')]
+        param($Name)
+        # Fixed content for the recorded screens.
+        $state.Version = '1.2.3'
+        $state.Project = 'C:\work\shop'
+        $state.Request = ''
+        $state.Tab = 7
+        $state.Agents = @(@{agent='claude';installed=$true},@{agent='codex';installed=$true},@{agent='grok';installed=$false},@{agent='opencode';installed=$true})
+        $state.Ask.Agent = 'codex'
+        foreach ($c in 'Where is the total rounded, and why are 3 cents missing?'.ToCharArray()) { Send-TestKey Text $c }
+        if ($Name -eq 'ask') {
+            foreach ($i in 1..8) { Send-TestKey LeftArrow }
+            return
+        }
+        $answer = "## Short answer`n`nThe total is rounded **per line** in ``cart.js``, before the lines are added up. Each line can lose up to half a cent.`n`n" +
+            "- Add the exact amounts first, then round the sum once at the end of the calculation`n- Keep amounts in cents`n`n``````js`nconst total = Math.round(sum);`n```````n`n" +
+            "### Next step`n`nCheck the tests that expect the old total."
+        Set-SwTuiAnswer -State $state -Result ([pscustomobject]@{exitCode=0;message='Codex answered in 8.4 s, 12,345 tokens in, 210 out. Continue with shellwave session start codex --conversation id-1'
+            data=[pscustomobject]@{status='answered';agent='codex';text=$answer;conversation='id-1';directory='C:\work\shop'}})
+        if ($Name -eq 'palette') {
+            Send-TestKey P ([char]16)
+            Send-TestKey Text 'e'
+            foreach ($i in 1..3) { Send-TestKey DownArrow }
+        }
+    }
     function Invoke-FixtureStep {
         # Like Invoke-TestWorker, without assertions about success or progress.
         $state.Busy = $true
@@ -67,7 +95,10 @@ function Invoke-SwCommand {
     }
 }
 Describe 'ShellWave console' {
+BeforeAll { $script:defaultAgent = $env:SHELLWAVE_DEFAULT_AGENT }
+AfterAll { $env:SHELLWAVE_DEFAULT_AGENT = $script:defaultAgent }
 BeforeEach {
+    $env:SHELLWAVE_DEFAULT_AGENT = ''
     $ctx = @{
         Root=$TestDrive;Config=@{provider='auto'}
         Options=@{Manifest='';Yes=$false;WhatIf=$true;Quiet=$false}
@@ -88,7 +119,7 @@ BeforeEach {
     ) {
         $ctx.Capabilities.width = $width
         $ctx.Capabilities.glyphs = $tier
-        foreach ($number in 1..7) {
+        foreach ($number in 1..8) {
             Send-TestKey Text ([string]$number)
             $state.Tab | Should -Be ($number - 1)
             $frame = Format-SwTuiFrame $state $ctx $width 24
@@ -97,9 +128,13 @@ BeforeEach {
             # The heavy rule marks the page even when color is disabled.
             $strong = Get-SwGlyph strong $ctx.Capabilities
             $name = "$number $($state.Tabs[$number - 1])"
+            # Eight full names do not fit at 80 columns.
+            if ($number -eq 1 -and $width -eq 80) { $name = '1 Home' }
             $lines[2].IndexOf($strong) | Should -Be $lines[1].IndexOf($name)
             @($lines[2].ToCharArray() | Where-Object { $_ -eq $strong }).Count | Should -Be $name.Length
-            $lines[22] | Should -Match '\? Help +q Quit +ShellWave'
+            # Letters are text while a question is typed, so that page names other keys.
+            $keys = if ($number -eq 8) { 'Enter Send +Up/Down Agent +Tab Pages +Esc Stop typing' } else { '\? Help +q Quit' }
+            $lines[22] | Should -Match "$keys.* +ShellWave"
             @($lines | Where-Object { $_.Length -ge $width }).Count | Should -Be 0
             if ($tier -eq 'ascii') { $frame | Should -Not -Match '[^\x00-\x7f]' }
         }
@@ -221,8 +256,7 @@ BeforeEach {
         $state.Quit | Should -BeFalse
     }
     It 'filters logs literally and cancels edits and help before quitting' {
-        Send-TestKey LeftArrow
-        Send-TestKey LeftArrow
+        Send-TestKey Text '6'
         $state.Request | Should -Be logs
         $state.Lines = @('a[b','abc')
         Send-TestKey Slash '/'
@@ -238,7 +272,7 @@ BeforeEach {
         $state.Quit | Should -BeTrue
     }
     It 'loads only inventories on entry and requires explicit status and native login' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         $state.Tab | Should -Be 6
         $state.Request | Should -Be auth
         $state.Action | Should -Be list
@@ -269,7 +303,7 @@ BeforeEach {
         $copy.Options.Yes | Should -BeFalse
     }
     It 'retains early login through both inventories without accepting an early y' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         $state.Busy = $true
         Send-TestKey L l
         Send-TestKey Y y
@@ -283,7 +317,7 @@ BeforeEach {
         $state.PendingSessionKey | Should -BeNullOrEmpty
     }
     It 'defers attach until the post-start inventory arrives and permits cancellation' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         Invoke-TestWorker
         Invoke-TestWorker
         Send-TestKey N n
@@ -308,7 +342,7 @@ BeforeEach {
         $state.Confirm | Should -Be ''
     }
     It 'requires confirmation for the exact live session and refreshes after stop' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         Invoke-TestWorker
         Invoke-TestWorker
         Send-TestKey X x
@@ -334,7 +368,7 @@ BeforeEach {
     }
     It 'defaults to foreground without Herdr and warns on a shared project' {
         $ctx.NoHerdr = $true
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         Invoke-TestWorker
         Invoke-TestWorker
         $state.Backend | Should -Be foreground
@@ -348,7 +382,7 @@ BeforeEach {
         Test-SwTuiHandoff -State $state | Should -BeTrue
     }
     It 'runs detached starts off thread and routes explicit foreground resume to the console' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         Invoke-TestWorker
         Invoke-TestWorker
         Send-TestKey N n
@@ -375,7 +409,7 @@ BeforeEach {
         $copy.Operands -join ' ' | Should -Be 'resume abcdef012345'
     }
     It 'keeps agent and session identities through reordering and never queues stop' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         Invoke-TestWorker
         Invoke-TestWorker
         Send-TestKey A a
@@ -402,7 +436,7 @@ BeforeEach {
         $state.Message | Should -Match 'Selection changed'
     }
     It 'rejects a delayed attach if the selected ID belongs to another agent' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         Invoke-TestWorker
         Invoke-TestWorker
         $ctx.FixtureSessions = @(@{id='012345abcdef';agent='claude';backend='herdr';state='live'})
@@ -444,7 +478,7 @@ BeforeEach {
         Should -Invoke Write-SwTuiMode -Times 0 -Exactly -ParameterFilter { $Active }
     }
     It 'honors Ctrl+C before a delayed login can be presented' {
-        Send-TestKey LeftArrow
+        Send-TestKey Text '7'
         $state.Busy = $true
         Send-TestKey L l
         Send-TestKey C ([char]3)
@@ -601,7 +635,7 @@ BeforeEach {
             $selected = @($lines | Where-Object { $_ -match "^ +> .*$wide-project-45 " })
             $selected.Count | Should -Be 1
             $lines[$size[1] - 5] | Should -Match "\.\..*$wide-project-45 +id 00000000002d$"
-            foreach ($tab in 0..6) {
+            foreach ($tab in 0..7) {
                 $state.Tab = $tab
                 foreach ($line in ((Format-SwTuiFrame $state $ctx $size[0] $size[1]) -split '\r?\n')) {
                     Get-SwTextWidth $line | Should -BeLessThan $size[0]
@@ -627,8 +661,473 @@ BeforeEach {
     It 'shows every shortcut in help at the minimum size' {
         $state.Help = $true
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        foreach ($text in 'Open a page','Accept WinGet terms','Start a session','Edit the setting','Any key Close') {
+        foreach ($text in 'Open a page','Accept WinGet terms','Start a session','Edit the setting','Find pages and commands','Send the question','Stop answer or typing','Any key Close') {
             $frame | Should -Match $text
         }
+    }
+
+    It 'types every shortcut as text on the Ask page and edits at the cursor' {
+        Send-TestKey Text '8'
+        $state.Request | Should -Be auth
+        Invoke-TestWorker
+        # The page needs the agents only, and opening it never asks one.
+        $state.Request | Should -Be ''
+        $state.Ask.Running | Should -BeFalse
+        foreach ($c in 'q?/:8jnf 1'.ToCharArray()) { Send-TestKey Text $c }
+        $state.Ask.Text | Should -BeExactly 'q?/:8jnf 1'
+        $state.Tab | Should -Be 7
+        $state.Quit | Should -BeFalse
+        $state.Help | Should -BeFalse
+        $state.Palette | Should -BeNullOrEmpty
+        Send-TestKey Home
+        Send-TestKey LeftArrow
+        Send-TestKey Delete
+        Send-TestKey RightArrow
+        Send-TestKey Text 'X'
+        Send-TestKey Backspace
+        Send-TestKey Backspace
+        $state.Ask.Text | Should -BeExactly '/:8jnf 1'
+        Send-TestKey End
+        Send-TestKey Delete
+        Send-TestKey Backspace
+        Send-TestKey Text ([char]7)
+        $state.Ask.Text | Should -BeExactly '/:8jnf '
+        # One emoji is two characters. Neither half may be left behind.
+        foreach ($c in [char]::ConvertFromUtf32(0x1F41A).ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey LeftArrow
+        $state.Ask.Cursor | Should -Be 7
+        Send-TestKey RightArrow
+        Send-TestKey Backspace
+        $state.Ask.Text | Should -BeExactly '/:8jnf '
+    }
+    It 'keeps typing available while agents load and leaves the page only on Tab' {
+        Send-TestKey Text '8'
+        $state.Busy = $true
+        foreach ($c in 'hi 7'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        $state.Ask.Running | Should -BeFalse
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter Send'
+        Send-TestKey Tab
+        $state.NextTab | Should -Be 0
+        Send-TestKey Escape
+        $state.NextTab | Should -BeNullOrEmpty
+        $state.Ask.Typing | Should -BeTrue
+        Invoke-TestWorker
+        $state.Ask.Text | Should -BeExactly 'hi 7'
+        Send-TestKey LeftArrow
+        $state.Tab | Should -Be 7
+        Send-TestKey Tab
+        $state.Tab | Should -Be 0
+        # An empty question leaves the arrows free, as on every other page.
+        Send-TestKey LeftArrow
+        $state.Tab | Should -Be 7
+        $state.Ask.Text = ''
+        $state.Ask.Cursor = 0
+        Send-TestKey LeftArrow
+        $state.Tab | Should -Be 6
+    }
+    It 'offers only installed agents that can answer and remembers the choice' {
+        $env:SHELLWAVE_DEFAULT_AGENT = ''
+        $state.Tab = 7
+        $state.Request = ''
+        $state.Agents = @(@{agent='claude';installed=$false},@{agent='codex';installed=$true},@{agent='grok';installed=$false},
+            @{agent='opencode';installed=$true},@{agent='hermes';installed=$true},@{agent='goose';installed=$true})
+        Get-SwAskAgent $state | Should -Be codex
+        Send-TestKey DownArrow
+        Get-SwAskAgent $state | Should -Be opencode
+        Send-TestKey DownArrow
+        Get-SwAskAgent $state | Should -Be opencode
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match '> \* OpenCode +Installed'
+        $frame | Should -Match '  - Claude Code +Not installed'
+        $frame | Should -Not -Match 'Hermes|Goose'
+        Send-TestKey UpArrow
+        Send-TestKey UpArrow
+        Get-SwAskAgent $state | Should -Be codex
+    }
+    It 'prefers the default agent when it is installed' {
+        $state.Agents = @(@{agent='claude';installed=$true},@{agent='codex';installed=$true})
+        $env:SHELLWAVE_DEFAULT_AGENT = 'CODEX'
+        Get-SwAskAgent $state | Should -BeExactly codex
+        $env:SHELLWAVE_DEFAULT_AGENT = 'grok'
+        Get-SwAskAgent $state | Should -Be claude
+    }
+    It 'sends only a typed question, with read-only access' {
+        $state.Tab = 7
+        $state.Request = ''
+        Send-TestKey Enter
+        $state.Request | Should -Be ''
+        $state.Message | Should -Be 'Type a question first.'
+        foreach ($c in 'why?'.ToCharArray()) { Send-TestKey Text $c }
+        # Without an agent list, Enter looks for agents and sends nothing.
+        Send-TestKey Enter
+        $state.Request | Should -Be auth
+        $state.Ask.Running | Should -BeFalse
+        $state.Request = ''
+        $state.Agents = @(@{agent='codex';installed=$true})
+        $state.Project = 'C:\work\shop'
+        $ctx.Options.Edit = $true
+        $ctx.Options.File = 'secret.txt'
+        Send-TestKey Enter
+        $state.Request | Should -Be ask
+        $copy = Copy-SwTuiContext -Context $ctx -State $state
+        $copy.Command | Should -Be ask
+        $copy.Operands | Should -Be 'why?'
+        $copy.Input | Should -BeExactly ''
+        $copy.ContainsKey('Input') | Should -BeTrue
+        $copy.StartDirectory | Should -Be 'C:\work\shop'
+        $copy.Options.Agent | Should -Be codex
+        $copy.Options.Cwd | Should -Be 'C:\work\shop'
+        $copy.Options.Edit | Should -BeFalse
+        $copy.Options.File | Should -Be ''
+        # Nothing else is accepted while the agent works.
+        Send-TestKey Text 'x'
+        Send-TestKey Text '2'
+        Send-TestKey Tab
+        Send-TestKey P ([char]16)
+        $state.Tab | Should -Be 7
+        $state.Ask.Text | Should -Be 'why?'
+        $state.Palette | Should -BeNullOrEmpty
+    }
+    It 'turns pasted line breaks and tabs into spaces instead of sending' {
+        $state.Tab = 7
+        $state.Request = ''
+        $state.Agents = @(@{agent='codex';installed=$true})
+        foreach ($item in @('A','a'),@('Enter',"`r"),@('Tab',"`t"),@('B','b'),@('Enter',"`r")) {
+            Update-SwTuiKey -State $state -Key ([pscustomobject]@{Key=$item[0];KeyChar=[char]$item[1];Modifiers=0}) -Pasted $true
+        }
+        $state.Ask.Text | Should -BeExactly 'a  b '
+        $state.Request | Should -Be ''
+        $state.Tab | Should -Be 7
+        $state.Message | Should -Match 'then press Enter to send'
+        $state.Ask.Text = 'a' * 4000
+        $state.Ask.Cursor = 4000
+        Send-TestKey Text 'b'
+        $state.Ask.Text.Length | Should -Be 4000
+        $state.Message | Should -Match '4,000 characters'
+    }
+    It 'keeps the cursor visible in a long question of <name>' -ForEach @(
+        @{ name='plain text'; text='abcdefghij' * 30 }
+        @{ name='wide text'; text=([string][char]0x6771 + [char]0x4eac) * 80 }
+    ) {
+        $state.Tab = 7
+        $state.Ask.Text = $text
+        foreach ($cursor in 0,1,40,90,($text.Length - 1),$text.Length) {
+            $state.Ask.Cursor = $cursor
+            $lines = (Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n'
+            $caret = if ($cursor -eq $text.Length) { '_' } else { '\|' }
+            $lines[6] | Should -Match $caret
+            Get-SwTextWidth $lines[6] | Should -Be 78
+        }
+    }
+    It 'wraps an answer with light formatting and scrolls inside its limits' {
+        $lines = Get-SwAnswerLine -Width 40 -Text ("## Plan`n**Bold** and 2**3**4 with a long tail that wraps`n`n* one bullet that needs a second row here`n  2. nested`n" +
+            '```' + "ps1`n# kept`n`tGet-Item`n" + '```' + "`n" + ('x' * 90) + "$([char]27)[31mred$([char]0x202e)")
+        $text = $lines | ForEach-Object { "$($_[2])|$($_[0])$($_[1])" }
+        $text[0] | Should -Be 'heading|Plan'
+        $text[1] | Should -Be '|Bold and 2**3**4 with a long tail that'
+        $text[2] | Should -Be '|wraps'
+        $text[4] | Should -Be '|- one bullet that needs a second row'
+        $text[5] | Should -Be '|  here'
+        $text[6] | Should -Be '|  2. nested'
+        $text[7] | Should -Be 'accent|  # kept'
+        $text[8] | Should -Be 'accent|      Get-Item'
+        $text[9] | Should -Be ('|' + 'x' * 40)
+        ($text -join '') | Should -Not -Match "$([char]27)|$([char]0x202e)"
+        $answer = [pscustomobject]@{exitCode=0;message='Codex answered in 1 s. Continue with shellwave session start codex --conversation id-1'
+            data=[pscustomobject]@{status='answered';agent='codex';text=((1..40 | ForEach-Object { "row $_ end" }) -join "`n");conversation='id-1';directory='C:\work\shop'}}
+        $state.Tab = 7
+        $state.Request = ''
+        Set-SwTuiAnswer -State $state -Result $answer
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Codex answered in 1 s\.\s'
+        $frame | Should -Not -Match 'Continue with shellwave'
+        $frame | Should -Match 'Lines 1-13 of 40'
+        Send-TestKey UpArrow
+        $state.Ask.Offset | Should -Be 0
+        Send-TestKey DownArrow
+        Send-TestKey PageDown
+        $state.Ask.Offset | Should -Be 13
+        Send-TestKey PageDown
+        Send-TestKey PageDown
+        Send-TestKey PageDown
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Lines 28-40 of 40'
+        $frame | Should -Match 'row 40 end'
+        Send-TestKey PageUp
+        $state.Ask.Offset | Should -Be 15
+        Send-TestKey Home
+        $state.Ask.Offset | Should -Be 0
+        # Escape may arrive just after the answer. It must not close the dashboard.
+        Send-TestKey Escape
+        $state.Quit | Should -BeFalse
+        Send-TestKey N n
+        $state.Ask.Typing | Should -BeTrue
+        $state.Ask.Text | Should -Be ''
+        Send-TestKey Escape
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'row 1 end'
+        Send-TestKey Q q
+        $state.Quit | Should -BeTrue
+    }
+    It 'continues an answer in Sessions only after the usual confirmation' {
+        $state.Tab = 7
+        $state.Request = ''
+        Set-SwTuiAnswer -State $state -Result ([pscustomobject]@{exitCode=0;message='done'
+            data=[pscustomobject]@{status='answered';agent='codex';text='yes';conversation='id-1';directory='C:\work\shop'}})
+        Send-TestKey C c
+        $state.Tab | Should -Be 6
+        $state.Request | Should -Be auth
+        $state.Confirm | Should -Be ''
+        Invoke-TestWorker
+        Invoke-TestWorker
+        $state.Confirm | Should -Be start
+        $state.Target | Should -Be codex
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Continue with Codex in shop with Herdr\?'
+        Send-TestKey Y y
+        $copy = Copy-SwTuiContext -Context $ctx -State $state
+        $copy.Operands -join ' ' | Should -Be 'start codex'
+        $copy.Options.Conversation | Should -Be 'id-1'
+        $copy.Options.Cwd | Should -Be 'C:\work\shop'
+        Invoke-TestWorker
+        Invoke-TestWorker
+        # A later start is a new conversation.
+        Send-TestKey N n
+        Send-TestKey Y y
+        (Copy-SwTuiContext -Context $ctx -State $state).Options.Conversation | Should -Be ''
+    }
+    It 'opens the palette, filters it and opens a page' {
+        $state.Request = ''
+        Send-TestKey Oem1 ':'
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Dashboard +Page 1'
+        $frame | Should -Match 'Enter Open +Up/Down Select +Esc Close'
+        foreach ($c in 'doc'.ToCharArray()) { Send-TestKey Text $c }
+        @(Select-SwPaletteItem $state.Palette)[0].label | Should -Be Doctor
+        Send-TestKey Enter
+        $state.Palette | Should -BeNullOrEmpty
+        $state.Tab | Should -Be 3
+        $state.Request | Should -Be doctor
+        # A busy page only remembers the destination.
+        $state.Busy = $true
+        Send-TestKey P ([char]16)
+        @($state.Palette.Items | Where-Object { $_.note -eq 'Shortcut f' }).Count | Should -Be 0
+        foreach ($c in 'sess'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        $state.Tab | Should -Be 3
+        $state.NextTab | Should -Be 6
+        $state.Tab = 1
+        Send-TestKey P ([char]16)
+        $state.Palette | Should -BeNullOrEmpty
+    }
+    It 'matches letters in order, reports no match and cancels without a change' {
+        $state.Request = ''
+        Send-TestKey P ([char]16)
+        foreach ($c in 'cmsg'.ToCharArray()) { Send-TestKey Text $c }
+        @(Select-SwPaletteItem $state.Palette).label | Should -Be 'shellwave commit-message'
+        foreach ($c in 'zz['.ToCharArray()) { Send-TestKey Text $c }
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'No matches'
+        Send-TestKey Enter
+        Send-TestKey DownArrow
+        $state.Palette | Should -Not -BeNullOrEmpty
+        foreach ($i in 1..9) { Send-TestKey Backspace }
+        $state.Palette.Filter | Should -Be ''
+        Send-TestKey UpArrow
+        foreach ($i in 1..60) { Send-TestKey DownArrow }
+        $state.Palette.Index | Should -Be (@($state.Palette.Items).Count - 1)
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match '> shellwave shell-init'
+        Send-TestKey Escape
+        $state.Palette | Should -BeNullOrEmpty
+        $state.Tab | Should -Be 0
+        $state.Request | Should -Be ''
+    }
+    It 'shows a terminal command to copy and opens Ask for ask' {
+        $state.Request = ''
+        Send-TestKey Oem1 ':'
+        foreach ($c in 'worktree'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        $state.Request | Should -Be ''
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'shellwave worktree list \| add NAME'
+        $frame | Should -Match 'Nothing was started'
+        Send-TestKey Escape
+        $state.Palette.Filter | Should -Be worktree
+        foreach ($i in 1..8) { Send-TestKey Backspace }
+        foreach ($c in 'shellwave ask'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        $state.Tab | Should -Be 7
+        $state.Ask.Typing | Should -BeTrue
+        $state.Request | Should -Be auth
+    }
+    It 'never runs a change directly from the palette' {
+        foreach ($tab in 1,2) {
+            $state.Tab = $tab
+            $state.Selected = @($true,$true)
+            @(Get-SwPaletteItem $state | Where-Object { $_.kind -eq 'key' -and $_.key -eq 'Enter' }).Count | Should -Be 0
+        }
+        Send-TestKey Text '7'
+        Invoke-TestWorker
+        Invoke-TestWorker
+        Send-TestKey Oem1 ':'
+        foreach ($c in 'stop this'.ToCharArray()) { Send-TestKey Text $c }
+        Send-TestKey Enter
+        $state.Confirm | Should -Be stop
+        $state.Request | Should -Be ''
+    }
+    It 'keeps the palette open when a read finishes behind it' {
+        Send-TestKey Text '7'
+        $state.Busy = $true
+        Send-TestKey N n
+        Send-TestKey Oem1 ':'
+        Invoke-TestWorker
+        Invoke-TestWorker
+        $state.Palette | Should -Not -BeNullOrEmpty
+        $state.Confirm | Should -Be ''
+    }
+    It 'draws <scene> as recorded in <tier> at <width>x<height>' -ForEach @(
+        foreach ($scene in 'ask','answer','palette') {
+            foreach ($tier in 'unicode','ascii') {
+                @{ scene=$scene; tier=$tier; width=80; height=24 }
+                @{ scene=$scene; tier=$tier; width=120; height=30 }
+            }
+        }
+    ) {
+        $ctx.Capabilities.glyphs = $tier
+        $ctx.Capabilities.width = $width
+        $ctx.Capabilities.height = $height
+        Set-TestScene -Name $scene
+        $rows = @((Format-SwTuiFrame $state $ctx $width $height) -split '\r?\n' | ForEach-Object { $_.TrimEnd() })
+        $golden = [IO.File]::ReadAllLines("$PSScriptRoot/golden/tui-$scene-$tier-${width}x$height.txt")
+        $rows -join "`n" | Should -BeExactly ($golden -join "`n")
+    }
+}
+
+Describe 'Ask page worker' {
+    BeforeAll {
+        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive\ask"
+        $null = [IO.Directory]::CreateDirectory($work)
+        Enter-SwFixture
+        function Wait-TestAsk {
+            param($Job)
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($state.Busy -and $clock.ElapsedMilliseconds -lt 30000) {
+                Receive-SwTuiWork -Job $Job -State $state
+                Start-Sleep -Milliseconds 20
+            }
+            $state.Busy | Should -BeFalse
+        }
+        function Wait-TestFile {
+            param($Path)
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while (![IO.File]::Exists($Path) -and $clock.ElapsedMilliseconds -lt 30000) { Start-Sleep -Milliseconds 20 }
+            [IO.File]::Exists($Path) | Should -BeTrue
+        }
+        function Get-TestLeftover {
+            @(Get-Process | Where-Object { $_.Path -like "$work\agents\*" })
+            @([IO.Directory]::GetDirectories("$work\temp",'shellwave-*'))
+        }
+    }
+    AfterAll { Exit-SwFixture }
+    BeforeEach {
+        $env:SWFAKE_MODE = 'ok'
+        $env:SWFAKE_TEXT = ''
+        Get-ChildItem $env:SWFAKE_LOG | Remove-Item
+        $ctx = @{
+            Root=$root;Config=@{provider='direct'};Provider='direct'
+            Options=@{Manifest='';Yes=$false;WhatIf=$false;Quiet=$false;Json=$false;LogLevel='info';Scope='User'}
+            Capabilities=[pscustomobject]@{interactive=$true;canReadKey=$true;isRedirected=$false;isRemoting=$false
+                vt=$true;colorDepth='none';glyphs='ascii';width=80;height=24}
+        }
+        $script:state = New-SwTuiState -Context $ctx
+        $state.Project = $work
+        Send-TestKey Text '8'
+        # Opening the page looks for installed agents and starts none of them.
+        $job = Start-SwTuiWork -Context $ctx -State $state
+        $state.Request = ''
+        $state.Busy = $true
+        Wait-TestAsk -Job $job
+        @([IO.Directory]::GetFiles($env:SWFAKE_LOG)).Count | Should -Be 0
+        foreach ($c in 'PRIVATE_QUESTION?'.ToCharArray()) { Send-TestKey Text $c }
+    }
+    It 'shows the answer of <agent> with its time and conversation' -ForEach @(
+        @{agent='claude'},@{agent='codex'},@{agent='grok'},@{agent='opencode'}
+    ) {
+        $state.Ask.Agent = $agent
+        $env:SWFAKE_TEXT = "# Title`nPRIVATE_ANSWER"
+        Send-TestKey Enter
+        $job = Start-SwTuiWork -Context $ctx -State $state
+        $state.Request = ''
+        $state.Busy = $true
+        Wait-TestAsk -Job $job
+        $state.Ask.Problem | Should -Be ''
+        $state.Ask.Answer | Should -Be "# Title`nPRIVATE_ANSWER"
+        $state.Ask.Conversation | Should -Not -BeNullOrEmpty
+        $state.Ask.Folder | Should -Be $work
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match "$(Get-SwAgentLabel $agent) answered in .* s"
+        $frame | Should -Match 'c Continue'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\$agent.prompt.txt") | Should -Be 'PRIVATE_QUESTION?'
+        # The question and answer stay in memory.
+        $files = @([IO.Directory]::GetFiles($work,'*','AllDirectories') | Where-Object { $_ -match '\.(json|log|txt)$' -and $_ -notlike "$env:SWFAKE_LOG*" })
+        $files.Count | Should -BeGreaterThan 0
+        foreach ($file in $files) { [IO.File]::ReadAllText($file) | Should -Not -Match 'PRIVATE_' }
+        @(Get-TestLeftover).Count | Should -Be 0
+    }
+    It 'keeps the question and explains a <mode> failure without native text' -ForEach @(
+        @{mode='auth';text='not signed in'},@{mode='limit';text='usage limit'},@{mode='fail';text='did not finish'}
+    ) {
+        $env:SWFAKE_MODE = $mode
+        Send-TestKey Enter
+        $job = Start-SwTuiWork -Context $ctx -State $state
+        $state.Request = ''
+        $state.Busy = $true
+        Wait-TestAsk -Job $job
+        $state.Ask.Text | Should -Be 'PRIVATE_QUESTION?'
+        $state.Ask.Answer | Should -Be ''
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match $text
+        $frame | Should -Not -Match 'PRIVATE_NATIVE|example\.com'
+        $frame | Should -Match 'Enter Send'
+    }
+    It 'shows the running agent and ends its whole process tree on <key>' -ForEach @(
+        @{key='Escape';char=[char]0;closing=$false},@{key='Q';char='q';closing=$true}
+    ) {
+        $env:SWFAKE_MODE = 'tree'
+        $state.Ask.Agent = 'claude'
+        Send-TestKey Enter
+        $job = Start-SwTuiWork -Context $ctx -State $state
+        $state.Request = ''
+        $state.Busy = $true
+        Wait-TestFile "$env:SWFAKE_LOG\claude.child.txt"
+        Receive-SwTuiWork -Job $job -State $state
+        $state.Busy | Should -BeTrue
+        $state.Ask.Seconds = 12
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Asking Claude Code, 12 s'
+        $frame | Should -Match 'Esc to stop'
+        @(Get-TestLeftover).Count | Should -BeGreaterThan 2
+        Send-TestKey $key $char
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Stopping Claude Code'
+        Wait-TestAsk -Job $job
+        $state.CloseAfterWork | Should -Be $closing
+        $state.Ask.Running | Should -BeFalse
+        $state.Message | Should -Match '^Stopped'
+        $state.Ask.Text | Should -Be 'PRIVATE_QUESTION?'
+        @(Get-TestLeftover).Count | Should -Be 0
+    }
+    It 'leaves nothing behind when stopped <delay> ms after sending' -ForEach @(
+        foreach ($delay in 0,200,280,350,420,500,600) { @{ delay=$delay } }
+    ) {
+        # The stop can arrive while the agent process is being created.
+        $env:SWFAKE_MODE = 'slow'
+        $state.Ask.Agent = 'opencode'
+        Send-TestKey Enter
+        $job = Start-SwTuiWork -Context $ctx -State $state
+        $state.Request = ''
+        $state.Busy = $true
+        Start-Sleep -Milliseconds $delay
+        Send-TestKey Escape
+        Wait-TestAsk -Job $job
+        $state.Message | Should -Match '^Stopped'
+        @(Get-TestLeftover).Count | Should -Be 0
     }
 }

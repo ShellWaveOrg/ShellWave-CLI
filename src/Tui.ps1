@@ -2,7 +2,7 @@
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
     param($Context)
     @{
-        Tabs = @('Dashboard','Install','Update','Doctor','Config','Logs','Sessions')
+        Tabs = @('Dashboard','Install','Update','Doctor','Config','Logs','Sessions','Ask')
         Version = [string]$ExecutionContext.SessionState.Module.Version
         Capabilities = $Context.Capabilities
         Agents = @()
@@ -48,6 +48,17 @@
         Tick = 0
         Quit = $false
         CloseAfterWork = $false
+        # An open palette is a hashtable with Items, Filter, Index and Detail.
+        Palette = $null
+        # Passed to one session start, so an answer can continue there.
+        Conversation = ''
+        # Questions and answers stay here and are never written anywhere.
+        Ask = @{
+            Text = ''; Cursor = 0; Typing = $true; Agent = ''; Problem = ''
+            Running = $false; Stop = $false; Seconds = 0
+            Question = ''; Answer = ''; Note = ''; Offset = 0
+            AnswerAgent = ''; Conversation = ''; Folder = ''
+        }
     }
 }
 
@@ -66,7 +77,7 @@ function Get-SwTuiActivity {
     if ($State.Request -eq 'auth' -and $State.Action -eq 'status') { return "Checking the $(Get-SwAgentLabel $State.Target) account" }
     return @{
         auth='Finding coding agents'; session='Reading sessions'; status='Checking this PC'; stats='Checking this PC'
-        doctor='Running system checks'; config='Reading settings'; install='Installing'; update='Updating'
+        ask='Asking the agent'; doctor='Running system checks'; config='Reading settings'; install='Installing'; update='Updating'
     }[$State.Request]
 }
 
@@ -105,8 +116,19 @@ function Copy-SwTuiContext {
         $copy.Options.Cwd = $State.Project
         $copy.Options.Backend = $State.Backend
         if (!$copy.Options.Backend) { $copy.Options.Backend = 'auto' }
-        $copy.Options.Conversation = ''
+        $copy.Options.Conversation = if ($State.Action -eq 'start') { $State.Conversation } else { '' }
         $copy.Options.DeviceAuth = $false
+    }
+    if ($copy.Command -eq 'ask') {
+        # The dashboard only ever asks with read-only access.
+        $copy.Operands = [string[]]@($State.Ask.Text)
+        $copy.Input = ''
+        $copy.StartDirectory = $State.Project
+        $copy.Options.Cwd = $State.Project
+        $copy.Options.Agent = $State.Ask.Agent
+        $copy.Options.Edit = $false
+        $copy.Options.File = $copy.Options.Prompt = ''
+        $copy.Options.Timeout = 0
     }
     if ($copy.Command -in 'install','update') {
         $names = @('desktop','connect')
@@ -148,7 +170,7 @@ function Start-SwTuiWork {
             Invoke-SwCommand -Context $ctx
         }).AddArgument($copy).AddArgument($queue).AddArgument($PWD.Path)
         $handle = $worker.BeginInvoke()
-        @{ Worker = $worker; Handle = $handle; Queue = $queue; Command = $copy.Command }
+        @{ Worker = $worker; Handle = $handle; Queue = $queue; Command = $copy.Command; Stopping = $false; Clock = [Diagnostics.Stopwatch]::StartNew() }
     } catch {
         $worker.Dispose()
         throw
@@ -169,12 +191,46 @@ function Set-SwTuiSessionResult {
     $State.Request = 'session'
 }
 
+function Set-SwTuiAnswer {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Updates in-memory text only.')]
+    param($State,$Result)
+    $ask = $State.Ask
+    $State.Message = ''
+    $data = $Result.data
+    if ($Result.exitCode -or $data.status -ne 'answered') {
+        # Keep the question, so the user can send it again.
+        $ask.Problem = $Result.message
+        return
+    }
+    $ask.Question = $ask.Text
+    $ask.Answer = [string]$data.text
+    if ($ask.Answer.Length -gt 100000) {
+        $ask.Answer = $ask.Answer.Substring(0,100000) + "`n`nThe rest is not shown here. Use shellwave ask in a terminal for long answers."
+    }
+    # The dashboard has its own key for this part of the message.
+    $ask.Note = $Result.message -replace ' Continue with shellwave .*$',''
+    $ask.AnswerAgent = [string]$data.agent
+    $ask.Conversation = [string]$data.conversation
+    $ask.Folder = [string]$data.directory
+    $ask.Offset = 0
+    $ask.Typing = $false
+}
+
 function Receive-SwTuiWork {
     param($Job,$State)
     $eventData = $null
     while ($Job.Queue.TryDequeue([ref]$eventData)) {
         $State.Message = $eventData[0]
-        $State.Percent = $eventData[1]
+        $State.Percent = [Math]::Max(0,$eventData[1])
+    }
+    if ($State.Ask.Running) {
+        $State.Ask.Seconds = [int][Math]::Floor($Job.Clock.Elapsed.TotalSeconds)
+        if (($State.Ask.Stop -or $State.CloseAfterWork) -and !$Job.Stopping) {
+            # Stopping the worker runs its cleanup, which ends the agent and
+            # everything the agent started.
+            $Job.Stopping = $true
+            $null = $Job.Worker.BeginStop($null,$null)
+        }
     }
     if (!$Job.Handle.IsCompleted) { return }
     try {
@@ -183,6 +239,7 @@ function Receive-SwTuiWork {
         Show-SwTuiMessage -State $State -Text $result.message -Tone dim
         if ($result.exitCode -ne 0) { Show-SwTuiMessage -State $State -Text "Exit $($result.exitCode) - $($result.message)" }
         $data = $result.data
+        if ($Job.Command -eq 'ask') { Set-SwTuiAnswer -State $State -Result $result; return }
         if ($Job.Command -in 'auth','session' -and $State.Action -eq 'list') {
             # The dashboard keeps reading, so one failure never hides the rest.
             if ($State.Tab -eq 0) { $State.Request = @{ auth='session'; session='status' }[$Job.Command] }
@@ -221,7 +278,8 @@ function Receive-SwTuiWork {
                 $State.Herdr = [bool]$data.herdr
                 if (!$State.Herdr) { $State.Backend = 'foreground' }
                 elseif (!$State.Backend) { $State.Backend = 'herdr' }
-                $State.Request = 'session'
+                # The Ask page needs the agents only.
+                if ($State.Tab -eq 7) { $State.Message = '' } else { $State.Request = 'session' }
             }
             session {
                 if ($State.Action -ne 'list') {
@@ -300,10 +358,12 @@ function Receive-SwTuiWork {
         if ($Job.Command -in 'auth','session' -and $State.Action -eq 'list') {
             Clear-SwTuiInventory -State $State -Command $Job.Command -Reason $reason
         }
-        Show-SwTuiMessage -State $State -Text $reason
+        if ($Job.Stopping) { Show-SwTuiMessage -State $State -Text 'Stopped. The question is still here.' -Tone dim }
+        else { Show-SwTuiMessage -State $State -Text $reason }
     } finally {
         $Job.Worker.Dispose()
         $State.Busy = $false
+        $State.Ask.Running = $State.Ask.Stop = $false
         if ($null -ne $State.NextTab -and !$State.CloseAfterWork) {
             $key = $State.NextKey
             Open-SwTuiPage $State $State.NextTab
@@ -369,7 +429,11 @@ function Invoke-SwTuiSessionKey {
         $State.Target = $agent.agent
         if ($char -eq 's') { $State.Action = 'status'; $State.Request = 'auth' }
         elseif ($char -eq 'l') { $State.Confirm = 'login' }
-        else { $State.Confirm = 'start' }
+        else {
+            $State.Confirm = 'start'
+            # Only the Ask page adds a conversation to this key.
+            $State.Conversation = [string]$Key.Conversation
+        }
     } elseif ($State.Index -ge 0 -and $State.Index -lt $State.Sessions.Count) {
         $item = $State.Sessions[$State.Index]
         $State.Target = $item.id
@@ -431,7 +495,194 @@ function Open-SwTuiPage {
     if ($Tab -eq 6) { $State.Index = Find-SwTuiSession -State $State }
     $State.Message = ''
     $State.Action = 'list'
-    $State.Request = @('auth','','','doctor','config','logs','auth')[$Tab]
+    $State.Request = @('auth','','','doctor','config','logs','auth','')[$Tab]
+    if ($Tab -eq 7) {
+        # Finding agents only looks for their files. Nothing is started here.
+        if (!$State.Agents.Count) { $State.Request = 'auth' }
+        if (!$State.Ask.Answer) { $State.Ask.Typing = $true }
+    }
+}
+
+function Test-SwTuiReading {
+    param($State)
+    # Work that only reads this machine. The user may pick the next page meanwhile.
+    return $State.Tab -in 0,3 -or ($State.Tab -in 6,7 -and $State.Action -eq 'list' -and !$State.Ask.Running)
+}
+
+function Move-SwTuiPage {
+    param($State,[int]$Tab)
+    if (!$State.Busy) { Open-SwTuiPage -State $State -Tab $Tab }
+    elseif (Test-SwTuiReading -State $State) {
+        # Retain only the destination while inspecting this machine.
+        # Never buffer actions or carry a confirmation to another page.
+        $State.NextTab = $Tab
+        $State.NextKey = $null
+        $State.PendingSessionKey = $null
+    }
+}
+
+function Open-SwTuiPalette {
+    param($State)
+    # Take the list once, so it never moves under the selection.
+    if ($State.Ask.Running -or ($State.Busy -and !(Test-SwTuiReading -State $State))) { return }
+    $State.PendingSessionKey = $null
+    $State.Palette = @{ Items=@(Get-SwPaletteItem -State $State); Filter=''; Index=0; Detail=$null }
+}
+
+function Update-SwTuiPaletteKey {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only.')]
+    param($State,$Key)
+    $palette = $State.Palette
+    $code = [string]$Key.Key
+    if ($palette.Detail) {
+        if ($code -in 'Escape','Enter','Backspace') { $palette.Detail = $null }
+        return
+    }
+    if ($code -eq 'Escape' -or $Key.KeyChar -eq [char]16) { $State.Palette = $null; return }
+    $found = @(Select-SwPaletteItem -Palette $palette)
+    if ($code -eq 'UpArrow') { $palette.Index = [Math]::Max(0,$palette.Index - 1) }
+    elseif ($code -eq 'DownArrow') { $palette.Index = [Math]::Max(0,[Math]::Min($found.Count - 1,$palette.Index + 1)) }
+    elseif ($code -eq 'Backspace') {
+        if ($palette.Filter) { $palette.Filter = $palette.Filter.Substring(0,$palette.Filter.Length - 1) }
+        $palette.Index = 0
+    } elseif ($code -eq 'Enter') {
+        if (!$found.Count) { return }
+        $item = $found[$palette.Index]
+        if ($item.kind -eq 'command') { $palette.Detail = $item; return }
+        $State.Palette = $null
+        if ($item.kind -eq 'page') {
+            if ($item.tab -ne $State.Tab -or $null -ne $State.NextTab) { Move-SwTuiPage -State $State -Tab $item.tab }
+            if ($item.tab -eq 7) { $State.Ask.Typing = $true }
+            return
+        }
+        # Replay the page's own shortcut, so its checks and questions still apply.
+        $State.Ask.Typing = $false
+        Update-SwTuiKey -State $State -Key ([pscustomobject]@{ Key=$item.key; KeyChar=$item.char; Modifiers=0 })
+    } elseif (![char]::IsControl($Key.KeyChar) -and $palette.Filter.Length -lt 40) {
+        $palette.Filter += [string]$Key.KeyChar
+        $palette.Index = 0
+    }
+}
+
+function Add-SwTuiAskText {
+    param($State,[string]$Text)
+    $ask = $State.Ask
+    if ($ask.Text.Length + $Text.Length -gt 4000) {
+        Show-SwTuiMessage -State $State -Text 'A question here can have 4,000 characters. Put longer text in a file and use shellwave ask --file.'
+        return
+    }
+    $ask.Text = $ask.Text.Insert($ask.Cursor,$Text)
+    $ask.Cursor += $Text.Length
+}
+
+function Send-SwTuiQuestion {
+    param($State)
+    # The only place in the dashboard that sends a question to an agent.
+    if ($State.Busy) { return }
+    if (!$State.Ask.Text.Trim()) { Show-SwTuiMessage -State $State -Text 'Type a question first.'; return }
+    $agent = Get-SwAskAgent -State $State
+    if (!$agent) {
+        # The first read may have failed, or an agent may have been installed since.
+        $State.Action = 'list'
+        $State.Request = 'auth'
+        return
+    }
+    $State.Ask.Agent = $agent
+    $State.Ask.Problem = ''
+    $State.Ask.Seconds = 0
+    $State.Ask.Running = $true
+    $State.Request = 'ask'
+}
+
+function Update-SwTuiAskKey {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only.')]
+    param($State,$Key,[bool]$Pasted)
+    # Returns true when the Ask page used the key.
+    $ask = $State.Ask
+    $char = [string]$Key.KeyChar
+    $code = [string]$Key.Key
+    if ($ask.Running) {
+        if ($char -eq '?') { return $false }
+        if ($code -eq 'Escape') { $ask.Stop = $true }
+        elseif ($char -eq 'q') { $State.CloseAfterWork = $true }
+        return $true
+    }
+    if ($ask.Typing) {
+        # Escape first takes back a page chosen during a read.
+        if ($code -eq 'Escape' -and $null -ne $State.NextTab) { return $false }
+        # A pasted line break or tab is part of the text. It never sends or leaves.
+        if ($Pasted -and $code -in 'Enter','Tab') {
+            Add-SwTuiAskText -State $State -Text ' '
+            if (!$State.Message) { Show-SwTuiMessage -State $State -Text 'Review the pasted text, then press Enter to send it.' -Tone dim }
+            return $true
+        }
+        # Empty input leaves the arrows free to change page, as everywhere else.
+        if ($code -eq 'Tab' -or (!$ask.Text -and $code -in 'LeftArrow','RightArrow')) { return $false }
+        if (!$State.Busy) { $State.Message = '' }
+        # Never stop between the two halves of one character.
+        $before = $after = 0
+        if ($ask.Cursor) {
+            $before = 1
+            if ($ask.Cursor -gt 1 -and [char]::IsLowSurrogate($ask.Text[$ask.Cursor - 1])) { $before = 2 }
+        }
+        if ($ask.Cursor -lt $ask.Text.Length) {
+            $after = 1
+            if ($ask.Cursor + 1 -lt $ask.Text.Length -and [char]::IsHighSurrogate($ask.Text[$ask.Cursor])) { $after = 2 }
+        }
+        switch ($code) {
+            'Enter' { Send-SwTuiQuestion -State $State }
+            'Escape' { $ask.Typing = $false }
+            'LeftArrow' { $ask.Cursor -= $before }
+            'RightArrow' { $ask.Cursor += $after }
+            'Home' { $ask.Cursor = 0 }
+            'End' { $ask.Cursor = $ask.Text.Length }
+            'Backspace' { $ask.Cursor -= $before; $ask.Text = $ask.Text.Remove($ask.Cursor,$before) }
+            'Delete' { $ask.Text = $ask.Text.Remove($ask.Cursor,$after) }
+            { $_ -in 'UpArrow','DownArrow' } {
+                $names = @(Get-SwAskChoice -State $State | Where-Object { $_.installed } | ForEach-Object { $_.agent })
+                if ($names.Count) {
+                    $step = if ($code -eq 'UpArrow') { -1 } else { 1 }
+                    $next = [array]::IndexOf($names,(Get-SwAskAgent -State $State)) + $step
+                    $ask.Agent = $names[[Math]::Max(0,[Math]::Min($names.Count - 1,$next))]
+                }
+            }
+            default { if (![char]::IsControl($Key.KeyChar)) { Add-SwTuiAskText -State $State -Text $char } }
+        }
+        return $true
+    }
+    if ($code -eq 'Enter' -or $char -eq 'n') {
+        if ($char -eq 'n') { $ask.Text = ''; $ask.Cursor = 0; $ask.Problem = '' }
+        $ask.Typing = $true
+        $State.Message = ''
+        return $true
+    }
+    if ($State.Busy) { return $false }
+    if ($char -eq 'f') { $State.Action = 'list'; $State.Request = 'auth'; return $true }
+    if ($ask.Answer) {
+        if ($char -eq 'c' -and $ask.Conversation) {
+            # The session starts in the folder the answer is about, after the
+            # usual fresh inventory and confirmation.
+            $State.AgentName = $ask.AnswerAgent
+            $State.Project = $ask.Folder
+            Open-SwTuiPage -State $State -Tab 6
+            $State.PendingSessionKey = [pscustomobject]@{ Key='N'; KeyChar=[char]'n'; Modifiers=0; Conversation=$ask.Conversation }
+            return $true
+        }
+        $page = Get-SwAnswerRoom -Height $State.Capabilities.height
+        $last = [Math]::Max(0,@(Get-SwAnswerLine -Text $ask.Answer -Width (Get-SwTuiWidth -Width $State.Capabilities.width)).Count - $page)
+        $move = 0
+        if ($code -eq 'UpArrow' -or $char -eq 'k') { $move = -1 }
+        elseif ($code -eq 'DownArrow' -or $char -eq 'j') { $move = 1 }
+        elseif ($code -eq 'PageUp') { $move = 1 - $page }
+        elseif ($code -eq 'PageDown' -or $char -eq ' ') { $move = $page - 1 }
+        elseif ($code -eq 'Home') { $move = -$last }
+        elseif ($code -eq 'End') { $move = $last }
+        $ask.Offset = [Math]::Max(0,[Math]::Min($last,[Math]::Min($last,$ask.Offset) + $move))
+        if ($move) { return $true }
+    }
+    # Escape does nothing here. It may arrive just as an answer replaces the
+    # running view, and closing the dashboard would lose that answer.
+    return $char -notin '?','q' -and $char -notmatch '^[1-8]$' -and $code -notin 'Tab','LeftArrow','RightArrow'
 }
 
 function Move-SwTuiSelection {
@@ -452,30 +703,27 @@ function Move-SwTuiSelection {
 
 function Update-SwTuiKey {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
-    param($State,$Key)
+    param($State,$Key,[bool]$Pasted)
     $char = [string]$Key.KeyChar
     $code = [string]$Key.Key
     if ($Key.KeyChar -eq [char]3) {
         if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
         return
     }
-    $navigate = $char -match '^[1-7]$' -or $code -in 'Tab','RightArrow','LeftArrow'
-    if ($navigate -and !$State.Edit -and !$State.Confirm -and !$State.Help) {
-        $tab = $State.Tab
-        if ($null -ne $State.NextTab) { $tab = $State.NextTab }
-        $delta = 1
-        if ($code -eq 'LeftArrow' -or ($code -eq 'Tab' -and ($Key.Modifiers -band [ConsoleModifiers]::Shift))) { $delta = -1 }
-        if ($char -match '^[1-7]$') { $tab = [int]$char - 1 }
-        else { $tab = ($tab + $delta + $State.Tabs.Count) % $State.Tabs.Count }
-        if (!$State.Busy) { Open-SwTuiPage $State $tab }
-        elseif ($State.Tab -in 0,3 -or ($State.Tab -eq 6 -and $State.Action -eq 'list')) {
-            # Retain only the destination while inspecting this machine.
-            # Never buffer actions or carry a confirmation to another page.
-            $State.NextTab = $tab
-            $State.NextKey = $null
-            $State.PendingSessionKey = $null
+    if ($State.Palette) { Update-SwTuiPaletteKey -State $State -Key $Key; return }
+    if (!$State.Edit -and !$State.Confirm -and !$State.Help) {
+        $typing = $State.Tab -eq 7 -and $State.Ask.Typing
+        if ($Key.KeyChar -eq [char]16 -or ($char -eq ':' -and !$typing)) { Open-SwTuiPalette -State $State; return }
+        if ($State.Tab -eq 7 -and (Update-SwTuiAskKey -State $State -Key $Key -Pasted $Pasted)) { return }
+        if ($char -match '^[1-8]$') { Move-SwTuiPage -State $State -Tab ([int]$char - 1); return }
+        if ($code -in 'Tab','RightArrow','LeftArrow') {
+            $tab = $State.Tab
+            if ($null -ne $State.NextTab) { $tab = $State.NextTab }
+            $delta = 1
+            if ($code -eq 'LeftArrow' -or ($code -eq 'Tab' -and ($Key.Modifiers -band [ConsoleModifiers]::Shift))) { $delta = -1 }
+            Move-SwTuiPage -State $State -Tab (($tab + $delta + $State.Tabs.Count) % $State.Tabs.Count)
+            return
         }
-        return
     }
     if ($State.Busy) {
         if ($char -eq '?') { $State.Help = !$State.Help; $State.PendingSessionKey = $null }
@@ -722,7 +970,16 @@ function Start-SwTui {
                         if ($state.Busy) { $state.CloseAfterWork = $true } else { break }
                     }
                 } else {
-                    Update-SwTuiKey $state $key
+                    # Read a paste in one go, and tell its line breaks from a
+                    # real Enter by the keys that arrive around it.
+                    $waiting = [Console]::KeyAvailable
+                    Update-SwTuiKey -State $state -Key $key -Pasted $waiting
+                    while ($waiting -and $state.Tab -eq 7 -and $state.Ask.Typing -and !$state.Request -and
+                        !$state.Quit -and !$state.Palette) {
+                        $key = [Console]::ReadKey($true)
+                        Update-SwTuiKey -State $state -Key $key -Pasted $true
+                        $waiting = [Console]::KeyAvailable
+                    }
                     $dirty = $true
                 }
             } else { Start-Sleep -Milliseconds 25 }
