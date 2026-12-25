@@ -95,7 +95,9 @@ shellwave shell-init > "$env:LOCALAPPDATA\ShellWave\cli\shell-init.ps1"
 . "$env:LOCALAPPDATA\ShellWave\cli\shell-init.ps1"
 ```
 
-Tab then completes commands, actions, options, agents and saved prompt names without starting a program.
+Tab then completes commands, actions, options, agents and saved prompt names without starting a program. For options, type two dashes first. After a single dash, PowerShell offers its own options.
+
+PowerShell keeps words such as `-v` and `-ErrorAction` for itself, so ShellWave refuses them in a question. Put the question between quotes.
 
 The script also defines a `shellwave` function that starts ShellWave without Command Prompt, so quoted text arrives unchanged. Keep text with a comma in quotes. To call the program itself, use `shellwave.cmd`.
 
@@ -192,7 +194,7 @@ shellwave worktree remove fix-login --yes
 
 `session start AGENT --worktree NAME` starts the agent at the top of that worktree and creates it first if it is missing. `--cwd` selects the project. A repeated `--request-id` returns the first session and creates nothing. A conversation belongs to the folder it started in, so `--conversation` works only with a worktree that exists.
 
-`worktree list` shows the worktrees of the project, including those ShellWave does not manage. ShellWave manages a worktree when it is in the folder above and its `shellwave/NAME` branch exists. `merged` means the main folder has all its commits. With `--json`, `data.worktrees` lists `name`, `path`, `branch`, `head`, `main`, `managed`, `missing`, `locked`, `incomplete`, `dirty` and `merged`. A value Git cannot give is null.
+`worktree list` shows the worktrees of the project, including those ShellWave does not manage. ShellWave manages a worktree when it is in the folder above and its `shellwave/NAME` branch exists. `merged` means the main folder has all its commits. With `--json`, `data.worktrees` lists `name`, `path`, `branch`, `head`, `main`, `managed`, `missing`, `locked`, `incomplete`, `dirty` and `merged`. A value Git cannot give is null. If the project has its own Git filter, `dirty` can be null too, because ShellWave does not run that filter and cannot compare those files.
 
 `worktree remove NAME --yes` deletes only the folder. The branch and its commits stay, and the result tells you how to delete them. ShellWave refuses to remove a worktree that:
 

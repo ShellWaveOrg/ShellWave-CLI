@@ -209,6 +209,15 @@
             (Invoke-SwTestCommand -Words 'commit-message' -Directory $repo).exitCode | Should -Be 0
             [IO.File]::Exists("$work\ran.txt") | Should -BeFalse
             Get-Prompt | Should -Match '\nfirst\n'
+            # Git accepts a filter without a name.
+            Set-TestFile "$repo\.gitattributes" "*.md filter=`n"
+            [IO.File]::AppendAllText("$repo\.git\config","[filter `"`"]`n`tclean = $evil`n`trequired = true`n")
+            [IO.File]::SetLastWriteTimeUtc("$repo\readme.md",[datetime]::UtcNow.AddMinutes(5))
+            (Invoke-SwTestCommand -Words 'review' -Directory $repo).exitCode | Should -Be 0
+            [IO.File]::Exists("$work\ran.txt") | Should -BeFalse
+            # The same comparison without ShellWave shows that the filter would have run.
+            $null = Invoke-SwGit -Arguments 'diff','--no-ext-diff','--no-textconv','--numstat' -Directory $repo
+            [IO.File]::Exists("$work\ran.txt") | Should -BeTrue
             $null = Invoke-TestGit $repo 'config','filter.a=b.clean',$evil
             (Invoke-SwTestCommand -Words 'review' -Directory $repo).exitCode | Should -Be 3
         }

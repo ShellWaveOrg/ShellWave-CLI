@@ -61,6 +61,9 @@ try {
             $env:PSModulePath = @($env:PSModulePath -split ';' |
                 Where-Object { ![IO.File]::Exists("$_\..\pwsh.dll") }) -join ';'
         }
+        # Windows PowerShell cannot start in a folder with square brackets in its name. It uses its own folder instead.
+        $folder = [Environment]::CurrentDirectory
+        if ((Get-Location).ProviderPath -ne $folder) { Set-Location -LiteralPath $folder -ErrorAction Ignore }
         Import-Module -Name $manifestPath -ErrorAction Stop
         $code = Invoke-SwCli -Arguments $args -Root $cliRoot
     }

@@ -62,6 +62,13 @@
         @{name='escaped quotes in JSON';text='{"Cookie":"sid=\"a\"; b=c","x":1}';keep='{"Cookie":"*","x":1}'}
         @{name='a header in escaped JSON';text='{\"Cookie\":\"sid=\\\"a\\\"; b\",\"x\":1}';keep='{\"Cookie\":\"*\",\"x\":1}'}
         @{name='a header inside a JSON message';text='{"msg":"sent Cookie: sid=a; b=c","status":500}';keep='{"msg":"sent Cookie: *","status":500}'}
+        @{name='a header set by name';text='$headers["Authorization"] = "Basic aW52"';keep='$headers["Authorization"] = "*"'}
+        @{name='a header set by name in single quotes';text="h['Cookie']='sid=a; b=c' # x";keep="h['Cookie']='*' # x"}
+        @{name='a header added as two values';text='$h.Add("Authorization", "Basic aW52ZW50ZWQ=")';keep='$h.Add("Authorization", "*")'}
+        @{name='a password set by name';text='$c["Password"] = "two words"; $x';keep='$c["Password"] = *; $x'}
+        @{name='a key set by name';text='os.environ["API_KEY"] = "abc"';keep='os.environ["API_KEY"] = *'}
+        @{name='a password added as two values';text="d.Add('password', 'abc')";keep="d.Add('password', *)"}
+        @{name='a token set by name';text='$env["GITHUB_TOKEN"] = "abc12345"';keep='$env["GITHUB_TOKEN"] = "*"'}
         @{name='a connection string';text='Server=db;User Id=sa;Pwd=p@ss,1;Timeout=5';keep='Server=db;User Id=sa;Pwd=*;Timeout=5'}
         @{name='an environment line';text='DB_PASSWORD=hunter2';keep='DB_PASSWORD=*'}
         @{name='a JSON value';text='{"password": "a \"b\" c", "x": 1}';keep='{"password": *, "x": 1}'}
@@ -95,6 +102,7 @@
         @{text='GET http://localhost:3000/@vite/client 404'}
         @{text='Login failed for user ''sa''. password=""'}
         @{text='Tests pass: 12, fail: 1'}
+        @{text='Expected ] after "cookie"], got ;'}
         @{text='Connect-Thing -Password $password'}
     ) {
         param($text)
@@ -316,6 +324,42 @@ Describe 'Profile script' {
         Get-Sent | Should -BeNullOrEmpty
     }
 
+    It 'keeps -- wherever it is in the statement' {
+        foreach ($case in @(
+            @('shellwave ask --agent codex `<n>  -- why --edit',"ask`n--agent`ncodex`n--`nwhy`n--edit"),
+            @('if ($true) { foreach ($i in 1) { $null = 5; shellwave ask `<n> `<n> -- "$(1 + 1)" -v } }',"ask`n--`n2`n-v"),
+            @('$l = "a","b"; $null = "x" |<n> shellwave ask @l -- c',"ask`na`nb`n--`nc"),
+            @('$l = "a","b"; shellwave ask -- @l',"ask`n--`na`nb"),
+            @('$null = shellwave ask x -- "a -- b"; $null = 1 # -- y',"ask`nx`n--`na -- b")
+        )) {
+            foreach ($break in "`n","`r`n") {
+                $null = Invoke-InShell $case[0].Replace('<n>',$break)
+                Get-Sent | Should -BeExactly $case[1]
+            }
+        }
+        Remove-Item "$env:SWFAKE_LOG\*"
+        { Invoke-InShell '$l = "a","b"; shellwave ask @l -- @l' } | Should -Throw '*cannot tell which words follow --*'
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'refuses a word PowerShell takes for itself: <line>' -TestCases @(
+        @{line='shellwave -v';word='-v'}
+        @{line='shellwave ask why does git commit -v fail';word='-v'}
+        @{line='shellwave ask a -i b';word='-i'}
+        @{line='shellwave ask a -ErrorAction Continue';word='-ErrorAction'}
+    ) {
+        param($line,$word)
+        Remove-Item "$env:SWFAKE_LOG\*"
+        { Invoke-InShell $line } | Should -Throw "PowerShell takes $word as its own option*"
+        Invoke-InShell '$LASTEXITCODE' | Should -Be 2
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'leaves other words with one dash to ShellWave' {
+        $null = Invoke-InShell '$PSDefaultParameterValues = @{"*:ErrorAction"="Continue"}; try { shellwave ask -x -name:value "-v" } finally { $PSDefaultParameterValues = @{} }'
+        Get-Sent | Should -BeExactly "ask`n-x`n-name`nvalue`n-v"
+    }
+
     It 'finds a Scoop install, and works through shellwave.cmd or fails clearly when the files are gone' {
         $path = $env:PATH
         try {
@@ -350,6 +394,18 @@ Describe 'Profile script' {
         $null = Invoke-InShell 'cmd /c "exit 3"'
         $null = Invoke-InShell 'explain-last'
         Get-Sent prompt | Should -Match "Command line: Test-Broken # $snow\s*\z"
+        "$($runner.Streams.Warning)" | Should -Match 'not from your latest command'
+    }
+
+    It 'names the command of an error Windows PowerShell does not number' {
+        $null = Invoke-InShell '$Error.Clear()'
+        $runner.Commands.Clear()
+        try { $null = $runner.AddScript('[int]::Parse("zz")').Invoke($null,$typing) } catch { $null = $_ }
+        $null = Invoke-InShell 'explain-last'
+        Get-Sent prompt | Should -Match 'Command line: \[int\]::Parse\("zz"\)\s*\z'
+        $runner.Streams.Warning | Should -BeNullOrEmpty
+        $null = Invoke-InShell 'cmd /c "exit 3"'
+        $null = Invoke-InShell 'explain-last'
         "$($runner.Streams.Warning)" | Should -Match 'not from your latest command'
     }
 

@@ -9,7 +9,9 @@ function Get-SwRedactionRule {
     # A parser error can say "Unexpected token: StringLiteral", so a bare word is not a token.
     $opaque = '(?:(?=[^\s"'']*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})'
     $header = '(?:authorization|cookie)'
-    $equals = '[ \t]*[:=][ \t]*'
+    # A quoted name can also be a key in brackets or the first of two values: h["Cookie"] = "x" and h.Add("Cookie", "x").
+    $equals = '(?:(?<=["''])(?:\][ \t]*[:=]|,)|[ \t]*[:=])[ \t]*'
+    $assign = '(?:(?:(?<=["''])\])?[ \t]*[:=]{1,2}>?[ \t]*|>|(?<=["'']),[ \t]*)'
     $first = '(?!\[removed-by-)[^\s"''\\]'
     $keyBlock = 'PRIVATE KEY(?: BLOCK)?-----'
     @(
@@ -30,8 +32,8 @@ function Get-SwRedactionRule {
         "(?i)(\bbearer[ \t]+)$opaque"
         "(?i)((?<![\w-])--?[a-z-]{0,30}(?:password|passwd|passphrase|pwd|secret|token|api-?key)[ \t]+|ConvertTo-SecureString[ \t]+(?:-String[ \t]+)?)(?![-`$(])$value"
         ('(?i)((?:password|passwd|passphrase|(?<=_)pass|pwd|secret|(?:api|access|account|private|signing|encryption|subscription)[ _-]?key)' +
-            "(?:[_-]?(?:key|value|text|hash))?\\?[`"']?(?:[ \t]*[:=]{1,2}>?[ \t]*|>))$value")
-        "(?i)(token\\?[`"']?(?:[ \t]*[:=]{1,2}>?[ \t]*|>)\\?[`"']?)$opaque"
+            "(?:[_-]?(?:key|value|text|hash))?\\?[`"']?$assign)$value")
+        "(?i)(token\\?[`"']?$assign\\?[`"']?)$opaque"
     )
 }
 
@@ -214,14 +216,42 @@ function shellwave {
     end {
         $list = [Collections.Generic.List[object]]::new()
         if ($null -ne $Words) { $list.AddRange($Words) }
-        # PowerShell takes a bare -- away from a function. Put it back, because text can follow it.
-        $line = $MyInvocation.Line
-        if ($line -match '\s--\s' -and $MyInvocation.OffsetInLine -gt 0) {
-            $tree = [Management.Automation.Language.Parser]::ParseInput($line.Substring($MyInvocation.OffsetInLine - 1), [ref]$null, [ref]$null)
-            $call = $tree.Find({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)
-            $typed = @(if ($call) { $call.CommandElements | ForEach-Object { $_.Extent.Text } })
-            $at = [Array]::IndexOf($typed, '--')
-            if ($at -gt 0 -and $at -le $list.Count + 1 -and !($typed[0..$at] -match '^@\w')) { $list.Insert($at - 1, '--') }
+        # PowerShell takes a bare -- away from a function, and words such as -v that are short for its own options.
+        # Read the statement as it was typed, which can span lines, to put -- back and refuse the others.
+        # Only newer PowerShell versions show the whole statement openly. Line holds just the first line.
+        $text = ''
+        $place = $MyInvocation.GetType().GetProperty('ScriptPosition', [Reflection.BindingFlags]'Instance,NonPublic')
+        if ($place) { $text = $place.GetValue($MyInvocation) | ForEach-Object { $_.Text } }
+        if (!$text -and $MyInvocation.OffsetInLine -gt 0) { $text = $MyInvocation.Line.Substring($MyInvocation.OffsetInLine - 1) }
+        $tree = [Management.Automation.Language.Parser]::ParseInput("$text", [ref]$null, [ref]$null)
+        $call = $tree.Find({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)
+        $typed = @(if ($call) { $call.CommandElements | Select-Object -Skip 1 })
+        $marks = @($typed | ForEach-Object { $_.Extent.Text })
+        $at = [Array]::IndexOf($marks, '--')
+        $before = @(if ($at -ge 0) { $typed | Select-Object -First $at } else { $typed })
+        $problem = ''
+        foreach ($item in $before) {
+            if ($item -isnot [Management.Automation.Language.CommandParameterAst] -or $item.Extent.Text.StartsWith('--')) { continue }
+            if (!($list | Where-Object { $_ -is [string] -and $_.TrimEnd(':') -eq "-$($item.ParameterName)" })) {
+                $problem = "PowerShell takes $($item.Extent.Text) as its own option. Put the text between quotes, or run shellwave help for the options."
+            }
+        }
+        if ($at -ge 0) {
+            $index = 0
+            # PowerShell passes -name:value as two words.
+            foreach ($item in $before) { $index += 1 + [int]($item -is [Management.Automation.Language.CommandParameterAst] -and $null -ne $item.Argument) }
+            if ($marks[0..$at] -match '^@\w') {
+                # A list can hold any number of words, so count from the end.
+                $index = $list.Count - ($typed.Count - $at - 1)
+                if ($marks[$at..($typed.Count - 1)] -match '^@\w') { $index = -1 }
+            }
+            if ($index -ge 0 -and $index -le $list.Count) { $list.Insert($index, '--') }
+            else { $problem = 'ShellWave cannot tell which words follow --. Put them in one text between quotes.' }
+        }
+        if ($problem) {
+            $global:LASTEXITCODE = 2
+            $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([ArgumentException]::new($problem), 'ShellWaveWords', 'InvalidArgument', $null))
+            return
         }
         $list = @($list | ForEach-Object { $_ })
 
@@ -287,17 +317,23 @@ function Invoke-ShellWaveExplain {
     if ($last -is [Management.Automation.IContainsErrorRecord]) { $last = $last.ErrorRecord }
     $report = @("PowerShell $($PSVersionTable.PSVersion)", "Error: $last")
     $id = 0
+    $line = ''
     if ($last -is [Management.Automation.ErrorRecord]) {
         $report += "Category: $($last.CategoryInfo)", "Error ID: $($last.FullyQualifiedErrorId)"
         if ($last.InvocationInfo) {
             $report += "Position: $($last.InvocationInfo.PositionMessage)"
             $id = $last.InvocationInfo.HistoryId
+            $line = "$($last.InvocationInfo.Line)".Trim()
         }
         if ($last.ScriptStackTrace) { $report += "Script stack trace:`n$($last.ScriptStackTrace)" }
     }
     # A program can fail later without leaving an error here, so name only the command behind this error.
-    if ($id -gt 0) {
-        $history = @(Get-History)
+    $history = @(Get-History)
+    if ($id -le 0 -and $line) {
+        # Windows PowerShell does not number every error. Look for the command by its text.
+        $history | Where-Object { $_.CommandLine.Contains($line) -and $_.CommandLine -notmatch '^\s*(explain-last|Invoke-ShellWaveExplain)\b' } | ForEach-Object { $id = $_.Id }
+    }
+    if ($history.Count) {
         $history | Where-Object { $_.Id -eq $id } | ForEach-Object { $report += "Command line: $($_.CommandLine)" }
         if ($history | Where-Object { $_.Id -gt $id -and $_.CommandLine -notmatch '^\s*(explain-last|Invoke-ShellWaveExplain)\b' }) {
             Write-Warning 'This is the last PowerShell error, but it is not from your latest command. To explain a program such as npm, pipe its output to shellwave explain.'
