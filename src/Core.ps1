@@ -65,6 +65,8 @@ ShellWave CLI
       [--worktree NAME] [--request-id KEY]
   shellwave session list | attach ID | resume ID [--conversation PROVIDER_ID]
   shellwave session stop ID --yes | forget ID --yes
+  shellwave session rename ID NAME | note ID TEXT | find TEXT
+  shellwave session read ID [--lines N] | send ID TEXT | wait ID [--timeout S] [--notify]
   Agents: claude codex grok opencode hermes goose
   shellwave self-update | version | help
 
@@ -106,6 +108,8 @@ function Format-SwSummary {
     if ($Result.command -eq 'version' -and $Capabilities.interactive) {
         Get-SwBanner -Capabilities $Capabilities
     }
+    # Terminal text stands alone on stdout, so it can go to a file or another command.
+    if ($Result.command -eq 'session' -and $data.text) { return $data.text }
     $spec = Get-SwCommandSpec -Name $Result.command
     if ($spec) {
         if ($Result.exitCode -in 0,4) { return & $spec.format $Result $Capabilities }
@@ -127,6 +131,8 @@ function Format-SwSummary {
     }
     foreach ($row in $data.sessions) {
         Format-SwText "$($row.id)  $($row.agent)  $($row.backend)  $($row.state)  $($row.activity)  $($row.cwd)" heading $Capabilities
+        if ($row.name) { Format-SwText "    Name  $($row.name)" dim $Capabilities }
+        if ($row.note) { Format-SwText "    Note  $($row.note)" dim $Capabilities }
     }
     foreach ($item in $data.components) {
         $state = 'warn'
@@ -218,9 +224,9 @@ function Invoke-SwCli {
             $result = Invoke-SwCommand -Context $ctx
         } catch {
             $result = ConvertTo-SwFailure $name $_.Exception.Message
-            # Words of a question must not reach the log, even known ones.
+            # Words of a question or session text must not reach the log, even known ones.
             $logged = $Arguments
-            if ($Arguments | Where-Object { $_ -and (Get-SwCommandSpec -Name $_) }) { $logged = @() }
+            if ($Arguments | Where-Object { $_ -and ($_ -eq 'session' -or (Get-SwCommandSpec -Name $_)) }) { $logged = @() }
             Write-SwLog -Event end -Fields @{command=$name;arguments=$logged;exitCode=$result.exitCode} -Level error
         }
         if ($json) {

@@ -178,15 +178,18 @@ function Protect-SwHerdrEnvironment {
 }
 
 function Invoke-SwHerdr {
-    param($Server,[string[]]$Words)
+    param($Server,[string[]]$Words,[switch]$Raw,[int]$TimeoutSeconds=8)
+    # Raw returns {exitCode,stdout,stderr,timedOut,overflow} for replies that are text or carry an error code.
     if ($Server.name -cnotmatch '^sw-[a-f0-9]{16}\z') { throw '3: Invalid Herdr identity.' }
     $exe = Resolve-SwAgent -Agent herdr
     if (!$exe) { throw '3: Install Herdr to manage this session.' }
     $info = Get-SwProcessInfo -Path $exe -Arguments (@('--session',$Server.name) + $Words) -Directory ([Environment]::GetFolderPath('UserProfile'))
     Protect-SwHerdrEnvironment $info
     $image = Open-SwAgentImage -Path $exe
-    try { Invoke-SwBackgroundProcess -Info $info }
-    finally { $image.Dispose() }
+    try {
+        if ($Raw) { return Invoke-SwCapture -Info $info -TimeoutSeconds $TimeoutSeconds -Limit 2MB }
+        Invoke-SwBackgroundProcess -Info $info
+    } finally { $image.Dispose() }
 }
 
 function Test-SwHerdrServer {
