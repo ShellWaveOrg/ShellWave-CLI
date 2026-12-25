@@ -25,19 +25,9 @@
         function Get-TestReply { param($Out='',$Err='',[int]$Code=0) [pscustomobject]@{exitCode=$Code;timedOut=$false;overflow=$false;stdout=$Out;stderr=$Err} }
         function Test-LockFree {
             # A second lock attempt fails while the command under test still holds one.
-            try { (Enter-SwSessionLock $file).Dispose(); $true } catch { $false }
+            # Enter-SwSessionLock would keep trying for four seconds.
+            try { [IO.File]::Open("$file.lock",'OpenOrCreate','Write','None').Dispose(); $true } catch { $false }
         }
-    }
-    AfterAll { Exit-SwFixture }
-    BeforeEach {
-        Write-TestRegistry
-        $script:status = @('idle')
-        $script:label = 'claude'
-        $script:screen = "ready`n> "
-        $script:prompt = Get-TestReply -Out '{"id":"cli","result":{"type":"agent_prompted","agent":{"terminal_id":"term_one"}}}'
-        $script:sent = @()
-        $script:reads = @()
-        $script:order = @()
         Mock Start-Sleep {}
         Mock Test-SwHerdrServer { $true }
         Mock Invoke-SwHerdr {
@@ -57,6 +47,17 @@
                 'prompt' { $script:sent += ,$Words; $script:status = @($script:after); $script:lockFree = Test-LockFree; $script:prompt }
             }
         }
+    }
+    AfterAll { Exit-SwFixture }
+    BeforeEach {
+        Write-TestRegistry
+        $script:status = @('idle')
+        $script:label = 'claude'
+        $script:screen = "ready`n> "
+        $script:prompt = Get-TestReply -Out '{"id":"cli","result":{"type":"agent_prompted","agent":{"terminal_id":"term_one"}}}'
+        $script:sent = @()
+        $script:reads = @()
+        $script:order = @()
         $script:terminal = 'term_one'
         $script:after = 'working'
         $script:lockFree = $null
@@ -249,10 +250,22 @@
             (Invoke-Tool send,$one,hello).message | Should -Match 'cannot tell'
             $sent.Count | Should -Be 0
         }
-        It 'never answers a question that Herdr reported as idle: <_>' -ForEach 'Continue? (y/n)','Overwrite [Y/n]',"Do you trust this folder?`n $([char]0x276f) 1. Yes, proceed`n   2. No","Permission required`n Allow once  Reject",'Press Enter to confirm' {
+        It 'never answers a question that Herdr reported as idle: <_>' -ForEach 'Continue? (y/n)','Overwrite [Y/n]',"Do you trust this folder?`n $([char]0x276f) 1. Yes, proceed`n   2. No","Permission required`n Allow once  Reject",'Press Enter to confirm',"  1. Yes`n     Run it now`n$([char]0x2502) > 2. No" {
             $script:screen = "$_`n"
-            (Invoke-Tool send,$one,yes).message | Should -Match 'waiting for your answer'
+            (Invoke-Tool send,$one,yes).message | Should -Match 'may be waiting for your answer.*session read'
             $sent.Count | Should -Be 0
+        }
+        It 'sends when an earlier numbered message is still on the screen' {
+            $script:screen = "$([char]0x276f) 1. Fix the tests 2. push`n  I fixed them:`n  1. First`n  2. Second`n> "
+            (Invoke-Tool send,$one,thanks).exitCode | Should -Be 0
+            $sent.Count | Should -Be 1
+        }
+        It 'says when the agent has already finished, but not after an earlier done' {
+            $script:after = 'done'
+            (Invoke-Tool send,$one,hello).message | Should -Match 'It has finished\. Run shellwave session read'
+            Mock Wait-SwSessionActivity { [pscustomobject]@{activity='done';found=$false;seconds=5} }
+            $script:status = @('done')
+            (Invoke-Tool send,$one,hello).message | Should -Match 'No activity seen yet'
         }
         It 'does not mistake an old answer or a plain prompt for a question' {
             Test-SwSessionQuestion "Done.`n1. First`n2. Second`n> " | Should -BeFalse
@@ -341,6 +354,13 @@
             $wait = Wait-SwSessionActivity -Record $db.sessions[0] -Database $db -Until idle -TimeoutSeconds 0
             $wait.found | Should -BeFalse
             $wait.activity | Should -Be working
+        }
+        It 'refuses Goose at once, because Herdr does not report its state' {
+            Write-TestRegistry @{$one=@{agent='goose'}}
+            $result = Invoke-Tool wait,$one
+            $result.exitCode | Should -Be 2
+            $result.message | Should -Match "cannot tell when Goose is finished\. Run shellwave session read $one"
+            Should -Invoke Invoke-SwHerdr -Times 0
         }
         It 'previews without waiting' {
             $script:status = @('working')

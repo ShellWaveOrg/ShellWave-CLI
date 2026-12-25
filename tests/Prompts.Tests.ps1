@@ -1,6 +1,6 @@
 ﻿Describe 'Saved prompts' {
     BeforeAll {
-        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
+        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive" -KeepGitPath
         Enter-SwFixture
         $personal = Get-SwDataPath prompts
         $project = "$work\repo"

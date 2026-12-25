@@ -1,6 +1,6 @@
 ﻿Describe 'Context command' {
     BeforeAll {
-        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
+        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive" -KeepGitPath
         Enter-SwFixture
         foreach ($name in 'CLAUDE_CONFIG_DIR','CODEX_HOME','GROK_HOME','OPENCODE_CONFIG_DIR','XDG_CONFIG_HOME') { [Environment]::SetEnvironmentVariable($name,$null) }
         # The real home folder and the folders above the test must never be read.
@@ -263,6 +263,18 @@ command = "not a command"
         $agent.warnings | Should -Contain '.claude\skills holds links or online-only files (1). ShellWave did not follow them.'
         [IO.Directory]::Delete("$work\home\.claude")
         [IO.Directory]::Delete("$work\repo\.claude\skills\linked")
+    }
+
+    It 'finds a link without looking behind it' {
+        # With the target gone, only a check of the link itself can report it.
+        $null = [IO.Directory]::CreateDirectory("$work\target")
+        $null = New-Item -ItemType Junction -Path "$work\repo\.claude" -Target "$work\target"
+        [IO.Directory]::Delete("$work\target")
+        try {
+            foreach ($agent in 'claude','grok') {
+                (Get-TestAgent $agent).warnings | Should -Contain '.claude is a link or an online-only file. ShellWave did not follow it.'
+            }
+        } finally { [IO.Directory]::Delete("$work\repo\.claude") }
     }
 
     It 'stops at 500 entries' {

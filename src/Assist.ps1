@@ -46,6 +46,15 @@ namespace ShellWave {
             if (job != IntPtr.Zero) { CloseHandle(job); job = IntPtr.Zero; }
         }
     }
+    // Grows as needed, but never past its limit.
+    public class BoundedStream : System.IO.MemoryStream {
+        private readonly int limit;
+        public BoundedStream(int limit) { this.limit = limit; }
+        public override void Write(byte[] buffer, int offset, int count) {
+            if (Length + count > limit) throw new NotSupportedException("The output is too large.");
+            base.Write(buffer, offset, count);
+        }
+    }
 }
 '@
 }
@@ -61,11 +70,9 @@ function Start-SwCapture {
     $Info.RedirectStandardInput = $Info.RedirectStandardOutput = $Info.RedirectStandardError = $true
     $capture = @{
         job=[ShellWave.ChildJob]::new(); child=$null; clock=[Diagnostics.Stopwatch]::StartNew(); timeout=$TimeoutSeconds
-        out=[IO.MemoryStream]::new([byte[]]::new($Limit),$true); err=[IO.MemoryStream]::new([byte[]]::new([Math]::Min($Limit,4MB)),$true)
+        out=[ShellWave.BoundedStream]::new($Limit); err=[ShellWave.BoundedStream]::new([Math]::Min($Limit,4MB))
         outTask=$null; errTask=$null; inTask=$null; stdin=$null; result=$null
     }
-    $capture.out.SetLength(0)
-    $capture.err.SetLength(0)
     $Owner.capture = $capture
     # .NET Framework copies the console's input encoding, including its byte order mark, into the pipe.
     try { if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } }

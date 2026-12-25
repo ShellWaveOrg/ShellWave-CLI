@@ -87,18 +87,23 @@ function Add-SwContextWarning {
 function Get-SwContextItem {
     param($Row,[string]$Path)
     # File or folder information, or nothing. A link can lead anywhere and an online-only
-    # file would be downloaded, so report those and stop.
-    if (![IO.File]::Exists($Path) -and ![IO.Directory]::Exists($Path)) { return }
+    # file would be downloaded, so report those and stop. Check from the top down, because
+    # even asking whether a file exists behind a link can contact another computer.
+    $parts = [Collections.Generic.Stack[string]]::new()
     try {
-        for ($node = $Path; $node -and !$Row.view.known.Contains($node); $node = [IO.Path]::GetDirectoryName($node)) {
-            if ([int][IO.File]::GetAttributes($node) -band 0x441440) {
+        for ($node = $Path; $node -and !$Row.view.known.Contains($node); $node = [IO.Path]::GetDirectoryName($node)) { $parts.Push($node) }
+        foreach ($node in $parts) {
+            # A missing file or folder has the attributes -1.
+            $flags = [int][IO.FileInfo]::new($node).Attributes
+            if ($flags -eq -1) { return }
+            if ($flags -band 0x441440) {
                 $Row.linked = $true
                 Add-SwContextWarning $Row "$(Get-SwContextLabel $Row.view $node) is a link or an online-only file. ShellWave did not follow it."
                 return
             }
         }
         if ([IO.Directory]::Exists($Path)) { return [IO.DirectoryInfo]::new($Path) }
-        return [IO.FileInfo]::new($Path)
+        if ([IO.File]::Exists($Path)) { return [IO.FileInfo]::new($Path) }
     } catch { Add-SwContextWarning $Row "$(Get-SwContextLabel $Row.view $Path) could not be read." }
 }
 

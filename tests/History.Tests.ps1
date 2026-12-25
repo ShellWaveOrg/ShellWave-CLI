@@ -69,6 +69,8 @@
     }
 
     It 'never throws when the record cannot be written' {
+        # The file stays locked here, so waiting between the attempts changes nothing.
+        Mock Start-Sleep {}
         $saved = $env:LOCALAPPDATA
         [IO.File]::WriteAllText("$work\blocked",'')
         try {
@@ -206,6 +208,7 @@
     }
 
     It 'says when clearing did not finish' {
+        Mock Start-Sleep {}
         Set-TestFile $file (Get-TestLine)
         Set-TestFile $old (Get-TestLine)
         $hold = [IO.File]::Open($old,'Open','Read','None')
