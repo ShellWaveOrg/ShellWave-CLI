@@ -35,7 +35,9 @@ function Invoke-SwCompareRun {
         # OpenCode can need a version check first. Start it before the others, so they do not wait for it.
         foreach ($agent in @($Agents | Where-Object agent -eq opencode) + @($Agents | Where-Object agent -ne opencode)) {
             try {
-                $runs[$agent.agent] = Start-SwAgentRun -Agent $agent.agent -Path $agent.path -Prompt $Prompt -Directory $Directory -Access read -TimeoutSeconds $timeout
+                # Registered first, so stopping the command always ends an agent that just started.
+                $runs[$agent.agent] = @{}
+                $null = Start-SwAgentRun -Run $runs[$agent.agent] -Agent $agent.agent -Path $agent.path -Prompt $Prompt -Directory $Directory -Access read -TimeoutSeconds $timeout
             } catch {
                 # Only ShellWave's own messages are safe to show.
                 $reason = "$($agent.label) could not start. Run $($agent.agent) directly to see why."

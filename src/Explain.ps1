@@ -104,7 +104,7 @@ function Get-SwCompletionTable {
     $older = [ordered]@{
         status='';stats='';doctor='--provider';install='--provider --manifest --yes';update='--provider --manifest --yes'
         uninstall='--provider --manifest --yes';apply='--manifest --provider --yes';export='';config='--scope'
-        auth='--device-auth --check --yes';session='--cwd --backend --conversation --request-id --worktree --yes'
+        auth='--device-auth --check --yes';session='--cwd --backend --conversation --request-id --worktree --lines --timeout --notify --yes'
         'self-update'='--scope';version='';help=''
     }
     foreach ($name in $older.Keys) { $options[$name] = "$($older[$name]) $shared".Trim() }
@@ -125,7 +125,7 @@ function Get-SwCompletionTable {
         'config set provider'='auto winget direct';'config set logLevel'='debug info warn error'
         'config set ascii'='true false';'config set noColor'='true false'
         auth='list status login logout';'auth status'=$agents;'auth login'=$agents;'auth logout'=$agents
-        session='list start attach resume stop forget';'session start'=$agents
+        session='list start attach resume stop forget rename note find read send wait';'session start'=$agents
         'prompt show'='<prompts>';'prompt remove'='<prompts>'
     }
     $table = Get-SwCommandSpec

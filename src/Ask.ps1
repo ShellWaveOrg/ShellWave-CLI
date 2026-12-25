@@ -35,7 +35,9 @@ function Get-SwAskPrompt {
 function Get-SwChangeMark {
     param([string]$Directory)
     # Compare before and after an edit. Two marks differ when any tracked or new file changed.
-    $status = Invoke-SwGit -Arguments 'status','--porcelain','-z','--untracked-files=all' -Directory $Directory
+    # Status compares the work tree, which would run a filter the repository defines.
+    $words = @(Get-SwGitFilterOverride -Root $Directory) + @('status','--porcelain','-z','--untracked-files=all')
+    $status = Invoke-SwGit -Arguments $words -Directory $Directory
     if ($status.exitCode -ne 0 -or $status.overflow) { throw '3: Cannot read the Git status of this folder.' }
     $files = @{}
     $root = Get-SwGitRoot -Directory $Directory
