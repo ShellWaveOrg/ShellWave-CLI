@@ -153,7 +153,7 @@ Describe 'Launcher bootstrap and shim' {
     }
     BeforeEach {
         $saved = @{}
-        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_LINE','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256') {
+        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_LINE','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256','NoDefaultCurrentDirectoryInExePath') {
             $saved[$key] = [Environment]::GetEnvironmentVariable($key)
         }
         $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -281,6 +281,8 @@ function Get-SwConsoleInfo {
         $LASTEXITCODE | Should -Be 4
         & "$release/shellwave.cmd" ask "one line`r`n" | Should -BeExactly 'ask|one line'
         & "$release/shellwave.cmd" ask "one line`r`n`r`n `t`n" | Should -BeExactly 'ask|one line'
+        & "$release/shellwave.cmd" ask "a & b`r`n" | Should -BeExactly 'ask|a & b'
+        & "$release/shellwave.cmd" --cwd 'C:\A & B' ask "a & b`r`n" | Should -BeExactly '--cwd|C:\A & B|ask|a & b'
         & "$release/shellwave.cmd" explain 'say "hi" there' | Should -BeExactly 'explain|say hi there'
         # Only free text is checked. This command keeps its old behavior.
         @(& "$release/shellwave.cmd" session rename abc 'R&echo' AFTER)[0] | Should -BeExactly 'session|rename|abc|R'
@@ -311,11 +313,16 @@ function Get-SwConsoleInfo {
         @{text='"a"";b" ;&echo INJECTED'}
         @{text='"a" ;x "b"&echo INJECTED'}
         @{text='"a"""&echo INJECTED'}
+        @{text="`"why does `"npm && echo INJECTED`" fail`r`n`""}
+        @{text="`"why does `"npm && echo INJECTED`" fail`r`n`r`n `t`""}
+        @{text="`"a`" `"`r`" & echo INJECTED"}
+        @{text='"x" & echo INJECTED';before='--cwd "C:\A B" ask'}
+        @{text='abc "x" & echo INJECTED';before='session --json send'}
     ) {
-        param($text)
+        param($text,$before='ask')
         $env:SHELLWAVE_PS = $hostPath
         $out = "$release\shellwave.cmd" | ForEach-Object {
-            $info = [Diagnostics.ProcessStartInfo]::new($_,"ask $text")
+            $info = [Diagnostics.ProcessStartInfo]::new($_,"$before $text")
             $info.UseShellExecute = $false
             $info.RedirectStandardOutput = $info.RedirectStandardError = $true
             $process = [Diagnostics.Process]::Start($info)
@@ -339,10 +346,23 @@ function Get-SwConsoleInfo {
     It 'leaves commands typed in cmd.exe and batch files alone' {
         $env:SHELLWAVE_PS = $hostPath
         $env:PATH = "$release;$env:PATH"
+        # cmd.exe would find the copy in the current folder first, such as a checkout.
+        $env:NoDefaultCurrentDirectoryInExePath = '1'
         cmd /d /c 'shellwave version && echo ok' | Should -Be 'ShellWave CLI 1.23.4','ok'
         $null = [IO.Directory]::CreateDirectory("$TestDrive\shellwave")
         [IO.File]::WriteAllText("$TestDrive\shellwave\calls.cmd","@echo off`r`ncall shellwave ask ""a & b"" & echo next %errorlevel%`r`necho last %errorlevel%`r`n")
         & "$TestDrive\shellwave\calls.cmd" "x`ny" | Should -Be 'ask|a & b','next 0','last 4'
+        # Our own command started by another program.
+        foreach ($line in "`"`"$release\shellwave`" ask `"a`nLOST`"`"","shellwave`task `"a`nLOST`"","shellwave ask `"a`nLOST shellwave.cmd x`"") {
+            $info = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\cmd.exe","/d /s /c $line")
+            $info.UseShellExecute = $false
+            $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+            $process = [Diagnostics.Process]::Start($info)
+            $process.StandardOutput.ReadToEnd() + $process.StandardError.ReadToEnd() | Should -Match 'must be on one line'
+            $process.WaitForExit()
+            $process.ExitCode | Should -Be 2
+            $process.Dispose()
+        }
         # The folder name contains our name, but the break belongs to the batch file.
         $null = [IO.Directory]::CreateDirectory("$TestDrive\shellwave-jobs")
         Copy-Item "$TestDrive\shellwave\calls.cmd" "$TestDrive\shellwave-jobs"
