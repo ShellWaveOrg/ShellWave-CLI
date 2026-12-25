@@ -137,6 +137,11 @@ Describe 'WinGet native process handling' {
         $ErrorActionPreference | Should -Be 'Stop'
         $PSNativeCommandUseErrorActionPreference | Should -BeTrue
     }
+    It 'bounds the wait without terminating the installer' {
+        $self = [Diagnostics.Process]::GetCurrentProcess()
+        try { { Wait-SwPackageProcess $self 1 } | Should -Throw '*still running*' }
+        finally { $self.Dispose() }
+    }
     It 'still throws if the executable cannot be launched' {
         { Invoke-SwWingetNative -Path (Join-Path $TestDrive 'missing.exe') -Arguments @('--help') } | Should -Throw
     }

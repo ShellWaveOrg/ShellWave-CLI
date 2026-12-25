@@ -66,22 +66,41 @@ function Set-SwConfig {
     param([string]$Key, $Value, [ValidateSet('User','Machine')][string]$Scope='User', [bool]$DryRun=$false)
     $normalized = ConvertTo-SwSetting -Key $Key -Value $Value
     $path = Get-SwConfigPath -Scope $Scope
-    $layer = Read-SwConfigFile -Path $path
-    if ($layer.ContainsKey($Key) -and $layer[$Key] -eq $normalized) { return $false }
-    if ($DryRun) { return $true }
-    $layer[$Key] = $normalized
+    if ($DryRun) {
+        $layer = Read-SwConfigFile -Path $path
+        return !($layer.ContainsKey($Key) -and $layer[$Key] -eq $normalized)
+    }
+    $guard = $null
     $folder = [IO.Path]::GetDirectoryName($path)
     $temp = [IO.Path]::Combine($folder,[IO.Path]::GetRandomFileName())
     try {
         $null = [IO.Directory]::CreateDirectory($folder)
+        # The atomic replacement protects readers. A stable sibling lock also
+        # prevents two writers reading the same old snapshot and losing a key.
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while (!$guard) {
+            try { $guard = [IO.File]::Open("$path.lock",'OpenOrCreate','ReadWrite','None') }
+            catch [IO.IOException] {
+                if ($timer.ElapsedMilliseconds -ge 3000) { throw }
+                Start-Sleep -Milliseconds 30
+            }
+        }
+        $layer = Read-SwConfigFile -Path $path
+        if ($layer.ContainsKey($Key) -and $layer[$Key] -eq $normalized) { return $false }
+        $layer[$Key] = $normalized
         [IO.File]::WriteAllText($temp, (ConvertTo-Json -InputObject $layer))
         if ([IO.File]::Exists($path)) { [IO.File]::Replace($temp,$path,[NullString]::Value) }
         else { [IO.File]::Move($temp,$path) }
     } catch [UnauthorizedAccessException] {
         if ($Scope -eq 'Machine') { throw '6: Machine configuration requires write access. Run as administrator.' }
         throw 'Cannot write user configuration.'
-    } catch { throw 'Cannot write CLI configuration.' }
-    finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+    } catch {
+        if ($_.Exception.Message -like '2:*') { throw }
+        throw 'Cannot write CLI configuration.'
+    } finally {
+        if ($guard) { $guard.Dispose() }
+        if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+    }
     return $true
 }
 
@@ -174,7 +193,7 @@ function Expand-SwCliRelease {
                 ($entry.ExternalAttributes -band 1024)) { throw 'Unsafe archive entry.' }
             $seen[$name] = $true
         }
-        foreach ($name in $required + @('src/Entry.ps1','src/Core.ps1','src/Arguments.ps1')) {
+        foreach ($name in $required + @('src/Entry.ps1','src/Core.ps1','src/Arguments.ps1','src/Release.ps1')) {
             if (!$seen.ContainsKey($name)) { throw 'Incomplete release.' }
         }
         $null = [IO.Directory]::CreateDirectory([IO.Path]::Combine($Destination,'src'))
@@ -205,6 +224,17 @@ function Invoke-SwCliUpdate {
     if (!$url -or !$url.IsAbsoluteUri -or $url.Scheme -ne 'https' -or $url.UserInfo -or $pin -notmatch '\A[a-f0-9]{64}\z') {
         throw '3: Set SHELLWAVE_CLI_URL to an HTTPS release ZIP and SHELLWAVE_CLI_SHA256 to its trusted SHA-256.'
     }
+    $running = [IO.Path]::GetFullPath($Context.Root).TrimEnd('\')
+    $scope = $null
+    if ($running -eq "$env:LOCALAPPDATA\Programs\ShellWaveCLI") { $scope = 'User' }
+    elseif ($running -eq "$env:ProgramFiles\ShellWaveCLI") { $scope = 'Machine' }
+    if ($scope -and $Context.Options.Scope -and $Context.Options.Scope -ne $scope) {
+        throw "2: This CLI is installed for $scope. Omit --scope or select the matching installation."
+    }
+    if (!$scope) {
+        $code = if ($Context.Options.WhatIf) { 0 } else { 1 }
+        return New-SwResult -Command self-update -ExitCode $code -Message 'This copy is outside the CLI installer folders. Use its original installation method.' -Data $data
+    }
     if ($Context.Options.WhatIf) {
         return New-SwResult -Command self-update -ExitCode 0 -Message 'Would verify the pinned release and install if newer.' -Data $data
     }
@@ -229,7 +259,13 @@ function Invoke-SwCliUpdate {
         }
         $stage = 'installation'
         $ErrorActionPreference = 'Stop'
-        $null = & (Join-Path $source 'install.ps1') -SourcePath $source -Scope $Context.Options.Scope
+        . "$PSScriptRoot\Release.ps1"
+        if (!(Test-SwReleaseModule -Directory $source)) { throw 'Incomplete release.' }
+        $null = & (Join-Path $source 'install.ps1') -SourcePath $source -Scope $scope
+        $stage = 'installed version verification'
+        if ([version](Import-PowerShellDataFile -LiteralPath "$running\ShellWave.psd1").ModuleVersion -ne $target) {
+            throw 'Installation did not update the running copy.'
+        }
         $data.version = $target.ToString()
         return New-SwResult -Command self-update -ExitCode 0 -Message "Updated CLI to $target." -Changed $true -Data $data
     } catch {

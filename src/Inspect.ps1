@@ -1,4 +1,11 @@
-﻿function Get-SwMsiRegistration {
+﻿function Get-SwMsiFamily {
+    return @{
+        desktop = '{7D6A6BED-97E3-4F51-A5F2-AFC24F45F2CE}'
+        connect = '{DEA39918-FC5D-4E72-973F-0B2D6B35C16B}'
+    }
+}
+
+function Get-SwMsiRegistration {
     param([string]$Family, [int]$InstallContext)
     $installer = New-Object -ComObject WindowsInstaller.Installer -ErrorAction Stop
     foreach ($code in $installer.RelatedProducts($Family)) {
@@ -17,12 +24,11 @@
 
 function Get-SwComponent {
     param([Parameter(Mandatory)][ValidateSet('desktop','connect')][string]$Name)
+    $family = (Get-SwMsiFamily)[$Name]
     if ($Name -eq 'desktop') {
-        $family = '{7D6A6BED-97E3-4F51-A5F2-AFC24F45F2CE}'
         $scopeId = 3
         $path = "$env:LOCALAPPDATA\Programs\ShellWave\ShellWave.exe"
     } else {
-        $family = '{DEA39918-FC5D-4E72-973F-0B2D6B35C16B}'
         $scopeId = 4
         $path = "$env:ProgramFiles\ShellWave Connect\ShellWave.Connect.exe"
     }
@@ -117,8 +123,37 @@ function Test-SwInspectPath {
     [bool](Get-Command shellwave.cmd -CommandType Application -ErrorAction SilentlyContinue)
 }
 
+function Get-SwWorkspaceCheck {
+    param($Context)
+    # Discovery only. Never sign in, start a server or call an agent for Doctor.
+    $git = Resolve-SwGit
+    Get-SwInspectCheck -Name Git -Passed ([bool]$git) -Detail $(if ($git) { 'Git found' } else { 'Git unavailable' }) -Fix 'Install Git for Windows for review, worktrees and editing.'
+    $available = @(foreach ($name in 'claude','codex','grok','opencode','hermes','goose') {
+        if (Resolve-SwAgent -Agent $name) { $name }
+    })
+    $detail = if ($available.Count) { $available -join ', ' } else { 'No supported agents found' }
+    Get-SwInspectCheck -Name Agents -Passed ([bool]$available.Count) -Detail $detail -Fix 'Run shellwave auth list to check executable discovery. Agent requests can use external services.'
+    $herdr = Resolve-SwAgent -Agent herdr
+    Get-SwInspectCheck -Name Herdr -Passed ([bool]$herdr) -Detail $(if ($herdr) { 'Executable found' } else { 'Unavailable' }) -Fix 'Install Herdr for persistent sessions or use foreground sessions.'
+    try {
+        $path = Get-SwDataPath sessions.json
+        $db = Read-SwRegistryFile -Path $path
+        $detail = if ([IO.File]::Exists($path)) { "Readable, $($db.sessions.Count) records" } else { 'No registry yet' }
+        Get-SwInspectCheck -Name Sessions -Passed $true -Detail $detail -Fix 'Back up sessions.json before changing the registry.'
+    } catch { Get-SwInspectCheck -Name Sessions -Passed $false -Detail 'Session registry unavailable' -Fix 'Check access and the contents of sessions.json.' }
+    $root = ([string]$Context.Root).TrimEnd('\')
+    $managed = Get-SwCliInstallerFolder
+    $owner = if ($managed -and $managed.TrimEnd('\') -eq $root) { 'Windows installer' }
+        elseif ($root -eq "$env:LOCALAPPDATA\Programs\ShellWaveCLI") { 'User script installation' }
+        elseif ($root -eq "$env:ProgramFiles\ShellWaveCLI") { 'Machine script installation' }
+        elseif ($root -match '\\scoop\\apps\\shellwave-cli\\') { 'Scoop' }
+        else { 'Source checkout or custom installation' }
+    Get-SwInspectCheck -Name Installation -Passed $true -Detail $owner -Fix 'Update with the tool that installed this copy.'
+}
+
 function Get-SwDoctorCheck {
     param($Context)
+    Get-SwWorkspaceCheck $Context
     $ps = $PSVersionTable.PSVersion
     Get-SwInspectCheck -Name PowerShell -Passed ($ps -ge [version]'5.1') -Detail "$ps" -Fix 'Use Windows PowerShell 5.1 or PowerShell 7.' -Required
     $os = [Environment]::OSVersion.Version

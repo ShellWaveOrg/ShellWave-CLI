@@ -618,6 +618,13 @@ BeforeEach {
         $frame = Format-SwTuiFrame $state $ctx 100 30
         $frame | Should -Not -Match 'Enter Attach|x Stop'
     }
+    It 'uses session names in the list and searches notes on Home' {
+        $state.Sessions = @(@{agent='codex';id='0123456789ab';cwd='C:\dev';state='live';backend='herdr';name='Billing';note='Invoices'})
+        $state.SessionsReady = $true
+        $state.Filter = 'invoices'
+        @(Get-SwTuiItem $state).Count | Should -Be 1
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Billing'
+    }
     It 'keeps the selected session, its path and the columns intact in a long list' {
         $wide = [string][char]0x6771 + [char]0x4eac
         Send-TestKey Text '7'

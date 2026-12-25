@@ -39,7 +39,7 @@ function Get-SwPackagePlan {
     $target = Get-SwPackageField $Entry version
     $provider = $Context.Provider
     $requested = $Context.Options['Provider']
-    if ((!$requested -or $requested -eq 'auto') -and !$id -and ($remove -or $url)) {
+    if ((!$requested -or $requested -eq 'auto') -and ($remove -or (!$id -and $url))) {
         $provider = 'direct'
     }
     $result = [pscustomobject][ordered]@{
@@ -47,9 +47,16 @@ function Get-SwPackagePlan {
     }
     $plan = @{ Entry = $Entry; Provider = $provider; Result = $result }
     $current = Get-SwComponent -Name $name
+    $result | Add-Member -NotePropertyName target -NotePropertyValue $(if ($remove) { $current.productCode } elseif ($provider -eq 'winget') { $id } else { $target })
     $dry = $Context.Options.WhatIf
     # A manifest ID alone cannot establish that the ShellWave family is installed.
     if ($remove -and !$current.installed) { return $plan }
+    # WinGet export proves neither MSI family nor product code, even at the same version.
+    if ($remove -and $provider -eq 'winget') {
+        $result.exitCode = 3
+        $result.message = 'Cannot verify MSI identity from a WinGet ID. Use --provider direct for removal.'
+        return $plan
+    }
     if (!$dry -and $provider -eq 'winget' -and $id) {
         if (!$Context.Options.Yes) { throw '2: Pass --yes to accept WinGet agreements.' }
         $inventory = Invoke-SwWingetProvider -Operation GetInstalled -Component $Entry -Context $Context
@@ -58,14 +65,10 @@ function Get-SwPackagePlan {
             $result.message = $inventory.message
             return $plan
         }
-        if ($remove) {
-            if (!$inventory.installed -or !$current.version -or $inventory.version -ne $current.version) {
-                $result.exitCode = 3
-                $result.message = 'WinGet inventory does not match the registered component. Use --provider direct for MSI removal.'
-                return $plan
-            }
-        } elseif ($inventory.installed -and (!$current.installed -or !$current.version)) {
-            $current = $inventory
+        if ($inventory.installed -and (!$current.installed -or !$current.version -or $inventory.version -ne $current.version)) {
+            $result.exitCode = 3
+            $result.message = 'WinGet inventory conflicts with MSI registration. Check the package ID and run doctor.'
+            return $plan
         }
     }
     if ($remove) {
@@ -170,8 +173,9 @@ function Invoke-SwPackages {
             if ($Context['Progress']) { $null = & $Context['Progress'] "$($op.action) $($op.name)" ([int](100 * $done / $plans.Count)) }
             if ($op.action -ne 'skip' -and !$op.exitCode) {
                 if ($blocked) {
+                    $plan.Blocked = $true
                     $op.action = 'skip'
-                    $op.message = 'Skipped because preflight failed.'
+                    $op.message = 'Skipped because another operation blocked execution.'
                 } elseif (!$options.WhatIf) {
                     try {
                         if ($plan.ContainsKey('Config')) {
@@ -185,6 +189,11 @@ function Invoke-SwPackages {
                             $op.exitCode = $reply.exitCode
                             $op.message = $reply.message
                             $op.changed = $reply.changed
+                            if ($reply.unknown) {
+                                $plan.Unknown = $true
+                                $blocked = $true
+                                if ($reply.pendingInstaller) { $op | Add-Member -NotePropertyName pendingInstaller -NotePropertyValue $reply.pendingInstaller }
+                            }
                         }
                     } catch {
                         $op.exitCode = 1
@@ -196,6 +205,15 @@ function Invoke-SwPackages {
                     }
                 }
             }
+            $outcome = if ($op.exitCode -eq 5) { 'rebootRequired' }
+            elseif ($op.exitCode) { 'failed' }
+            elseif ($op.changed) { 'changed' }
+            elseif ($op.action -ne 'skip' -and $options.WhatIf) { 'planned' }
+            else { 'unchanged' }
+            if ($plan.ContainsKey('Blocked')) { $outcome = 'blocked' }
+            if ($plan.ContainsKey('Unknown')) { $outcome = 'unknown' }
+            $op | Add-Member -NotePropertyName outcome -NotePropertyValue $outcome
+            $op | Add-Member -NotePropertyName provider -NotePropertyValue $plan.Provider
             $done++
             $op
         }
@@ -214,5 +232,5 @@ function Invoke-SwPackages {
         $code = 5
         $message = 'Restart required.'
     }
-    New-SwResult -Command $command -ExitCode $code -Message $message -Changed $changed -Data @{ operations = $operations }
+    New-SwResult -Command $command -ExitCode $code -Message $message -Changed $changed -Data @{ operations = $operations; preview = [bool]$options.WhatIf }
 }

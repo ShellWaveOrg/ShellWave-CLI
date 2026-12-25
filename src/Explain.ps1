@@ -51,9 +51,14 @@ function Get-SwExplainPart {
         $clean = [regex]::Replace($clean,$rule,('$1' + $script:SwRedactionMark))
     }
     # Shorten after redacting, so a cut can never hide the start of a secret.
-    $cut = $clean.Length -gt $Limit
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $cut = $utf8.GetByteCount($clean) -gt $Limit
     if ($cut) {
-        $clean = $clean.Substring($clean.Length - $Limit)
+        $bytes = $utf8.GetBytes($clean)
+        $start = $bytes.Length - $Limit
+        # Skip UTF-8 continuation bytes if the boundary splits a character.
+        while ($start -lt $bytes.Length -and ($bytes[$start] -band 0xC0) -eq 0x80) { $start++ }
+        $clean = $utf8.GetString($bytes,$start,$bytes.Length - $start)
         $line = $clean.IndexOf("`n")
         if ($line -ge 0 -and $line -lt 4KB) { $clean = $clean.Substring($line + 1) }
     }
@@ -113,7 +118,7 @@ function Invoke-SwExplain {
 function Get-SwCompletionTable {
     # Everything the profile script completes. Assistant commands come from their own table.
     $option = Get-SwOptionWord
-    $flags = 'Edit','NoInput','Staged','Notify','Yes','Json','Quiet','NoColor','Ascii','WhatIf'
+    $flags = 'Edit','TextOnly','NoInput','Staged','Notify','Yes','Json','Quiet','NoColor','Ascii','WhatIf'
     $common = 'Json','Quiet','NoColor','Ascii','LogLevel','WhatIf'
     $agents = 'claude codex grok opencode hermes goose'
     $runAgents = $script:SwRunAgents -join ' '

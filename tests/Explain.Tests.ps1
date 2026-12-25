@@ -152,6 +152,15 @@
         $seen | Should -Not -MatchExactly 'FIRST|hunter2'
     }
 
+    It 'caps multibyte logs at 64 KiB of UTF-8 and preserves whole characters' {
+        $glyph = [char]::ConvertFromUtf32(0x1F30A)
+        $part = Get-SwExplainPart -Text (($glyph * 20000) + 'end')
+        $part.cut | Should -BeTrue
+        [Text.Encoding]::UTF8.GetByteCount($part.text) | Should -Be 65535
+        $part.text.StartsWith($glyph) | Should -BeTrue
+        $part.text.EndsWith('end') | Should -BeTrue
+    }
+
     It 'starts on a whole character at every cut' {
         $path = "$work\cut.log"
         foreach ($name in 'utf-8','utf-16','utf-16BE') {

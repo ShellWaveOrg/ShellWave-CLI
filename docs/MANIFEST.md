@@ -35,3 +35,11 @@ shellwave apply --manifest .\current.json --what-if
 ```
 
 Plain export writes the manifest. With `--json`, extract the envelope's `data` property first. Export includes absent components, so applying it elsewhere can remove software. Review settings and removal intent and supply missing source details. Export includes no inferred package IDs, MSI URLs or hashes.
+
+## Package identity and timeouts
+
+Automatic removal uses the product code registered for the ShellWave MSI family. Explicit WinGet removal is refused because matching versions cannot establish identity. Use `--provider direct` for removal. Live WinGet inventory that conflicts with registration stops the plan. Offline previews do not query WinGet. Always verify the supplied package ID with your publisher.
+
+JSON includes `data.preview` and an `outcome` on each operation. Values are `planned`, `changed`, `unchanged`, `blocked`, `failed`, `rebootRequired` and `unknown`. Component rows include the provider and target (product code for removal, WinGet ID or direct version for installation). A missing target means the corresponding detail is unavailable.
+
+Each WinGet or MSI process has a 30-minute wait limit. An unknown outcome stops subsequent writes. Check running installers and `shellwave status` before retrying. A direct installation that times out leaves its temporary MSI in place. Once Windows Installer finishes, remove the exact file listed in `pendingInstaller` if it is no longer needed.

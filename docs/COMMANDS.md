@@ -51,7 +51,7 @@ shellwave ask "Add tests for the parser" --edit
 
 `ask` sends one question to one agent and prints the answer to standard output, so you can save it or pass it on. Notes such as time and tokens go to standard error.
 
-* The agent can read the project folder and cannot change files. Choose another folder with `--cwd PATH`.
+* ShellWave requests read-only project tools. See [access limits and data handling](PRIVACY.md). Choose another folder with `--cwd PATH`.
 * `--edit` lets it change files. It needs a project in a Git repository. The result names the changed files. Check them with `git status`, which also shows new files, and `git diff`. ShellWave never commits. It does not notice changes inside ignored folders, inside submodules, or in files marked with skip-worktree or assume-unchanged. If a file already had work that is not in Git, the result says so, because Git cannot undo only the agent's part.
 * `--file PATH` and piped input are added to the question. Each can hold up to 1 MB of text. If a script leaves its input open, add `--no-input`.
 * `--prompt NAME` uses a [saved prompt](#saved-prompts). `--timeout SECONDS` accepts 5 to 3600. The default is 300.
@@ -60,6 +60,12 @@ shellwave ask "Add tests for the parser" --edit
 * `--what-if` shows the agent, folder and access without sending anything.
 
 Put text that starts with `-` after `--`. With `--json`, `data` holds `agent`, `status`, `text`, `conversation`, `directory`, `access`, `files`, `seconds`, `tokens`, `cost` and `refused`.
+
+### Limit project access
+
+`ask`, `compare` and `review` accept `--text-only`. The agent starts in a temporary directory with reduced tools. The option conflicts with `--edit`. It still sends explicit inputs and, for review, the collected Git diff. External provider integrations may remain available. See [privacy and agent access](PRIVACY.md).
+
+For `review` and `commit-message`, inspect `--what-if --json` before sending. The result includes `data.directory`, every text path in `data.included` and the UTF-8 size of the diff in `data.diffBytes`. Instructions, filenames and recent commit subjects add to the total. Clear inherited Git directory, worktree, common-directory and index overrides before using project tools.
 
 ### Explain an error
 
@@ -123,7 +129,7 @@ The exit code is 0 when every agent answered, 4 when only some did and 1 when no
 
 ### Review changes and draft commit messages
 
-`shellwave review` asks an agent to look for defects in your Git changes. The agent can read the project but cannot edit it.
+`shellwave review` asks an agent to look for defects in your Git changes. ShellWave requests read-only project tools.
 
 | Command | What is reviewed |
 | --- | --- |
@@ -272,7 +278,7 @@ The records stay on this computer in `%LOCALAPPDATA%\ShellWave\cli\runs.jsonl` a
 Press **8** to open Ask. Type a question and press **Enter** to send it. The page lists Claude Code, Codex, Grok Build and OpenCode, and only installed agents can be chosen. Opening the page never starts an agent. If the dashboard is still reading when you press **8**, you can start typing at once.
 
 * While you type, every letter and number is text. Use **Left**, **Right**, **Home**, **End**, **Backspace** and **Delete** to edit, **Up** and **Down** to change the agent and **Tab** to change page. **Esc** stops typing, so shortcuts such as **?** and **q** work again.
-* The agent can read the project shown on the page. It cannot change files. A question can have up to 4,000 characters. A pasted line break becomes a space and does not send the question.
+* ShellWave requests read-only access to the project shown on the page. A question can have up to 4,000 characters. A pasted line break becomes a space and does not send the question.
 * While the agent works, the page shows its name and the seconds so far. **Esc** stops the agent and every process it started. The question stays on the page.
 * Scroll a long answer with **Up**, **Down**, **Page Up**, **Page Down**, **Home** and **End**. Press **n** to ask a new question, **e** to edit the last one, **y** to copy the answer or **c** to continue the conversation in Sessions. Sessions asks you to confirm first.
 * The question and answer are kept in memory and are gone when you close the dashboard or ask again. The agent may keep its own record of the conversation.
@@ -281,7 +287,7 @@ Press **:** or **Ctrl+P** to open the command list. Use **Ctrl+P** while you typ
 
 ## Cards and plain text
 
-In an interactive terminal that is at least 61 columns wide, commands print their results as cards. The commands to run next stand below a card on their own line, so you can select and copy them. Answers have no side borders, and code starts in the first column, so a selection copies as it was written.
+In an interactive terminal that is at least 61 columns wide, commands print their results as cards. The commands to run next stand below a card on their own line, so you can select and copy them. Answers have no side borders, and code starts in the first column, but terminal wrapping and tab stops can affect selection. Use **y** on the Ask page or redirect plain output to preserve code whitespace.
 
 Scripts always get plain text. ShellWave prints the plain form when standard output or standard error is redirected, over remoting and in narrower windows. For data, use `--json`. Its format does not change with the window.
 
@@ -318,3 +324,17 @@ Set `SHELLWAVE_MOTION` to `off` for a still logo, or `on` to play the opening wh
 Set `SHELLWAVE_DEFAULT_AGENT` to `claude`, `codex`, `grok` or `opencode` to choose the agent for commands without `--agent`. Set `SHELLWAVE_HISTORY` to `off` to stop recording [runs](#history-and-usage). Both are environment variables only.
 
 Use `shellwave config set ascii true --what-if` to preview a change. Provider and log level use the option values above. Boolean settings accept true or false.
+
+### OpenCode Console connection
+
+Use `shellwave auth status opencode --json` to inspect saved connections without sending a model request. OpenCode 2 can report a Console reconnection warning even when it lists credentials successfully. In that case ShellWave returns `data.reconnectRequired=true` and leaves overall access unknown. Run `shellwave auth login opencode`, choose OpenCode, then OpenCode account, then check status again. Other providers may still work. The absence of a warning does not establish access.
+
+A refused connection is separate from authentication. Check the model and provider URL configured in OpenCode. When the provider uses a loopback address, verify the local model server or tunnel is listening on the configured port. A successful account login cannot start a model server.
+
+A timed-out run retains its timeout status. If OpenCode also requested reconnection, check the account before increasing the timeout. ShellWave does not automatically retry or change accounts.
+
+### Diagnostics and recovery
+
+Doctor checks for Git, agent executables, Herdr, session registry readability and installation method. Discovery does not test logins or launch agents. The existing connectivity probe contacts the WinGet CDN.
+
+Self-update infers scope from the running script installation. A conflicting scope is rejected. Use the original installation method for MSI, Scoop and custom copies. A release must load in staging and the installer checks the destination version before replacement.

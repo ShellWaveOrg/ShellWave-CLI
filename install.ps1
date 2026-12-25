@@ -93,6 +93,7 @@
     $id = [guid]::NewGuid().ToString('N')
     $stage = "$destination.stage-$id"
     $backup = "$destination.previous-$id"
+    $installLock = $null
     try {
         $null = [IO.Directory]::CreateDirectory($stage)
         if ($SourcePath) {
@@ -108,15 +109,22 @@
             Save-SwCliRelease -Directory $stage -Uri $uri -Digest $env:SHELLWAVE_CLI_SHA256
             [IO.File]::Delete((Join-Path $stage 'release.zip'))
         }
-        foreach ($name in $releaseFiles + @('src\Entry.ps1','src\Core.ps1','src\Arguments.ps1')) {
+        foreach ($name in $releaseFiles + @('src\Entry.ps1','src\Core.ps1','src\Arguments.ps1','src\Release.ps1')) {
             if (![IO.File]::Exists((Join-Path $stage $name))) { throw '3: Incomplete CLI release.' }
         }
+        . "$stage\src\Release.ps1"
+        if (!(Test-SwReleaseModule -Directory $stage)) { throw '3: Incomplete CLI release or module failed to load.' }
+        $candidate = [version](Import-PowerShellDataFile -LiteralPath "$stage\ShellWave.psd1").ModuleVersion
+        # Serialize the version check and swap across concurrent bootstrap runs.
+        $installLock = [IO.FileStream]::new("$destination.install.lock",'OpenOrCreate','ReadWrite','None',4096,'DeleteOnClose')
         if ([IO.Directory]::Exists($destination)) {
             $existing = Get-Item -LiteralPath $destination -Force
             if (($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                 ![IO.File]::Exists((Join-Path $destination 'ShellWave.psd1'))) {
                 throw 'Refusing to replace an unrelated directory.'
             }
+            $installed = [version](Import-PowerShellDataFile -LiteralPath "$destination\ShellWave.psd1").ModuleVersion
+            if (!$installed -or $candidate -lt $installed) { throw 'Refusing CLI downgrade or unreadable installed version.' }
             [IO.Directory]::Move($destination, $backup)
         }
         try {
@@ -135,6 +143,7 @@
             else { $env:Path = $destination }
         }
     } finally {
+        if ($installLock) { $installLock.Dispose() }
         if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     }
 } @args

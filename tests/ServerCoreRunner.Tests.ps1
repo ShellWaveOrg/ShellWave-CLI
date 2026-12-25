@@ -39,6 +39,12 @@
         $fixture.calls[1] | Should -BeLike 'run --rm --mount *target=C:\quality,readonly *:ltsc2025 C:\quality\pwsh\pwsh.exe * -ExpectedEdition 7.4'
         Test-Path -LiteralPath $fixture.stage | Should -BeFalse
     }
+    It 'selects older Windows images on compatible hosts' {
+        foreach ($tag in 'ltsc2019','ltsc2022') {
+            & $script:coreRunner -Archive $release -PowerShellArchive $runtime -ImageTag $tag
+            $fixture.calls[-1] | Should -BeLike "*servercore:$tag *"
+        }
+    }
     It 'rejects a Linux engine before launch' {
         $fixture.engine = 'linux'
         { & $script:coreRunner -Archive $release -PowerShellArchive $runtime } | Should -Throw '*Windows container engine*linux*'

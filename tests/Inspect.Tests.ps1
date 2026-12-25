@@ -1,6 +1,11 @@
 ﻿BeforeAll {
     . "$PSScriptRoot\..\src\Inspect.ps1"
     function Resolve-SwWinget { }
+    function Resolve-SwGit { }
+    function Resolve-SwAgent { param($Agent) if ($Agent -eq 'codex') { 'codex.exe' } }
+    function Get-SwDataPath { Join-Path $TestDrive 'sessions.json' }
+    function Read-SwRegistryFile { [pscustomobject]@{sessions=@()} }
+    function Get-SwCliInstallerFolder { }
     function New-SwResult {
         [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test stub only returns a result object.')]
         [CmdletBinding()]
@@ -104,7 +109,9 @@ Describe 'Doctor' {
         $result = Invoke-SwInspect -Context $script:inspectContext
         $result.exitCode | Should -Be 0
         $result.data.provider | Should -Be direct
-        $result.data.checks.Count | Should -Be 11
+        $result.data.checks.Count | Should -Be 16
+        ($result.data.checks | Where-Object name -eq Agents).detail | Should -Be 'codex'
+        ($result.data.checks | Where-Object name -eq Herdr).state | Should -Be warn
         foreach ($key in 'WinGet','Elevation','Network','Console','PATH','desktop','connect') {
             $check = $result.data.checks | Where-Object name -eq $key
             $check.state | Should -Be warn

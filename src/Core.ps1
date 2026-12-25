@@ -194,6 +194,7 @@ function Invoke-SwCli {
                 Json=$false; Quiet=$false; Yes=$false; NoColor=$false; Ascii=$false
                 WhatIf=$false; LogLevel='info'; Manifest=''; Provider='auto'; Scope='User'
             }
+            if ($name -eq 'self-update') { $options.Scope = $null }
             $ctx.Root = $Root
             $ctx.StartDirectory = (Get-Location).ProviderPath
             $ctx.Arguments = $Arguments

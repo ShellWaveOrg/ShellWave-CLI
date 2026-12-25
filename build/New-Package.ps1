@@ -13,7 +13,12 @@ try {
         Copy-Item -LiteralPath "$root\$name" -Destination $stage.FullName
     }
     $source = New-Item -ItemType Directory "$stage\src"
-    Copy-Item "$root\src\*.ps1" -Destination $source.FullName
+    # Only distribute reviewed runtime files, never local experiments in src.
+    . "$root\src\Release.ps1"
+    foreach ($part in (@('Entry','Release') + @(Get-SwRuntimePart))) {
+        Copy-Item -LiteralPath "$root\src\$part.ps1" -Destination $source.FullName
+    }
+    if (!(Test-SwReleaseModule -Directory $stage.FullName)) { throw 'Staged CLI module failed to load.' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = "$stage.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName,$zip)

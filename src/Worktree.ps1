@@ -29,9 +29,7 @@ function Invoke-SwWorktreeGit {
 function Get-SwWorktreeSet {
     param([string]$Directory)
     # Returns the main folder, the ShellWave folder beside it, and every worktree Git knows.
-    if ($env:GIT_DIR -or $env:GIT_WORK_TREE -or $env:GIT_COMMON_DIR -or $env:GIT_INDEX_FILE) {
-        throw '2: Clear GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR and GIT_INDEX_FILE first. They point Git at another folder.'
-    }
+    Assert-SwGitEnvironment
     $list = Invoke-SwWorktreeGit -Arguments 'worktree','list','--porcelain','-z' -Directory $Directory
     if ($list.exitCode -eq 129) { throw '3: This Git version is too old. Update Git for Windows, then try again.' }
     if ($list.exitCode -ne 0) { throw '2: Git cannot open a repository in this folder. Choose a project with --cwd.' }

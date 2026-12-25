@@ -41,7 +41,25 @@ namespace ShellWave {
                 throw new Win32Exception(code);
             }
         }
-        public bool Add(IntPtr process) { return AssignProcessToJobObject(job, process); }
+        // Keep launch and assignment together, even if PowerShell is interrupted.
+        // Process.Start does not suspend the child. Enroll immediately, before
+        // supplying stdin, and never continue a live process without its job.
+        public System.Diagnostics.Process Start(System.Diagnostics.ProcessStartInfo info) {
+            if (job == IntPtr.Zero) throw new ObjectDisposedException("ChildJob");
+            System.Diagnostics.Process child = System.Diagnostics.Process.Start(info);
+            try {
+                if (!AssignProcessToJobObject(job, child.Handle)) {
+                    int error = Marshal.GetLastWin32Error();
+                    // Very short Git commands can exit before assignment.
+                    if (!child.HasExited) throw new InvalidOperationException("Job enrollment failed", new Win32Exception(error));
+                }
+                return child;
+            } catch {
+                try { if (!child.HasExited) child.Kill(); }
+                finally { child.Dispose(); }
+                throw;
+            }
+        }
         public void Dispose() {
             if (job != IntPtr.Zero) { CloseHandle(job); job = IntPtr.Zero; }
         }
@@ -78,8 +96,13 @@ function Start-SwCapture {
     try { if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } }
     catch { Write-Verbose 'There is no console to change.' }
     try {
-        $capture.child = [Diagnostics.Process]::Start($Info)
-        $null = $capture.job.Add($capture.child.Handle)
+        try { $capture.child = $capture.job.Start($Info) }
+        catch {
+            if ($_.Exception.InnerException.Message -eq 'Job enrollment failed') {
+                throw '3: Windows could not contain the child process. Check job restrictions.'
+            }
+            throw
+        }
         $capture.outTask = $capture.child.StandardOutput.BaseStream.CopyToAsync($capture.out)
         $capture.errTask = $capture.child.StandardError.BaseStream.CopyToAsync($capture.err)
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes($InputText)
@@ -162,10 +185,18 @@ function Resolve-SwGit {
     }
 }
 
+function Assert-SwGitEnvironment {
+    # A hook or parent shell can redirect Git to another project despite --cwd.
+    if ($env:GIT_DIR -or $env:GIT_WORK_TREE -or $env:GIT_COMMON_DIR -or $env:GIT_INDEX_FILE) {
+        throw '2: Clear GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR and GIT_INDEX_FILE first. They point Git at another folder.'
+    }
+}
+
 function Invoke-SwGit {
     param([string[]]$Arguments,[string]$Directory,[int]$TimeoutSeconds=60,[int]$Limit=16MB,[switch]$AllowFetch)
     # Returns the capture result. Callers check exitCode and never show stderr,
     # which can contain paths and remote addresses.
+    Assert-SwGitEnvironment
     $git = Resolve-SwGit
     if (!$git) { throw '3: Git is not installed. Install Git for Windows, then try again.' }
     # Repository settings must not start a program while ShellWave only reads.
@@ -422,7 +453,7 @@ function Get-SwRunPlan {
                 }
                 $rules += @{action='external_directory';resource='*';effect='deny'}
                 $config = @{agents=@{'shellwave-run'=@{mode='primary';permissions=$rules}}}
-                $plan.arguments = 'run','--standalone','--format','json','--archived','--agent','shellwave-run'
+                $plan.arguments = 'run','--standalone','--print-logs','--log-level','warn','--format','json','--archived','--agent','shellwave-run'
             } else {
                 $rules = [ordered]@{'*'='deny'}
                 foreach ($name in $names) { $rules[$name] = 'allow' }
@@ -459,6 +490,9 @@ function Get-SwRunFailure {
     }
     if ($Text -match '(?i)not (logged|signed) in|not authenticated|unauthori[sz]ed|\b401\b|invalid api key|please (log|sign) ?in|run /?login|authentication') {
         return "$label is not signed in. Run shellwave auth login $Agent."
+    }
+    if ($Agent -eq 'opencode' -and $Text -match 'ECONNREFUSED|connection refused') {
+        return 'OpenCode reported a refused connection. Check the selected model and provider URL. For a local endpoint, check that its server or tunnel is running.'
     }
     if ($Text -match '(?i)ENOTFOUND|ECONN|network|connection (refused|reset|error)|could not resolve|dns') {
         return "$label could not reach its service. Check your connection, then try again."
@@ -511,19 +545,22 @@ function ConvertFrom-SwRunOutput {
         }
     } else {
         $failed = $false
+        $complete = $false
         $parts = [ordered]@{}
         $last = ''
         foreach ($line in ($Stdout -split '\r?\n')) {
             if (!$line.StartsWith('{')) { continue }
-            try { $entry = ConvertFrom-SwRunJson -Text $line } catch { continue }
+            try { $entry = ConvertFrom-SwRunJson -Text $line } catch { $failed = $true; continue }
             if ($Agent -eq 'codex') {
                 switch ($entry.type) {
                     'thread.started' { $answer.conversation = [string]$entry.thread_id }
+                    'turn.started' { $complete = $false; $answer.text = '' }
                     'item.completed' {
-                        if ($entry.item.type -eq 'agent_message') { $answer.text = [string]$entry.item.text }
+                        if ($entry.item.type -eq 'agent_message') { $complete = $false; $answer.text = [string]$entry.item.text }
                         elseif ($entry.item.status -eq 'declined') { $answer.refused++ }
                     }
                     'turn.completed' {
+                        $complete = $true
                         $answer.input = Get-SwRunNumber $entry.usage.input_tokens
                         $answer.output = Get-SwRunNumber $entry.usage.output_tokens
                     }
@@ -535,12 +572,14 @@ function ConvertFrom-SwRunOutput {
             if ($entry.sessionID) { $answer.conversation = [string]$entry.sessionID }
             switch ($entry.type) {
                 'text' {
+                    $complete = $false
                     $last = [string]$entry.part.messageID
                     if (!$parts.Contains($last)) { $parts[$last] = @() }
                     $parts[$last] += [string]$entry.part.text
                 }
                 'tool_use' { if ($entry.part.state.status -eq 'error') { $answer.refused++ } }
                 'step_finish' {
+                    $complete = $true
                     $tokens = $entry.part.tokens
                     foreach ($pair in @('input',$tokens.input),@('input',$tokens.cache.read),@('input',$tokens.cache.write),@('output',$tokens.output),@('cost',$entry.part.cost)) {
                         $number = Get-SwRunNumber $pair[1]
@@ -551,7 +590,8 @@ function ConvertFrom-SwRunOutput {
             }
         }
         if ($last) { $answer.text = $parts[$last] -join '' }
-        $answer.ok = $ExitCode -eq 0 -and !$failed
+        # A progress message alone is not a final answer, even on exit zero.
+        $answer.ok = $ExitCode -eq 0 -and !$failed -and $complete
         $answer.problem += $Stderr
     }
     if (!$answer.text.Trim()) { $answer.ok = $false }
@@ -571,6 +611,7 @@ function Start-SwAgentRun {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Callers handle WhatIf before starting an agent.')]
     param([string]$Agent,[string]$Path,[string]$Prompt,[string]$Directory,[ValidateSet('text','read','edit')][string]$Access='read',[int]$TimeoutSeconds=300,[hashtable]$Run=@{})
     # A caller that may be stopped passes its own Run and cleans it up in finally.
+    if ($Access -ne 'text') { Assert-SwGitEnvironment }
     $Run.agent = $Agent
     $Run.scratch = Join-Path ([IO.Path]::GetTempPath()) "shellwave-$([guid]::NewGuid().ToString('N'))"
     $Run.capture = $Run.image = $Run.outcome = $null
@@ -627,6 +668,11 @@ function Receive-SwAgentRun {
     elseif ($result.overflow) { $status = 'failed'; $reason = "$label returned more output than ShellWave can read." }
     elseif (!$answer.ok) { $status = 'failed'; $reason = Get-SwRunFailure -Agent $Run.agent -Text $answer.problem }
     $text = ''
+    if ($Run.agent -eq 'opencode' -and $status -ne 'answered' -and !$result.overflow -and
+        (Test-SwOpenCodeReconnect $result.stderr)) {
+        $reason = if ($result.timedOut) { 'OpenCode timed out.' } else { 'OpenCode did not finish.' }
+        $reason += ' OpenCode Console requested reconnection. Run shellwave auth login opencode and choose OpenCode, then OpenCode account.'
+    }
     if ($status -eq 'answered') { $text = ConvertTo-SwAnswerText -Text $answer.text }
     $tokens = $null
     if ($null -ne $answer.input -or $null -ne $answer.output) { $tokens = [pscustomobject]@{input=$answer.input;output=$answer.output} }
@@ -650,6 +696,8 @@ function Invoke-SwAgentRun {
             Start-Sleep -Milliseconds 40
         }
     } finally { Stop-SwAgentRun -Run $run }
+    # A temporary working directory cannot be resumed in the original project.
+    if ($Access -eq 'text' -and $Command -eq 'ask') { $outcome.conversation = '' }
     # A full disk or a locked record must not cost the user an answer.
     try { Add-SwRunRecord -Command $Command -Outcome $outcome -Directory $Directory }
     catch { Write-Verbose 'The run was not recorded.' }

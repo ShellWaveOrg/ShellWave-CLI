@@ -26,7 +26,7 @@ function Join-SwName {
 }
 
 function Invoke-SwCompareRun {
-    param([hashtable]$Context,[object[]]$Agents,[string]$Prompt,[string]$Directory)
+    param([hashtable]$Context,[object[]]$Agents,[string]$Prompt,[string]$Directory,[string]$Access='read')
     # Returns one outcome per agent, in the order the agents were named.
     $runs = @{}
     $done = @{}
@@ -37,7 +37,7 @@ function Invoke-SwCompareRun {
             try {
                 # Registered first, so stopping the command always ends an agent that just started.
                 $runs[$agent.agent] = @{}
-                $null = Start-SwAgentRun -Run $runs[$agent.agent] -Agent $agent.agent -Path $agent.path -Prompt $Prompt -Directory $Directory -Access read -TimeoutSeconds $timeout
+                $null = Start-SwAgentRun -Run $runs[$agent.agent] -Agent $agent.agent -Path $agent.path -Prompt $Prompt -Directory $Directory -Access $Access -TimeoutSeconds $timeout
             } catch {
                 # Only ShellWave's own messages are safe to show.
                 $reason = "$($agent.label) could not start. Run $($agent.agent) directly to see why."
@@ -70,20 +70,22 @@ function Invoke-SwCompare {
     $agents = @(Select-SwCompareAgent -Name $options.Agents)
     $names = Join-SwName -Name $agents.label
     $directory = Get-SwSessionDirectory $options.Cwd $Context.StartDirectory
+    $access = if ($options.TextOnly) { 'text' } else { 'read' }
     if ($options.WhatIf) {
+        $mode = if ($options.TextOnly) { 'in text-only mode with reduced tools in temporary folders' } else { 'with read-only tools' }
         $rows = @($agents | ForEach-Object { Get-SwCompareRow -Agent $_.agent -Status planned })
-        return New-SwResult compare 0 "Would ask $names with read-only tools. Nothing was sent." ([pscustomobject]@{status='planned';directory=$directory;runs=$rows})
+        return New-SwResult compare 0 "Would ask $names $mode. Nothing was sent." ([pscustomobject]@{status='planned';directory=$directory;access=$access;runs=$rows})
     }
     $prompt = Get-SwAskPrompt -Context $Context
     Write-SwRunNotice -Context $Context -Message "Asking $names"
-    $rows = @(Invoke-SwCompareRun -Context $Context -Agents $agents -Prompt $prompt -Directory $directory)
+    $rows = @(Invoke-SwCompareRun -Context $Context -Agents $agents -Prompt $prompt -Directory $directory -Access $access)
     $answered = @($rows | Where-Object status -eq answered).Count
     $code = 4
     $message = "$answered of $($rows.Count) agents answered."
     if ($answered -eq $rows.Count) { $code = 0 }
     # With no answer to print, the message is all the user sees.
     elseif (!$answered) { $code = 1; $message = "No agent answered. $($rows.reason -join ' ')" }
-    New-SwResult -Command compare -ExitCode $code -Message $message -Data ([pscustomobject]@{directory=$directory;runs=$rows})
+    New-SwResult -Command compare -ExitCode $code -Message $message -Data ([pscustomobject]@{directory=$directory;access=$access;runs=$rows})
 }
 
 function Format-SwCompareSummary {

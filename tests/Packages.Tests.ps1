@@ -119,6 +119,7 @@ Describe 'Package planning and execution' {
     }
 
     It 'skips newer WinGet versions and matching registrations' {
+        Mock Get-SwComponent { [pscustomobject]@{ installed=$true; version='2.0' } }
         $desktop | Add-Member version '1.0'
         $connect.state = 'present'
         Mock Invoke-SwWingetProvider { [pscustomobject]@{ installed = $true; version = '2.0'; exitCode = 0 } }
@@ -148,7 +149,7 @@ Describe 'Package planning and execution' {
         Should -Invoke Invoke-SwWingetProvider -Times 0
     }
 
-    It 'requires consent before any WinGet query for <state>' -ForEach @('present','absent' | ForEach-Object { @{ state = $_ } }) {
+    It 'requires consent before any WinGet query for <state>' -ForEach @('present' | ForEach-Object { @{ state = $_ } }) {
         $ctx.Options.Yes = $false
         $desktop.state = $state
         $doc.components = @($desktop)
@@ -165,11 +166,38 @@ Describe 'Package planning and execution' {
         Should -Invoke Invoke-SwWingetProvider -Times 0
     }
 
-    It 'blocks removal when inventory conflicts with registration' {
+    It 'blocks WinGet removal even when versions match' {
+        $ctx.Options.Provider = 'winget'
+        $connect | Add-Member wingetId 'Example.Unrelated'
+        $doc.components = @($connect)
+        Mock Invoke-SwWingetProvider { [pscustomobject]@{ installed=$true; version='2.0'; exitCode=0 } }
+        (Invoke-SwPackages $ctx).ExitCode | Should -Be 3
+        Should -Invoke Invoke-SwWingetProvider -Times 0
+        Should -Invoke Invoke-SwDirectProvider -Times 0
+    }
+
+    It 'refuses unrelated inventory when the family is absent' {
+        Mock Invoke-SwWingetProvider { [pscustomobject]@{ installed=$true; version='2.0'; exitCode=0 } }
+        $result = Invoke-SwPackages $ctx
+        $result.ExitCode | Should -Be 3
+        $result.Data.operations.outcome -join ',' | Should -Be 'failed,blocked'
+        Should -Invoke Invoke-SwDirectProvider -Times 0
+    }
+
+    It 'stops after unknown native results' {
+        $ok | Add-Member unknown $true
+        $ok.changed = $false
+        $ok.exitCode = 1
+        (Invoke-SwPackages $ctx).Data.operations.outcome -join ',' | Should -Be 'unknown,blocked'
+        Should -Invoke Invoke-SwDirectProvider -Times 0
+    }
+
+    It 'uses verified MSI removal for automatic selection with an ID' {
         $connect | Add-Member wingetId 'Example.Unrelated'
         $doc.components = @($connect)
         Mock Invoke-SwWingetProvider { [pscustomobject]@{ installed = $true; version = '9.0'; exitCode = 0 } }
-        (Invoke-SwPackages $ctx).ExitCode | Should -Be 3
+        (Invoke-SwPackages $ctx).ExitCode | Should -Be 0
+        Should -Invoke Invoke-SwDirectProvider -Times 1 -ParameterFilter { $Operation -eq 'Uninstall' }
         Should -Invoke Invoke-SwWingetProvider -Times 0 -ParameterFilter { $Operation -eq 'Uninstall' }
     }
 

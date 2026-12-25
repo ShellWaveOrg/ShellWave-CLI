@@ -44,7 +44,8 @@ function Get-SwTuiItem {
         if ($text.IndexOf($State.Filter,[StringComparison]::OrdinalIgnoreCase) -ge 0) { @{ kind='agent'; value=$agent } }
     }
     foreach ($entry in $State.Sessions) {
-        $text = "$(Get-SwAgentLabel $entry.agent) $($entry.cwd) $((Get-SwSessionLook $entry).label)"
+        if (!$State.Filter) { @{ kind='session'; value=$entry }; continue }
+        $text = "$(Get-SwAgentLabel $entry.agent) $($entry.cwd) $($entry.name) $($entry.note) $($entry.id) $((Get-SwSessionLook $entry).label)"
         if ($text.IndexOf($State.Filter,[StringComparison]::OrdinalIgnoreCase) -ge 0) { @{ kind='session'; value=$entry } }
     }
 }
@@ -157,10 +158,11 @@ function Format-SwSessionCell {
     $look = Get-SwSessionLook $Session
     $where = 'Foreground'
     if ($Session.backend -eq 'herdr') { $where = 'Herdr' }
+    $project = if ($Session.name) { $Session.name } else { Get-SwProjectLabel $Session.cwd }
     $rest = 31
     if ($Backend) { $rest = 44 }
     $cells = @(@($mark,2,'heading'),@((Get-SwGlyph $look.glyph $Capabilities),2,$look.token),
-        @((Get-SwAgentLabel $Session.agent),13,$tone),@((Get-SwProjectLabel $Session.cwd),($Width - $rest),$quiet))
+        @((Get-SwAgentLabel $Session.agent),13,$tone),@($project,($Width - $rest),$quiet))
     if ($Backend) { $cells += @($look.label,13,$look.token),@($where,0,'dim') }
     else { $cells += ,@($look.label,0,$look.token) }
     return Format-SwCardRow -Width $Width -Capabilities $Capabilities -Selected:$Chosen -Cells $cells
@@ -205,7 +207,7 @@ function Format-SwHomeView {
     if ($State.Filter) { $agentNote = @('Filtered','dim'); $sessionNote = @("Filter: $($State.Filter)",'dim') }
 
     $agentRows = @()
-    $sessionRows = @()
+    $sessionRows = [Collections.Generic.List[object]]::new()
     $selectedRow = 0
     $footer = @()
     for ($i = 0; $i -lt $items.Count; $i++) {
@@ -217,7 +219,7 @@ function Format-SwHomeView {
                 $selectedRow = $sessionRows.Count
                 $footer = @((Format-SwTuiPath -Path $items[$i].value.cwd -Width ($right - 28) -Capabilities $Capabilities),'dim')
             }
-            $sessionRows += Format-SwSessionCell -Session $items[$i].value -Chosen $chosen -Width $right -Capabilities $Capabilities
+            $sessionRows.Add($items[$i].value)
         }
     }
     if (!$agentRows.Count) {
@@ -225,7 +227,8 @@ function Format-SwHomeView {
         if ($State.Filter) { $text = 'No matching agents.' } elseif ($State.Busy) { $text = $checking }
         $agentRows = @(Format-SwNoteRow -Text $text -Width $left -Capabilities $Capabilities)
     }
-    if (!$sessionRows.Count) {
+    $hasSessions = $sessionRows.Count -gt 0
+    if (!$hasSessions) {
         $notes = @('No active sessions.','Choose an agent and press Enter.')
         if ($State.Filter) { $notes = @('No matching sessions.') }
         elseif (!$State.SessionsReady) {
@@ -245,6 +248,11 @@ function Format-SwHomeView {
     if ($sessionRows.Count -gt $count) {
         $more = @("$($sessionRows.Count - $count) more in Sessions",'dim')
         $sessionRows = $sessionRows[$first..($first + $count - 1)]
+    }
+    if ($hasSessions) {
+        $sessionRows = @(for ($i = 0; $i -lt $sessionRows.Count; $i++) {
+            Format-SwSessionCell -Session $sessionRows[$i] -Chosen ($footer.Count -gt 0 -and ($first + $i) -eq $selectedRow) -Width $right -Capabilities $Capabilities
+        })
     }
     if ($agentRows.Count -gt $count) { $agentRows = $agentRows[0..($count - 1)] }
     $card = @{ Capabilities=$Capabilities; Height=$high; Air=$air }
@@ -308,11 +316,13 @@ function Format-SwSessionView {
     foreach ($line in Format-SwCard @row -Title @('New session','heading') -Status $note -Rows $form) { $body.Add($line) }
     if ($Room -ge 20) { $body.Add('') }
 
-    # Build the grouped list first, then show the window around the selection.
+    # Count headings before formatting, then style only the visible rows.
     $lines = @()
-    $selectedLine = 0
-    $active = @($State.Sessions | Where-Object { $_.state -eq 'live' }).Count
-    $recent = @($State.Sessions | Where-Object { $_.state -eq 'stopped' }).Count
+    $active = $recent = 0
+    foreach ($entry in $State.Sessions) {
+        if ($entry.state -eq 'live') { $active++ }
+        elseif ($entry.state -eq 'stopped') { $recent++ }
+    }
     $unverified = $State.Sessions.Count - $active - $recent
     if (!$active) {
         $text = 'No active sessions. Press n to start one.'
@@ -322,18 +332,32 @@ function Format-SwSessionView {
         }
         $lines += Format-SwNoteRow -Text $text @row
     } else { $lines += Format-SwNoteRow -Text Active -Token tide @row }
-    for ($i = 0; $i -lt $State.Sessions.Count; $i++) {
-        # Sessions arrive in this order, so each heading appears once.
-        if ($unverified -and $i -eq $active) { $lines += '',(Format-SwNoteRow -Text Unverified -Token tide @row) }
-        if ($recent -and $i -eq $active + $unverified) { $lines += '',(Format-SwNoteRow -Text Recent -Token tide @row) }
-        if ($i -eq $State.Index) { $selectedLine = $lines.Count }
-        $lines += Format-SwSessionCell -Session $State.Sessions[$i] -Chosen ($i -eq $State.Index) -Backend @row
+    $capacity = [Math]::Max(1,$Room - $body.Count - 2)
+    $groups = [int]($unverified -gt 0) + [int]($recent -gt 0)
+    $space = 1 + $State.Sessions.Count + 2 * $groups -le $capacity
+    $selectedLine = 1 + $State.Index
+    if ($unverified -and $State.Index -ge $active) { $selectedLine += 1 + [int]$space }
+    if ($recent -and $State.Index -ge ($active + $unverified)) { $selectedLine += 1 + [int]$space }
+    $first = [Math]::Max(0,$selectedLine - $capacity + 1)
+    if ($first) { $lines = @() }
+    $offset = 1
+    foreach ($group in @('Active',$active),@('Unverified',$unverified),@('Recent',$recent)) {
+        if (!$group[1]) { continue }
+        if ($group[0] -ne 'Active') {
+            if ($space) { $lines += ''; $offset++ }
+            if ($offset -ge $first) { $lines += Format-SwNoteRow -Text $group[0] -Token tide @row }
+            $offset++
+        }
+        $start = switch ($group[0]) { Active { 0 } Unverified { $active } Recent { $active + $unverified } }
+        $end = [Math]::Min($group[1],$first + $capacity - $offset)
+        for ($j = [Math]::Max(0,$first - $offset); $j -lt $end; $j++) {
+            $i = $start + $j
+            $lines += Format-SwSessionCell -Session $State.Sessions[$i] -Chosen ($i -eq $State.Index) -Backend @row
+        }
+        $offset += $group[1]
+        if ($offset -ge $first + $capacity) { break }
     }
-    if ($lines.Count -gt $Room - $body.Count - 2) {
-        # Sessions matter more than the space between the groups.
-        $selectedLine -= @($lines[0..$selectedLine] | Where-Object { !$_ }).Count
-        $lines = @($lines | Where-Object { $_ })
-    }
+    $selectedLine -= $first
     $status = @()
     if ($State.SessionsReady) { $status = @(Get-SwSessionStatus -Sessions $State.Sessions -Capabilities $Capabilities -Recent) }
     $footer = @()
@@ -541,6 +565,7 @@ function Get-SwAnswerLine {
     # The pattern that ends the open code block, or nothing outside one.
     $code = ''
     foreach ($line in $Text.Split("`n")) {
+        $original = $line
         $line = (ConvertTo-SwPlainText -Text $line.Replace("`t",'    ')).TrimEnd()
         if ($code) { if ($line -match $code) { $code = ''; $rows.Add(@('',(Limit-SwText -Text $line -Limit $Width),'line')); continue } }
         elseif ($line -match '^( *)(`{3,})[^`]*$' -or $line -match '^( {0,3})(~{3,}) *[\w+#.-]*$') {
@@ -555,7 +580,11 @@ function Get-SwAnswerLine {
         $mark = ''
         if ($code) {
             $token = 'accent'
-            if ($Whole) { $rows.Add(@('',$line,$token)); continue }
+            if ($Whole) {
+                $clean = foreach ($part in $original.Split("`t")) { ConvertTo-SwPlainText -Text $part }
+                $rows.Add(@('',($clean -join "`t"),$token))
+                continue
+            }
         } else {
             # Bold marks add noise in a terminal. Leave the ones that touch a word alone.
             $line = $line -replace '(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\w)','$1'
@@ -937,7 +966,10 @@ function Get-SwComponentLook {
     # One mark and one short word for what Windows Installer reported.
     $look = @{ name='Connect'; glyph='active'; token='ok'; word=[string]$Item.version; state='Installed' }
     if ($Item.name -eq 'desktop') { $look.name = 'Desktop' }
-    if (!$Item.installed) { $look.glyph,$look.token,$look.word,$look.state = 'inactive','dim','not installed','Not installed' }
+    if (!$Item.installed -and $Item.detail -in 'Files or service found without matching MSI registration','Registration unavailable') {
+        $look.glyph,$look.token,$look.word,$look.state = 'warn','warn','check MSI','Check MSI'
+    }
+    elseif (!$Item.installed) { $look.glyph,$look.token,$look.word,$look.state = 'inactive','dim','not installed','Not installed' }
     elseif (!$Item.healthy) {
         $look.glyph,$look.token,$look.word,$look.state = 'error','error','needs repair','Needs repair'
         if ($Item.detail -match '^Service not running') { $look.word,$look.state = 'stopped','Stopped' }
@@ -948,12 +980,16 @@ function Get-SwComponentLook {
 function Get-SwSessionStatus {
     param([object[]]$Sessions, $Capabilities, [switch]$Recent)
     # Parts for the title line of a session list. Blocked sessions come first.
-    $live = @($Sessions | Where-Object { $_.state -eq 'live' })
-    $blocked = @($live | Where-Object { $_.activity -eq 'blocked' }).Count
-    $stopped = @($Sessions | Where-Object { $_.state -eq 'stopped' }).Count
-    $unverified = @($Sessions).Count - $live.Count - $stopped
+    $live = $blocked = $stopped = 0
+    foreach ($entry in $Sessions) {
+        if ($entry.state -eq 'live') {
+            $live++
+            if ($entry.activity -eq 'blocked') { $blocked++ }
+        } elseif ($entry.state -eq 'stopped') { $stopped++ }
+    }
+    $unverified = @($Sessions).Count - $live - $stopped
     if ($blocked) { ,@("$(Get-SwGlyph warn $Capabilities) $blocked blocked",'warn'); ,@(', ','dim') }
-    ,@("$($live.Count) active",'dim')
+    ,@("$live active",'dim')
     if ($unverified) { ,@(", $unverified unverified",'dim') }
     if ($Recent -and $stopped) { ,@(", $stopped recent",'dim') }
 }

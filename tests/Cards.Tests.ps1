@@ -42,6 +42,12 @@
     }
 }
 Describe 'Command cards' {
+    It 'shows a reconnect action for a stale OpenCode Console credential' {
+        $card = (Get-TestCard -Command auth -Data @{savedConnections=5;reconnectRequired=$true}) -join "`n"
+        $card | Should -Match 'OpenCode Console needs reconnection'
+        $card | Should -Match 'shellwave auth login opencode'
+    }
+
     It 'keeps every row inside the window and every wall straight in <tier> at <width>' -ForEach @(
         foreach ($tier in 'unicode','box','ascii') { foreach ($width in 61,62,80,101,240) { @{tier=$tier;width=$width} } }
     ) {
@@ -85,6 +91,41 @@ Describe 'Command cards' {
         $rows | Should -Contain '```ps1'
         $rows -join "`n" | Should -Match 'Answered in 1'
         $rows -join "`n" | Should -Match 'shellwave session start claude --conversation id-1'
+    }
+    It 'keeps tabs and trailing spaces in code emitted to the terminal' {
+        $recipe = "`techo test  "
+        $rows = Get-TestCard -Command ask -Data @{agent='codex';status='answered';text="``````makefile`ntarget:`n$recipe`n``````"}
+        $rows | Should -Contain $recipe
+    }
+    It 'does not announce a successful upgrade when WinGet found no change' {
+        $op = @{name='desktop';action='upgrade';exitCode=0;changed=$false;outcome='unchanged';message='WinGet found no applicable change (0x8A15002B).'}
+        $text = (Get-TestCard -Command update -Data @{operations=@($op);preview=$false}) -join "`n"
+        $text | Should -Match 'No change'
+        $text | Should -Not -Match 'Updated'
+        $op.outcome = 'planned'
+        $text = (Get-TestCard -Command update -Data @{operations=@($op);preview=$true}) -join "`n"
+        $text | Should -Match 'Preview'
+        $text | Should -Not -Match 'Updated'
+    }
+    It 'keeps uncertain component states and actionable diagnostics' {
+        $detail = 'Files or service found without matching MSI registration'
+        $text = (Get-TestCard -Command status -Data @{components=@(@{name='connect';installed=$false;healthy=$false;detail=$detail})}) -join "`n"
+        $text | Should -Match $detail
+        $text | Should -Not -Match 'Not installed'
+        $view = Get-SwCheckView @{name='desktop';state='warn';detail='Registration unavailable'}
+        $view.fix | Should -Match 'Windows Installer access'
+    }
+    It 'distinguishes two unnamed sessions with the same folder name' {
+        $items = @(foreach ($drive in 'C','D') {
+            @{agent='codex';id="${drive}01234567890";state='live';backend='herdr';cwd="${drive}:\dev\project"}
+        })
+        $text = (Get-TestCard -Command session -Data @{sessions=$items}) -join "`n"
+        foreach ($item in $items) { $text | Should -Match ([regex]::Escape($item.cwd)) }
+    }
+    It 'keeps the help overview inside a small terminal' {
+        $rows = Get-TestCard -Command help -Caps (New-TestCapability -Width 80)
+        $rows.Count | Should -BeLessThan 23
+        $rows -join "`n" | Should -Match 'help --all'
     }
     It 'suggests the closest command and never repeats other words' {
         $rows = (Get-TestCard -Command status -Code 2 -Message 'Unknown command.' -Words 'statsu','PRIVATE_WORDS' -Unread) -join "`n"

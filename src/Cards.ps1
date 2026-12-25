@@ -59,7 +59,11 @@ function Get-SwCheckView {
                 $view.fix = 'Open an administrator window and start the service.'
                 $view.command = 'Start-Service ShellWaveConnect'
                 $view.step = 'Start Connect, as administrator'
-            } else { $view.fix = "Install $($view.title) again to repair it." }
+            } elseif ($view.detail -eq 'Registration unavailable') {
+                $view.fix = 'Check Windows Installer access before changing this component.'
+            } elseif ($view.detail -eq 'Files or service found without matching MSI registration') {
+                $view.fix = 'Check the existing files or service and MSI registration before installing.'
+            } else { $view.fix = 'Check the MSI registration and repair the installation with Windows Installer.' }
         }
     }
     $view.text = "$($view.title) $($view.detail) $($view.state) $(@{ error='Failed'; warn='To review'; ok='Passed' }[$view.state])"
@@ -238,7 +242,16 @@ function Format-SwSheet {
     if ($Raw) { foreach ($line in $Text.Split("`n")) { ConvertTo-SwPlainText -Text $line.TrimEnd("`r") } }
     else {
         foreach ($line in @(Get-SwAnswerLine -Text $Text -Width $Width -Whole)) {
-            $line[0] + (Format-SwToneText -Text $line[1] -Token $line[2] -Capabilities $Capabilities)
+            if (!$line[1].Contains("`t")) {
+                $line[0] + (Format-SwToneText -Text $line[1] -Token $line[2] -Capabilities $Capabilities)
+                continue
+            }
+            # Format-SwText strips control characters, including tabs. Each
+            # segment is sanitized separately so literal code tabs survive.
+            $parts = foreach ($part in $line[1].Split("`t")) {
+                Format-SwToneText -Text $part -Token $line[2] -Capabilities $Capabilities
+            }
+            $line[0] + ($parts -join "`t")
         }
     }
     ''
@@ -268,10 +281,14 @@ function Format-SwAnswerCard {
     }
     $about = @('Read only','dim')
     switch ($Result.command) {
-        'ask' { if ($data.access -eq 'edit') { $about = @('Could edit files','warn') } }
+        'ask' {
+            if ($data.access -eq 'edit') { $about = @('Could edit files','warn') }
+            elseif ($data.access -eq 'text') { $about = @('Text only, temporary folder','dim') }
+        }
         'explain' { $about = @('Suggested commands were not run','dim') }
         'review' {
-            $about = @("$(Format-SwFileCount $data.files), read only",'dim')
+            $mode = if ($data.access -eq 'text') { 'text only' } else { 'read only' }
+            $about = @("$(Format-SwFileCount $data.files), $mode",'dim')
             $extra = $extra -replace '^Reviewed [^()]*\([^()]*\)\. ?',''
         }
         'commit-message' { $about = @('Nothing was committed','dim') }
@@ -328,6 +345,7 @@ function Format-SwCompareCard {
     if (!$answered.Count) { $tone,$mark = 'error','error' } elseif ($answered.Count -lt $runs.Count) { $tone,$mark = 'warn','warn' }
     $footer = @()
     if ($answered.Count -and $Width -ge 80) { $footer = @('Cost as reported by each agent','dim') }
+    if ($data.access -eq 'text') { $footer = @('Text only, temporary folders','dim') }
     Format-SwCard -Title @('Compare','heading') -Status @("$(Get-SwGlyph $mark $Capabilities) $($answered.Count) of $($runs.Count) answered",$tone) -Footer $footer -Air `
         -Rows @(Format-SwTableRow -Column $columns -Row $rows @page) @page
 }
@@ -343,10 +361,11 @@ function Format-SwStatusCard {
         # Doctor explains the same facts, so both use its words.
         $view = Get-SwCheckView -Check @{ name=$item.name; state=$(if ($item.healthy) { 'ok' } else { 'warn' }); detail=$item.detail; fix='' }
         $text = $about[$item.name]
-        if ($item.installed -and !$item.healthy) { $bad++; $text = $view.detail } elseif ($item.installed) { $good++ }
+        if (!$item.healthy -and ($item.installed -or $look.token -eq 'warn')) { $bad++; $text = $view.detail } elseif ($item.installed) { $good++ }
         if ($view.command) { $steps += @{ label=$view.step; command=$view.command } }
         $row = @{ glyph=$look.glyph; tone=$look.token; cells=@($look.name,$look.state,[string]$item.version,$text); tones=@{ 1=$look.token } }
-        if (!$item.installed) { $row.tones = @{ 0='dim'; 1='dim' } }
+        if ($look.token -eq 'warn') { $row.notes = @($view.detail); $row.cells[3] = '' }
+        elseif (!$item.installed) { $row.tones = @{ 0='dim'; 1='dim' } }
         $row
     })
     $status = @("$good installed",'dim')
@@ -468,7 +487,7 @@ function Format-SwSessionCard {
             $name = if ($item.name) { $item.name } else { Get-SwProjectLabel $item.cwd }
             $where = if ($item.backend -eq 'herdr') { 'Herdr' } else { 'Console' }
             $row = @{ glyph=$look.glyph; tone=$look.token; cells=@((Get-SwAgentLabel $item.agent),$name,$look.label,$where,$item.id); tones=@{ 2=$look.token }; notes=@() }
-            if ($item.name) { $row.notes += $item.cwd }
+            if ($item.cwd) { $row.notes += $item.cwd }
             if ($item.note) { $row.notes += $item.note }
             $row
         }
@@ -666,7 +685,8 @@ function Format-SwPackageCard {
     param($Result, [int]$Width, $Capabilities)
     $page = @{ Width=$Width; Capabilities=$Capabilities }
     $operations = @($Result.data.operations)
-    $plan = $Result.message -like 'Planned *'
+    $plan = $Result.data.preview
+    if ($null -eq $plan) { $plan = $Result.message -like 'Planned *' }
     $verbs = @{ install='Install'; upgrade='Update'; uninstall='Remove'; set='Set'; skip='No change' }
     $done = @{ install='Installed'; upgrade='Updated'; uninstall='Removed'; set='Saved'; skip='No change' }
     $labels = @{ desktop='Desktop'; connect='Connect' }
@@ -675,15 +695,22 @@ function Format-SwPackageCard {
         $name = $labels[[string]$op.name]
         if (!$name) { $name = [string]$op.name }
         $look = @('ok','ok',$done[[string]$op.action])
-        if ($op.exitCode -eq 5) { $look = @('warn','warn','Restart needed') }
-        elseif ($op.exitCode) { $look = @('error','error','Failed') }
-        elseif ($op.action -eq 'skip') { $look = @('inactive','dim','No change') }
-        elseif ($plan) { $look = @('info','accent',$verbs[[string]$op.action]) }
+        if ($op.outcome -eq 'unknown') { $look = @('warn','warn','Check status') }
+        elseif ($op.outcome -eq 'rebootRequired' -or $op.exitCode -eq 5) { $look = @('warn','warn','Restart needed') }
+        elseif ($op.outcome -eq 'failed' -or $op.exitCode) { $look = @('error','error','Failed') }
+        elseif ($op.outcome -eq 'blocked') { $look = @('warn','warn','Blocked') }
+        elseif ($op.outcome -eq 'unchanged' -or $op.action -eq 'skip' -or
+            (!$op.outcome -and !$plan -and $op.changed -eq $false)) { $look = @('inactive','dim','No change') }
+        elseif ($plan -or $op.outcome -eq 'planned') { $look = @('info','accent',$verbs[[string]$op.action]) }
         $row = @{ glyph=$look[0]; tone=$look[1]; cells=@($name,$look[2],''); tones=@{ 1=$look[1] } }
         # Say how in a few words. Anything longer goes below the row.
         $view = Split-SwStep -Text ([string]$op.message)
         if ($op.exitCode -in 0,5) {
-            if ($view.Text -match '^(?:Would )?\w+ \w+ using (winget|direct)\.$') { $row.cells[2] = @{ winget='With WinGet'; direct='Downloaded directly' }[$Matches[1]]; $view.Text = '' }
+            if ($op.outcome -eq 'planned' -and $op.provider) {
+                $row.cells[2] = if ($op.provider -eq 'winget') { 'With WinGet' } else { 'With MSI' }
+                if ($op.target) { $row.notes = @("Target: $($op.target)") }
+                $view.Text = ''
+            }
             elseif ($view.Text -match '^(?:Already in requested state|Setting already matches)\.$') { $row.cells[2] = 'Already as requested'; $view.Text = '' }
             elseif ($view.Text -in 'Restart required.','Would configure setting.','Setting applied.') { $view.Text = '' }
         }
@@ -694,7 +721,9 @@ function Format-SwPackageCard {
     $title = @{ install='Install'; update='Update'; uninstall='Uninstall'; apply='Apply' }[$Result.command]
     $failed = @($operations | Where-Object { $_.exitCode -notin 0,5 }).Count
     $status = @("$(Get-SwGlyph ok $Capabilities) Done",'ok')
-    if ($failed) { $status = @("$(Get-SwGlyph error $Capabilities) $failed failed",'error') }
+    if ($operations | Where-Object { $_.outcome -eq 'unknown' }) { $status = @('Outcome unknown, check status','warn') }
+    elseif ($failed -and $plan) { $status = @("Preview, $failed failed",'error') }
+    elseif ($failed) { $status = @("$(Get-SwGlyph error $Capabilities) $failed failed",'error') }
     elseif ($Result.exitCode -eq 5) { $status = @("$(Get-SwGlyph warn $Capabilities) Restart this PC",'warn') }
     elseif ($plan) { $status = @('Preview, nothing was changed','dim') }
     elseif (!$Result.changed) { $status = @('Nothing to do','dim') }
@@ -709,7 +738,12 @@ function Format-SwDoneLine {
     $glyph,$token = 'ok','ok'
     if ($text -like 'Would *' -or !$Result.changed) { $glyph,$token = 'info','dim' }
     $steps = @()
-    if ($Result.command -eq 'auth' -and $Result.message -match '^(\w+) authentication ([\w-]+)\.$') {
+    if ($Result.command -eq 'auth' -and $Result.data.reconnectRequired) {
+        $glyph,$token = 'warn','warn'
+        $text = "OpenCode Console needs reconnection. Saved connections: $($Result.data.savedConnections)."
+        $steps = @(@{ label='Choose OpenCode, then OpenCode account'; command='shellwave auth login opencode' })
+    }
+    elseif ($Result.command -eq 'auth' -and $Result.message -match '^(\w+) authentication ([\w-]+)\.$') {
         $agent = $Matches[1]
         $name = Get-SwAgentLabel $agent
         switch ($Matches[2]) {
@@ -827,7 +861,7 @@ function Get-SwHelpTopic {
             }
             'self-update' = @{ usage=,@('self-update','Update this CLI from a release you pinned'); options='Scope','WhatIf' }
             'version' = @{ usage=,@('version','Show the version') }
-            'help' = @{ usage=,@('help [COMMAND] [--all]','Show the commands, or one command in full') }
+            'help' = @{ usage=,@('help [COMMAND] | help --all','Show the commands, or one command in full') }
         }
     }
     $table = Get-SwCommandSpec
@@ -844,6 +878,7 @@ function Get-SwHelpOption {
     param([AllowEmptyCollection()][string[]]$Key)
     # Syntax and meaning of each option, in the order given.
     $table = @{
+        TextOnly=@('--text-only','Run outside the project with text access')
         Agent=@('--agent AGENT','Choose the agent'); Agents=@('--agents A,B','Name two to four agents'); Cwd=@('--cwd PATH','Use another folder')
         File=@('--file PATH','Read text from a file'); Prompt=@('--prompt NAME','Start from a saved prompt'); Edit=@('--edit','Let the agent change files. Needs a Git repository')
         Timeout=@('--timeout SECONDS','Set a time limit'); NoInput=@('--no-input','Ignore piped input'); Base=@('--base REF','Start from this branch, tag or commit')
@@ -891,8 +926,33 @@ function Format-SwHelpTopicCard {
 
 function Format-SwHelpCard {
     param([int]$Width, $Capabilities)
+    # The full catalogue is available with --all. Keep the overview on one
+    # screen in an 80x24 terminal, including room for a shell prompt.
+    if ($Width -lt 92 -or $Capabilities.height -lt 32) {
+        $page = @{ Width=$Width; Capabilities=$Capabilities }
+        $rows = @(foreach ($line in @(
+            @('Ask','ask, explain, compare, review, commit-message'),
+            @('Sessions','session start, list, attach, resume, stop'),
+            @('','session find, rename, note, read, send, wait, forget'),
+            @('Agents','auth, prompt, context, history, usage, worktree'),
+            @('This PC','status, stats, doctor, install, update, uninstall'),
+            @('','config, apply, export, self-update, version'),
+            @('Shell','shell-init'),
+            @('Output','--json, --quiet, --no-color, --ascii'),
+            @('Preview','--what-if')
+        )) {
+            $title = $line[0]
+            foreach ($part in Split-SwTextLine -Text $line[1] -Width ($Width - 18)) {
+                Format-SwCardRow -Cells @(@('',2,''),@($title,12,'accent'),@($part,0,'')) @page
+                $title = ''
+            }
+        })
+        Format-SwCard @page -Title @('ShellWave','heading') -Status @('shellwave opens the dashboard','dim') -Rows $rows
+        Format-SwStep -Step @{ label='One command'; command='shellwave help ask' },@{ label='All commands'; command='shellwave help --all' } -Capabilities $Capabilities
+        return
+    }
     $groups = @(
-        @{ title='Ask your agents'; about='These only read'; rows=@('ask','Ask about this folder'),@('explain','Explain an error'),@('compare','Ask several agents'),
+        @{ title='Ask your agents'; about='Read by default'; rows=@('ask','Ask about this folder'),@('explain','Explain an error'),@('compare','Ask several agents'),
             @('review','Check your Git changes'),@('commit-message','Draft, never commits'),@('--agent NAME','Choose who answers') }
         @{ title='Sessions'; about='shellwave session'; rows=@('start','Start an agent here'),@('list, find','See your sessions'),@('attach, resume','Go back to one'),
             @('read, send, wait','Use one in a script'),@('rename, note','Label one'),@('stop, forget','End or remove one') }
@@ -901,12 +961,11 @@ function Format-SwHelpCard {
         @{ title='Keep and look up'; about=''; rows=@('prompt','Prompts to reuse'),@('worktree','A copy for an agent'),@('context','What an agent loads'),
             @('history, usage','Past runs and tokens'),@('stats','Local failure reports'),@('shell-init','PowerShell shortcuts'),@('self-update, version','The CLI itself') }
     )
-    $options = @('--json','Data for scripts','--cwd PATH','Use another folder'),@('--quiet','Results only','--timeout SECONDS','Set a time limit'),
+    $options = @('--json','Data for scripts','--cwd PATH','Use another folder'),@('--quiet','Suppress output','--timeout SECONDS','Set a time limit'),
         @('--no-color, --ascii','Plain output','--what-if','Preview only')
     $page = @{ Capabilities=$Capabilities }
-    $pair = $Width -ge 92
-    $first = if ($pair) { 21 } else { 22 }
-    $size = if ($pair) { [int][Math]::Floor(($Width - 2) / 2) } else { $Width }
+    $first = 21
+    $size = [int][Math]::Floor(($Width - 2) / 2)
     $brand = "ShellWave $($ExecutionContext.SessionState.Module.Version)"
     $tip = 'shellwave opens the dashboard'
     '   ' + (Format-SwText -Text $brand -Token heading @page) + (' ' * [Math]::Max(3,$Width - 6 - $brand.Length - $tip.Length)) + (Format-SwText -Text $tip -Token dim @page)
@@ -916,18 +975,13 @@ function Format-SwHelpCard {
         if ($group.about) { $status = @($group.about,'dim') }
         ,@(Format-SwCard -Title @($group.title,'heading') -Status $status -Rows $rows -Width $size @page)
     })
-    if ($pair) {
-        foreach ($i in 0,2) {
-            ''
-            for ($j = 0; $j -lt $cards[$i].Count; $j++) { "$($cards[$i][$j])$(' ' * ($Width - 2 * $size))$($cards[$i + 1][$j])" }
-        }
-        $rows = @(foreach ($line in $options) {
-            Format-SwCardRow -Width $Width -Cells @(@('',2,''),@($line[0],21,'accent'),@($line[1],($size - 19),''),@($line[2],21,'accent'),@($line[3],0,'')) @page
-        })
-    } else {
-        foreach ($card in $cards) { ''; $card }
-        $rows = @(foreach ($i in 0,2) { foreach ($line in $options) { Format-SwCardRow -Width $Width -Cells @(@('',2,''),@($line[$i],$first,'accent'),@($line[$i + 1],0,'')) @page } })
+    foreach ($i in 0,2) {
+        ''
+        for ($j = 0; $j -lt $cards[$i].Count; $j++) { "$($cards[$i][$j])$(' ' * ($Width - 2 * $size))$($cards[$i + 1][$j])" }
     }
+    $rows = @(foreach ($line in $options) {
+        Format-SwCardRow -Width $Width -Cells @(@('',2,''),@($line[0],21,'accent'),@($line[1],($size - 19),''),@($line[2],21,'accent'),@($line[3],0,'')) @page
+    })
     ''
     Format-SwCard -Title @('Options','heading') -Rows $rows -Width $Width @page
     Format-SwStep -Step @{ label='One command in full'; command='shellwave help ask' },@{ label='Every command in full'; command='shellwave help --all' } @page

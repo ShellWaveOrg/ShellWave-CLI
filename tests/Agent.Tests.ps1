@@ -204,6 +204,16 @@ Describe 'Agent authentication' {
         ($result | ConvertTo-Json) | Should -Not -Match 'grok\.com|PRIVATE_MODEL'
     }
 
+    It 'reports a stale Console connection without assuming every provider is signed out' {
+        $script:authContext.Operands = 'status','opencode'
+        Mock Invoke-SwAgentProbe { @{savedConnections=5; reconnectRequired=$true; label='PRIVATE'} }
+        $result = Invoke-SwAuth $script:authContext
+        $result.data.status | Should -Be unknown
+        $result.data.reconnectRequired | Should -BeTrue
+        $result.message | Should -Match 'shellwave auth login opencode'
+        ($result | ConvertTo-Json) | Should -Not -Match 'PRIVATE'
+    }
+
     It 'exposes only a count of stored OpenCode connections' {
         $script:authContext.Operands = 'status','opencode'
         Mock Invoke-SwAgentProbe { @{savedConnections=2; label='private'} }

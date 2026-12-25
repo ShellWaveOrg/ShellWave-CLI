@@ -147,6 +147,20 @@ function Invoke-SwAgentProbe {
     param([string]$Path,[string[]]$Arguments,[ValidateSet('grok','opencode')][string]$Metadata)
     try {
         $info = Get-SwProcessInfo -Path $Path -Arguments $Arguments -Directory ([Environment]::GetFolderPath('UserProfile'))
+        if ($Metadata -eq 'opencode') {
+            # A successful list can include stale credentials. Ask v2 for warnings on
+            # stderr and keep only the count and a known diagnostic, never native text.
+            $major = $null
+            try { $major = Get-SwOpenCodeMajor -Path $Path } catch { Write-Verbose 'OpenCode version unavailable.' }
+            if ($major -eq 2) {
+                $info.Arguments += ' --standalone --print-logs --log-level warn'
+                $reply = Invoke-SwCapture -Info $info -TimeoutSeconds 8 -Limit 2MB
+                if ($reply.exitCode -ne 0 -or $reply.overflow -or $reply.timedOut) { return }
+                $meta = ConvertFrom-SwAuthResponse -Agent opencode -Text $reply.stdout
+                if ($meta -and (Test-SwOpenCodeReconnect $reply.stderr)) { $meta.reconnectRequired = $true }
+                return $meta
+            }
+        }
         if ($Metadata) { return Invoke-SwBackgroundProcess -Info $info -Metadata $Metadata }
         if (($Arguments -join ' ') -eq 'info --check') { return Invoke-SwBackgroundProcess -Info $info -Probe -TimeoutMs 30000 }
         Invoke-SwBackgroundProcess -Info $info -Probe

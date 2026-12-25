@@ -1,6 +1,12 @@
-# Unreleased
+# Unreleased development build 0.4.99
 
-* `ask`, `explain` and `compare` send a question, an error or a log to Claude Code, Codex, Grok or OpenCode and print the answer. `compare` asks up to four agents at once. Agents can only read, unless you add `ask --edit` in a Git project.
+* OpenCode 2 authentication checks and unsuccessful runs surface Console reconnection warnings without printing provider logs.
+* Git operations reject inherited repository overrides. Review previews list included paths and diff size. Ask, Compare and Review support `--text-only`.
+* Automatic removal uses MSI registration. Native package timeouts stop later writes and report uncertainty.
+* Script updates verify the destination scope, version and staged module. Config writers serialize changes.
+* Doctor reports workspace dependencies. Session views render visible rows, and package cards distinguish changes from no-ops.
+
+* `ask`, `explain` and `compare` send a question, an error or a log to Claude Code, Codex, Grok or OpenCode and print the answer. `compare` asks up to four agents at once. ShellWave requests read-only tools unless you add `ask --edit` in a Git project.
 * `review` looks for defects in your Git changes, and `commit-message` drafts a message for the staged ones. Neither changes files or commits.
 * `prompt` keeps prompts to reuse with `ask` and `compare`. Projects can share theirs in `.shellwave\prompts`.
 * `worktree` and `session start --worktree NAME` give each agent its own copy of a Git project. ShellWave refuses to remove a copy that holds unsaved work.

@@ -38,22 +38,9 @@ if defined swRest set "swRest=!swRest:	=!"
 if defined swRest for /f delims^=^ eol^= %%A in ("!swRest!") do set "SHELLWAVE_LINE=break" & goto refuse
 
 :word
-rem Only commands that take free text are checked further, and only when PowerShell started them.
+rem Inspect every argument when PowerShell launches this file directly.
+rem Paths, session names and global options can also contain active symbols.
 if not defined swTail goto run
-rem The tail can still hold breaks at its end, so take the words of the first line.
-set "swName="
-for /f "tokens=1,2" %%A in ("!swTail!") do if not defined swName set "swName=%%A" & set "swWord=%%B"
-if defined swName set "swName=!swName:"=!"
-if not defined swName goto run
-rem With options first, finding the command would need the rules for quotes. Check the text of any command then.
-if "!swName:~0,1!"=="-" goto scan
-if /i "!swName!"=="session" (
-    if not defined swWord goto run
-    set "swName=session-!swWord:"=!"
-    if "!swName:~8,1!"=="-" goto scan
-)
-for %%N in (ask explain compare session-send session-note) do if /i "!swName!"=="%%N" goto scan
-goto run
 
 :scan
 set "swRest="

@@ -93,3 +93,60 @@ A separate test opened OpenCode 2.6.6 in isolated profiles. Both versions of the
 * The [Server Core runner](../verification/Test-ServerCore.ps1) stopped with `Docker engine unavailable` on each host. A local Windows container engine compatible with LTSC 2025 is required. Mocked staging and cleanup tests cannot establish container compatibility.
 * Actionlint 1.7.12 passed locally. The [workflow](../.github/workflows/quality.yml) checks Docker readiness on the hosted runner and requires a Windows engine. See [local reproduction](../README.md#verify-a-checkout).
 * Signed AllSigned execution, remote bootstrap, live package changes, machine PATH, SYSTEM and remoting, legacy conhost and the full supported Windows matrix still require disposable targets and approved release inputs. See [open questions](QUESTIONS.md).
+
+## Development checks for 0.5.0
+
+Use Pester 5.7.1 on both supported editions. For quick feedback run `Invoke-Pester -Path ./tests/Packages.Tests.ps1,./tests/Direct.Tests.ps1,./tests/Winget.Tests.ps1` or the test files for the area being changed. Run the full suite before release. CI records warmed renderer timings with `verification/Measure-SessionFrames.ps1`. Compare like-for-like hosts with 10, 100 and 500 sessions.
+
+Build the ZIP with `build/New-Package.ps1` and run `verification/Test-Release.ps1 -Archive <zip>` on both hosts. On approved, compatible Windows container hosts select `-ImageTag ltsc2019`, `ltsc2022` or `ltsc2025` in `verification/Test-ServerCore.ps1`. Hosted CI defaults to 2025. A mocked runner test only checks command construction.
+
+Before release, record the installed agent versions and exercise text-only, read, edit, interruption and failure handling in a disposable project with test accounts. Review outbound material and integration settings first. Recheck MSI lifecycle, rollback, signing and bootstrap pins on the release candidate. The historical installer results above do not certify this branch.
+
+
+## Local candidate verification, 25 December 2026
+
+This run used the unsigned 0.4.99 development ZIP on Windows. The ZIP matched all 35 source files. WiX 4.0.6 built and validated the per-user x64 MSI, then extracted and verified every file against the ZIP. The older-version test MSI and three WinGet draft files were generated locally with a placeholder download address. No software was installed. No signing, publishing, Windows Sandbox or Server Core run occurred.
+
+| Artifact | SHA-256 |
+|---|---|
+| ShellWave.CLI-0.4.99-x64.zip | F47C4B372A0FDEB09A804D72A78947892A154EE708C61A962A91373673907200 |
+| ShellWave.CLI-0.4.99-x64.msi | 3B8606ABE61A18EED66E1DD58AE6F663E3E227328F4DF9CC1F71774F1CD4FF8E |
+
+The packaged CLI passed the console and managed-session tests with Herdr 0.8.2 and 0.9.5 on both Windows PowerShell 5.1 and PowerShell 7.4.22. These tests used simulated agents with real Herdr, including concurrent requests, two workspaces, replay, independent shutdown, resume and log privacy.
+
+One live Ask request per adapter ran on PowerShell 7.4.22 from an empty folder with text-only access, input redirection disabled, CLI history disabled and a 45-second deadline. The prompt asked for a fixed synthetic phrase without tools.
+
+| Adapter | Version | Result |
+|---|---|---|
+| Claude Code | 2.1.358 | Exact reply in 1.5 s |
+| Codex | 0.180.0 | Exact reply in 6.5 s |
+| Grok | 1.0.116 | Exact reply in 5.7 s |
+| OpenCode | 2.6.7 | Timeout at 45 s, exit 1 |
+
+The input folder remained empty. A connection warning appeared in OpenCode logs during the test window. Its relationship to the timeout is unconfirmed. No retry was made. These tests do not certify provider isolation, read or edit behavior, or compatibility with other provider configurations. Keep the candidate in preview pending OpenCode diagnosis and disposable-host installer verification.
+
+
+### OpenCode diagnostic follow-up
+
+OpenCode 2.6.7 requested reconnection to OpenCode Console while loading provider configuration. The same warning appeared during a standalone authentication listing with five saved connections. This confirms an account configuration issue, but does not establish the sole cause of the timeout. No account was changed and no further live model request was made.
+
+Both packaged PowerShell hosts reported `data.reconnectRequired=true` with overall access unknown. Tests cover successful answers despite a warning, error and timeout handling, and suppression of private provider messages. Reconnect interactively with `shellwave auth login opencode` and choose OpenCode, then OpenCode account. Check `shellwave auth status opencode --json` before a separately authorized live retry.
+
+The rebuilt unsigned 0.4.99 files are in the separate local `artifacts/opencode` directory. These hashes distinguish them from the earlier build above.
+
+| Artifact | SHA-256 |
+|---|---|
+| ZIP | 20FA231C5F7621CBBBC11C28600C5F20E48BA524DCE62C9D0D42B90D1A452050 |
+| MSI | E0F0DE7CB2D5A9D5B4D0DA9B58FBCB82F540E13A98D4774E54E5D01DEF9B0B72 |
+
+
+### OpenCode retry after reconnection
+
+The Console reconnection warning cleared on two status checks. One authorized text-only request from an empty directory failed after 86.4 seconds with a refused connection. The configured model relied on a local tunnel. A separate TCP check found no listener on the configured loopback port. This is consistent with the failure. The original 45-second timeout ended before this condition could be diagnosed. No provider was substituted and no remote infrastructure was started.
+
+The updated adapter distinguishes connection refusal from login failures and suggests checking the configured model server or tunnel. The unsigned build in `artifacts/opencode-retry` supersedes the earlier local packages. A live OpenCode reply remains unverified.
+
+| Artifact | SHA-256 |
+|---|---|
+| ZIP | 6E0B9F6AAA06AE8EC679BD021B493B22257AEAA654B8E8075A83F8476D1645F0 |
+| MSI | 1D709CFB386357A7BB85AD3F75431E4C775F4A79AA13137EF30F27986C098387 |
