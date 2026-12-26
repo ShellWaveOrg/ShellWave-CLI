@@ -49,6 +49,11 @@ public static class FakeAgent {
             foreach (DictionaryEntry item in Environment.GetEnvironmentVariables()) env.Append(item.Key).Append('=').Append(item.Value).Append('\n');
             File.WriteAllText(Path.Combine(log, name + ".env.txt"), env.ToString(), utf8);
         }
+        if (mode.StartsWith("reconnect")) {
+            Console.Error.WriteLine("PRIVATE user@example.com: Reconnect OpenCode Console to continue.");
+            if (mode == "reconnect-timeout") Thread.Sleep(60000);
+            if (mode == "reconnect-error") return 1;
+        }
         if (mode == "slow") Thread.Sleep(60000);
         if (mode == "tree") {
             Process child = Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--sleep") { UseShellExecute = false });

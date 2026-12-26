@@ -203,9 +203,10 @@ function Format-SwText {
 }
 
 function Format-SwRow {
-    param([object[]]$Cells, [int]$Width, $Capabilities, [switch]$Selected, [switch]$Fill)
+    param([object[]]$Cells, [int]$Width, $Capabilities, [switch]$Selected, [switch]$Fill, [int]$Pad)
     # One row of aligned cells, each @(text, columns, token). Zero columns takes
     # the rest of the row. Measure display cells so wide names never break the grid.
+    # Pad adds empty columns after the row, so text never touches a card's edge.
     $mark = Get-SwGlyph -Name more -Capabilities $Capabilities
     $color = $Capabilities.vt -and $Capabilities.colorDepth -ne 'none'
     $esc = [char]27
@@ -228,8 +229,8 @@ function Format-SwRow {
         }
         if ($style) { $null = $row.Append("$esc[${style}m$clean$esc[0m") } else { $null = $row.Append($clean) }
     }
-    if (($Selected -or $Fill) -and $used -lt $Width) {
-        $null = $row.Append((Format-SwText -Text (' ' * ($Width - $used)) -Capabilities $Capabilities -Highlight:$Selected))
+    if (($Selected -or $Fill) -and $used -lt $Width + $Pad) {
+        $null = $row.Append((Format-SwText -Text (' ' * ($Width + $Pad - $used)) -Capabilities $Capabilities -Highlight:$Selected))
     }
     return $row.ToString()
 }
@@ -283,27 +284,29 @@ function Write-SwScreen {
 
 function Get-SwGlyph {
     param(
-        [ValidateSet('ok','warn','error','info','selected','empty','pointer','line','strong','active','inactive','more')][string]$Name,
+        [ValidateSet('ok','warn','error','info','selected','empty','pointer','line','strong','active','inactive','more',
+            'side','topLeft','topRight','bottomLeft','bottomRight','joinLeft','joinRight')][string]$Name,
         $Capabilities
     )
     # Only use characters found in Cascadia Mono, so a font fallback never
     # changes their weight or width. The box set is limited to code page 437.
     $symbols = @{
         ok = '+'; warn = '!'; error = 'x'; info = 'i'; selected = '[x]'; empty = '[ ]'
-        pointer = '>'; line = '-'; strong = '='; active = '*'; inactive = '-'; more = '..'
+        pointer = '>'; line = '-'; strong = '='; active = '*'; inactive = 'o'; more = '..'
+        side = '|'; topLeft = '.'; topRight = '.'; bottomLeft = "'"; bottomRight = "'"; joinLeft = '|'; joinRight = '|'
     }
     if ($Capabilities.glyphs -eq 'unicode') {
         $symbols = @{
             ok = '✓'; warn = '!'; error = '×'; info = '•'; selected = '[✓]'; empty = '[ ]'
             pointer = '▌'; line = '─'; strong = '━'; active = '●'; inactive = '○'; more = '…'
+            side = '│'; topLeft = '╭'; topRight = '╮'; bottomLeft = '╰'; bottomRight = '╯'; joinLeft = '├'; joinRight = '┤'
         }
     } elseif ($Capabilities.glyphs -eq 'box') {
-        $symbols.ok = '√'
-        $symbols.pointer = '▌'
-        $symbols.line = '─'
-        $symbols.strong = '═'
-        $symbols.active = '■'
-        $symbols.inactive = '·'
+        $symbols = @{
+            ok = '√'; warn = '!'; error = 'x'; info = 'i'; selected = '[x]'; empty = '[ ]'
+            pointer = '▌'; line = '─'; strong = '═'; active = '■'; inactive = '·'; more = '..'
+            side = '│'; topLeft = '┌'; topRight = '┐'; bottomLeft = '└'; bottomRight = '┘'; joinLeft = '├'; joinRight = '┤'
+        }
     }
     return $symbols[$Name]
 }
@@ -421,4 +424,74 @@ function Get-SwControl {
         }
     } catch { throw $guidance }
     return ''
+}
+
+function Format-SwEdge {
+    param([ValidateSet('top','join','bottom')][string]$Place, [object[]]$Left, [object[]]$Right, [int]$Width, $Capabilities)
+    # The top or bottom of a card. Left and Right hold parts, each @(text, token).
+    # The left part starts at column 3 and the right part ends 3 columns before
+    # the edge. When space is short, the last right parts leave first.
+    $corner = @{ top=@('topLeft','topRight'); join=@('joinLeft','joinRight'); bottom=@('bottomLeft','bottomRight') }[$Place]
+    $line = Get-SwGlyph -Name line -Capabilities $Capabilities
+    $more = Get-SwGlyph -Name more -Capabilities $Capabilities
+    $start = Format-SwPartList -Part $Left -Limit ($Width - 8) -Mark $more -Capabilities $Capabilities
+    $free = $Width - 4
+    if ($start.Width) { $free -= $start.Width + 2 }
+    $end = Format-SwPartList -Part $Right -Limit ($free - 3) -Capabilities $Capabilities
+    if ($end.Width) { $free -= $end.Width + 2 }
+    $head = (Get-SwGlyph -Name $corner[0] -Capabilities $Capabilities) + $line
+    $tail = $line + (Get-SwGlyph -Name $corner[1] -Capabilities $Capabilities)
+    $middle = $line * [Math]::Max(0,$free)
+    $row = ''
+    if ($start.Width) { $row = (Format-SwText -Text $head -Token line -Capabilities $Capabilities) + " $($start.Text) "; $head = '' }
+    if (!$end.Width) { return $row + (Format-SwText -Text "$head$middle$tail" -Token line -Capabilities $Capabilities) }
+    return $row + (Format-SwText -Text "$head$middle" -Token line -Capabilities $Capabilities) + " $($end.Text) " +
+        (Format-SwText -Text $tail -Token line -Capabilities $Capabilities)
+}
+
+function Format-SwPartList {
+    param([object[]]$Part, [int]$Limit, [string]$Mark, $Capabilities)
+    # Join styled parts, or one @(text, token). Without a mark, a part that does
+    # not fit is left out whole, and so are the parts after it.
+    if ($Part.Count -eq 2 -and $Part[0] -is [string]) { $Part = @(,$Part) }
+    $text = ''
+    $used = 0
+    foreach ($item in $Part) {
+        if (!$item) { continue }
+        $clean = ConvertTo-SwPlainText -Text $item[0]
+        if ($used + (Get-SwTextWidth -Text $clean) -gt $Limit) {
+            if (!$Mark) { break }
+            $clean = Limit-SwText -Text $clean -Limit ($Limit - $used) -Mark $Mark
+        }
+        if (!$clean) { continue }
+        $text += Format-SwText -Text $clean -Token $item[1] -Capabilities $Capabilities
+        $used += Get-SwTextWidth -Text $clean
+    }
+    return @{ Text=$text; Width=$used }
+}
+
+function Format-SwCardRow {
+    param([object[]]$Cells, [int]$Width, $Capabilities, [switch]$Selected)
+    # The inside of one card row. Width is the whole card. Cells start with the
+    # selection bar, so a mark lands on column 3 and a name on column 5.
+    return Format-SwRow -Cells $Cells -Width ($Width - 4) -Pad 2 -Fill -Selected:$Selected -Capabilities $Capabilities
+}
+
+function Format-SwCard {
+    param([object[]]$Title, [object[]]$Status, [AllowEmptyCollection()][AllowEmptyString()][string[]]$Rows, [object[]]$Footer, [object[]]$FooterStatus,
+        [int]$Width, [int]$Height, [switch]$Air, $Capabilities)
+    # Rows come from Format-SwCardRow. An empty string is a blank row. Height
+    # adds blank rows, so cards side by side end on the same line.
+    $side = Format-SwText -Text (Get-SwGlyph -Name side -Capabilities $Capabilities) -Token line -Capabilities $Capabilities
+    $blank = $side + (' ' * ($Width - 2)) + $side
+    Format-SwEdge -Place top -Left $Title -Right $Status -Width $Width -Capabilities $Capabilities
+    $used = 2
+    if ($Air) { $blank; $used++ }
+    foreach ($row in $Rows) {
+        if ($row) { "$side$row$side" } else { $blank }
+        $used++
+    }
+    if ($Air) { $blank; $used++ }
+    for (; $used -lt $Height; $used++) { $blank }
+    Format-SwEdge -Place bottom -Left $Footer -Right $FooterStatus -Width $Width -Capabilities $Capabilities
 }

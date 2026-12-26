@@ -68,7 +68,7 @@ ShellWave CLI
   shellwave session rename ID NAME | note ID TEXT | find TEXT
   shellwave session read ID [--lines N] | send ID TEXT | wait ID [--timeout S] [--notify]
   Agents: claude codex grok opencode hermes goose
-  shellwave self-update | version | help
+  shellwave self-update | version | help [COMMAND] [--all]
 
 Options
   --provider auto|winget|direct         Choose how to install packages
@@ -81,7 +81,13 @@ Options
 '@
                 $assist = "Ask your agents`n" + ((Get-SwCommandHelp) -join "`n")
                 $usage = $usage.Replace("`r`n","`n").Replace("`nOptions`n","`n$assist`n`nOptions`n")
-                New-SwResult -Command help -ExitCode 0 -Message 'ShellWave CLI' -Data @{text=$usage}
+                $help = @{text=$usage}
+                if ($Context.Options.All) { $help.all = $true }
+                if ($Context.Operands) {
+                    $help.topic = $Context.Operands[0]
+                    $help.text = (Get-SwHelpText -Name $help.topic) -join "`n"
+                }
+                New-SwResult -Command help -ExitCode 0 -Message 'ShellWave CLI' -Data $help
             }
             { $_ -in 'status','doctor','stats' } { Invoke-SwInspect -Context $Context }
             { $_ -in 'install','update','uninstall','apply','export' } { Invoke-SwPackages -Context $Context }
@@ -177,15 +183,18 @@ function Invoke-SwCli {
     $json = $flags -contains '--json'
     $quiet = $flags -contains '--quiet'
     $caps = $null
+    $unread = $true
     $name = ''
     try {
         try {
             $ctx = ConvertFrom-SwArguments -Arguments $Arguments
+            $unread = $false
             $name = $ctx.Command
             $options = @{
                 Json=$false; Quiet=$false; Yes=$false; NoColor=$false; Ascii=$false
                 WhatIf=$false; LogLevel='info'; Manifest=''; Provider='auto'; Scope='User'
             }
+            if ($name -eq 'self-update') { $options.Scope = $null }
             $ctx.Root = $Root
             $ctx.StartDirectory = (Get-Location).ProviderPath
             $ctx.Arguments = $Arguments
@@ -232,13 +241,22 @@ function Invoke-SwCli {
         if ($json) {
             [Console]::Out.WriteLine((ConvertTo-Json -InputObject $result -Depth 12 -Compress))
         } elseif (!$quiet) {
-            if ($null -eq $caps) { $caps = @{vt=$false;glyphs='ascii'} }
-            $text = (Format-SwSummary $result $caps) -join [Environment]::NewLine
+            if ($null -eq $caps) {
+                # The command could not be read, so look for the two flags that matter here.
+                $found = Get-SwCapabilities -Options @{ NoColor=$flags -contains '--no-color'; Ascii=$flags -contains '--ascii' }
+                if ($found.interactive) { $caps = $found } else { $caps = @{vt=$false;glyphs='ascii'} }
+            }
+            # A redirected error stream gets plain text, and then the answer does too.
+            $lines = @()
+            if ($caps.interactive -and !(Test-SwAgentErrorRedirected)) { $lines = @(Format-SwResultCard -Result $result -Capabilities $caps -Arguments $flags -Unread:$unread) }
+            $card = $lines.Count -gt 0
+            if (!$card) { $lines = Format-SwSummary $result $caps }
+            $text = $lines -join [Environment]::NewLine
             if ($result.exitCode -in 1,2,3,6) { [Console]::Error.WriteLine($text) }
             else { [Console]::Out.WriteLine($text) }
             # Keep the answer alone on stdout, so it can go to a file or another command.
             $spec = Get-SwCommandSpec -Name $result.command
-            if ($spec.note -and !$result.exitCode -and $result.data.status -ne 'planned') {
+            if (!$card -and $spec.note -and !$result.exitCode -and $result.data.status -ne 'planned') {
                 [Console]::Error.WriteLine((Format-SwText -Text $result.message -Token dim -Capabilities $caps))
             }
         }

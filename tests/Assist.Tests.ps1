@@ -52,6 +52,35 @@
         }
     }
 
+    It 'explains OpenCode connection refusal without exposing the endpoint' {
+        $reason = Get-SwRunFailure -Agent opencode -Text 'Network error ECONNREFUSED http://private.example:8500'
+        $reason | Should -Match 'server or tunnel'
+        $reason | Should -Not -Match 'private|8500|auth login'
+    }
+
+    It 'reports the OpenCode Console warning only for unsuccessful runs' {
+        $env:SWFAKE_MODE = 'reconnect'
+        (Invoke-TestRun opencode).status | Should -Be answered
+        Get-Seen 'opencode.args' | Should -Match '(?s)--print-logs.*--log-level.*warn'
+        foreach ($case in 'error','timeout') {
+            $env:SWFAKE_MODE = "reconnect-$case"
+            $run = Invoke-TestRun -Agent opencode -Timeout 3
+            $run.status | Should -Be $(if ($case -eq 'timeout') { 'timeout' } else { 'failed' })
+            $run.reason | Should -Match 'shellwave auth login opencode'
+            ($run | ConvertTo-Json) | Should -Not -Match 'PRIVATE|example.com'
+        }
+    }
+
+    It 'rejects incomplete or malformed JSON event streams even on exit zero' {
+        $progress = '{"type":"item.completed","item":{"type":"agent_message","text":"Thinking"}}'
+        $finish = '{"type":"turn.completed"}'
+        foreach ($text in $progress,"$progress`n{","$progress`n{`n$finish") {
+            (ConvertFrom-SwRunOutput -Agent codex -Stdout $text -ExitCode 0).ok | Should -BeFalse
+        }
+        $partial = '{"type":"text","part":{"messageID":"a","text":"Working"}}'
+        (ConvertFrom-SwRunOutput -Agent opencode -Stdout $partial -ExitCode 0).ok | Should -BeFalse
+    }
+
     It 'ends the whole process tree on timeout and removes its files' {
         $env:SWFAKE_MODE = 'tree'
         $before = @(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'shellwave-*' -Directory).Name
@@ -174,6 +203,25 @@ Describe 'Ask command' {
     }
     AfterAll { Exit-SwFixture }
     AfterEach { $env:SWFAKE_MODE = $env:SWFAKE_TEXT = $null }
+
+    It 'asks with text-only access in a temporary folder, without offering a resume command' {
+        $plan = Invoke-SwTestCommand -Words 'ask','hello','--text-only','--what-if'
+        $plan.data.access | Should -Be text
+        $plan.message | Should -Match 'temporary folder'
+        $result = Invoke-SwTestCommand -Words 'ask','hello','--text-only' -Piped 'body'
+        $result.exitCode | Should -Be 0
+        $result.data.access | Should -Be text
+        $result.data.conversation | Should -BeNullOrEmpty
+        $result.message | Should -Not -Match 'Continue with'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.cwd.txt") | Should -Not -Be $work
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.prompt.txt") | Should -Match 'body'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.args.txt") | Should -Not -Match 'Read,Glob'
+    }
+
+    It 'rejects text-only access with edit or unrelated commands' {
+        { ConvertFrom-SwArguments 'ask','hello','--edit','--text-only' } | Should -Throw '2: *--text-only*--edit*'
+        { ConvertFrom-SwArguments 'status','--text-only' } | Should -Throw '2: *--text-only*'
+    }
 
     It 'combines the question, a file and piped input' {
         [IO.File]::WriteAllText("$work\notes.txt",'file body')

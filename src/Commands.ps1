@@ -11,7 +11,7 @@ function Get-SwCommandSpec {
     if (!$script:SwCommandTable) {
         $script:SwCommandTable = [ordered]@{
             'ask' = @{
-                words='text'; options='Agent','Cwd','File','Prompt','Edit','Timeout','NoInput'; answer=$true; note=$true
+                words='text'; options='Agent','Cwd','File','Prompt','Edit','TextOnly','Timeout','NoInput'; answer=$true; note=$true
                 run='Invoke-SwAsk'; format='Format-SwAskSummary'
                 usage=,@('ask TEXT [--agent AGENT] [--file PATH] [--prompt NAME] [--edit]','Ask an agent about this folder and print the answer')
             }
@@ -21,12 +21,12 @@ function Get-SwCommandSpec {
                 usage=,@('explain [TEXT] [--agent AGENT] [--file PATH]','Explain an error or log. Suggested commands never run')
             }
             'compare' = @{
-                words='text'; options='Agents','Cwd','File','Prompt','Timeout','NoInput'; answer=$true; note=$true
+                words='text'; options='Agents','Cwd','File','Prompt','TextOnly','Timeout','NoInput'; answer=$true; note=$true
                 run='Invoke-SwCompare'; format='Format-SwCompareSummary'
                 usage=,@('compare TEXT [--agents AGENT,AGENT] [--file PATH] [--prompt NAME]','Ask several agents at once and compare the answers')
             }
             'review' = @{
-                words=0; options='Agent','Base','Staged','Cwd','Timeout'; answer=$true; note=$true
+                words=0; options='Agent','Base','Staged','Cwd','TextOnly','Timeout'; answer=$true; note=$true
                 run='Invoke-SwReview'; format='Format-SwAskSummary'
                 usage=,@('review [--staged | --base REF] [--agent AGENT]','Review your Git changes without editing them')
             }
@@ -74,7 +74,7 @@ function Get-SwCommandSpec {
 function Get-SwOptionWord {
     # Option key to command-line word. Values are marked so completion can stop there.
     [ordered]@{
-        Agent='--agent'; Agents='--agents'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; Timeout='--timeout'
+        Agent='--agent'; Agents='--agents'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; TextOnly='--text-only'; Timeout='--timeout'
         NoInput='--no-input'; Base='--base'; Staged='--staged'; Worktree='--worktree'; Days='--days'; Lines='--lines'; Notify='--notify'
         Yes='--yes'; Json='--json'; Quiet='--quiet'; NoColor='--no-color'; Ascii='--ascii'; LogLevel='--log-level'; WhatIf='--what-if'
     }
@@ -130,6 +130,7 @@ function Assert-SwCommandInput {
             throw "2: $word is not available for $Command. Run shellwave help."
         }
     }
+    if ($Options.TextOnly -and $Options.Edit) { throw '2: Choose --text-only or --edit, not both.' }
     # Saving or removing a prompt only prints a confirmation.
     $hidden = $spec.answer -and !($Command -eq 'prompt' -and $Operands[0] -in 'save','remove')
     if ($Options.Quiet -and $hidden -and !$Options.Json) { throw "2: --quiet would hide the output of $Command. Use --json instead." }
@@ -158,6 +159,8 @@ function Get-SwCommandHelp {
             "      $($line[1])"
         }
     }
+    '  ask, compare and review accept --text-only to run in a temporary folder'
+    '  with reduced tools. You cannot combine --text-only with --edit.'
     '  ask, compare, review, commit-message, context, worktree and session start'
     '  accept --cwd PATH. ask, explain, compare, review and commit-message accept'
     '  --timeout SECONDS. ask, explain and compare accept --no-input, for a script'

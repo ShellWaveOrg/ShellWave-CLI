@@ -81,7 +81,7 @@ function Invoke-SwAsk {
     $options = $Context.Options
     $agent = Select-SwRunAgent -Agent $options.Agent
     $directory = Get-SwSessionDirectory $options.Cwd $Context.StartDirectory
-    $access = if ($options.Edit) { 'edit' } else { 'read' }
+    $access = if ($options.Edit) { 'edit' } elseif ($options.TextOnly) { 'text' } else { 'read' }
     # Git makes every edit reviewable and reversible.
     if ($options.Edit) {
         $top = Get-SwGitRoot -Directory $directory
@@ -91,7 +91,9 @@ function Invoke-SwAsk {
         }
     }
     if ($options.WhatIf) {
-        $verb = if ($options.Edit) { 'and let it edit files in' } else { 'with read-only tools in' }
+        $verb = if ($options.Edit) { 'and let it edit files in' } elseif ($options.TextOnly) {
+            'in text-only mode with reduced tools in a temporary folder. Input folder:'
+        } else { 'with read-only tools in' }
         return New-SwResult ask 0 "Would ask $($agent.label) $verb $directory. Nothing was sent." @{agent=$agent.agent;status='planned';text='';access=$access;directory=$directory}
     }
     $prompt = Get-SwAskPrompt -Context $Context
@@ -112,7 +114,7 @@ function Invoke-SwAsk {
     }
     $result = New-SwRunResult -Command ask -Outcome $outcome -Directory $directory -Changed $changed -Extra @{access=$access;files=$files}
     if ($options.Edit) { $result.message += " $note" }
-    elseif ($outcome.status -eq 'answered' -and $outcome.conversation) {
+    elseif (!$options.TextOnly -and $outcome.status -eq 'answered' -and $outcome.conversation) {
         $next = Get-SwAskContinuation -Context $Context -Outcome $outcome -Directory $directory
         if ($next) { $result.message += " Continue with $next" }
     }

@@ -1,4 +1,5 @@
 ﻿BeforeAll {
+    . "$PSScriptRoot/../src/Inspect.ps1"
     . "$PSScriptRoot/../src/Manifest.ps1"
     . "$PSScriptRoot/../src/Direct.ps1"
     function Write-SwLog { }

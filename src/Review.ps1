@@ -99,8 +99,9 @@ function ConvertTo-SwNewFileDiff {
 function Get-SwChangeSet {
     param([string]$Root,[ValidateSet('uncommitted','staged','base')][string]$Scope,[string]$Base,[int]$Limit=400KB)
     # Returns {scope,text,files,binary,excluded,omitted}. A file is included whole or named in a list.
-    $set = [pscustomobject]@{scope=$Scope;text='';files=0;binary=[string[]]@();excluded=[string[]]@();omitted=[string[]]@()}
+    $set = [pscustomobject]@{scope=$Scope;text='';files=0;included=[string[]]@();binary=[string[]]@();excluded=[string[]]@();omitted=[string[]]@()}
     $names = @{binary=[Collections.Generic.List[string]]::new();excluded=[Collections.Generic.List[string]]::new();omitted=[Collections.Generic.List[string]]::new()}
+    $included = [Collections.Generic.List[string]]::new()
     $parts = [Collections.Generic.List[string]]::new()
     $utf8 = [Text.UTF8Encoding]::new($false)
     $used = 0
@@ -166,6 +167,7 @@ function Get-SwChangeSet {
             $size = $utf8.GetByteCount($section)
             # No section means a merge conflict, an unusual name or a file that changed a moment ago.
             if (!$section -or $used + $size -gt $Limit) { $names.omitted.Add($path); continue }
+            $included.Add($path)
             $parts.Add($section)
             $used += $size
         }
@@ -187,11 +189,13 @@ function Get-SwChangeSet {
             $section = ConvertTo-SwNewFileDiff -Path $path -Text $text
             $size = $utf8.GetByteCount($section)
             if ($used + $size -gt $Limit) { $names.omitted.Add($path); continue }
+            $included.Add($path)
             $parts.Add($section)
             $used += $size
         }
     }
     $set.text = $parts -join ''
+    $set.included = $included.ToArray()
     $set.files = $parts.Count
     foreach ($key in $names.Keys) { $set.$key = $names[$key].ToArray() }
     return $set
@@ -222,6 +226,15 @@ function Get-SwChangeNote {
     return $notes -join ' '
 }
 
+function Format-SwChangePreview {
+    param([string]$Root,$Set)
+    # Bound the human preview. JSON carries every path, even for large changes.
+    $preview = "Repository: $(ConvertTo-SwPlainText -Text $Root)."
+    if ($Set.files) { $preview += " Included: $(Format-SwFileList -Path $Set.included). Diff: $([Text.Encoding]::UTF8.GetByteCount($Set.text)) bytes." }
+    if ($Set.files -gt 3) { $preview += ' Use --json for the complete list.' }
+    return $preview
+}
+
 function Get-SwChangeMaterial {
     param($Set)
     # The agent should know a change is incomplete, but the names of secret files stay here.
@@ -238,13 +251,14 @@ function Invoke-SwReview {
     if ($options.Staged -and $options.Base) { throw '2: Use --staged or --base, not both.' }
     $agent = Select-SwRunAgent -Agent $options.Agent
     $root = Get-SwChangeRoot -Directory (Get-SwSessionDirectory $options.Cwd $Context.StartDirectory)
+    $access = if ($options.TextOnly) { 'text' } else { 'read' }
     $scope = 'uncommitted'
     $label = 'uncommitted changes'
     if ($options.Staged) { $scope = 'staged'; $label = 'staged changes' }
     if ($options.Base) { $scope = 'base'; $label = "changes since $($options.Base)" }
     $set = Get-SwChangeSet -Root $root -Scope $scope -Base $options.Base
     $note = Get-SwChangeNote -Set $set
-    $extra = @{scope=$scope;files=$set.files;binary=$set.binary;excluded=$set.excluded;omitted=$set.omitted}
+    $extra = @{scope=$scope;access=$access;files=$set.files;included=$set.included;diffBytes=[Text.Encoding]::UTF8.GetByteCount($set.text);binary=$set.binary;excluded=$set.excluded;omitted=$set.omitted}
     if (!$set.files) {
         $text = "There are no $label to review."
         if ($note) { $text = "There are no $label that can be sent for review." }
@@ -253,11 +267,16 @@ function Invoke-SwReview {
     }
     $count = Format-SwFileCount $set.files
     if ($options.WhatIf) {
+        $note = "$(Format-SwChangePreview -Root $root -Set $set) $note".Trim()
         $data = @{agent=$agent.agent;status='planned';text='';directory=$root} + $extra
-        return New-SwResult review 0 "Would ask $($agent.label) to review $count ($label). Nothing was sent. $note".Trim() ([pscustomobject]$data)
+        $mode = if ($options.TextOnly) { 'Text-only mode with reduced tools in a temporary folder.' } else { 'Read-only project tools.' }
+        return New-SwResult review 0 "Would ask $($agent.label) to review $count ($label). Nothing was sent. $mode $note".Trim() ([pscustomobject]$data)
     }
-    $instruction = @'
-Review the Git changes below for real defects: wrong behavior, crashes, data loss, security problems, broken callers and missing error handling. You can read the project files for context. Do not change anything.
+    $guidance = if ($options.TextOnly) {
+        'Use only the supplied changes. Do not use tools or open project files.'
+    } else { 'You can read the project files for context.' }
+    $instruction = @"
+Review the Git changes below for real defects: wrong behavior, crashes, data loss, security problems, broken callers and missing error handling. $guidance Do not change anything.
 
 List defects first, the most severe first. For each one give:
 - the file and line as path:line
@@ -266,11 +285,11 @@ List defects first, the most severe first. For each one give:
 - a suggested fix
 
 Check each defect against the code before you report it, and say when you are not certain. If nothing is wrong, say so plainly in one sentence. Leave out praise, summaries of the change and style preferences.
-'@.Replace("`r`n","`n")
+"@.Replace("`r`n","`n")
     if ($set.excluded.Count) { $instruction += "`n`nFiles that may hold secrets, such as .env and key files, were left out on purpose. Do not open them." }
     $prompt = Join-SwPrompt -Instruction $instruction -Material (Get-SwChangeMaterial -Set $set) -Name changes
     Write-SwRunNotice -Context $Context -Message "Asking $($agent.label) to review $count ($label)"
-    $outcome = Invoke-SwAgentRun -Command review -Agent $agent -Prompt $prompt -Directory $root -Access read -TimeoutSeconds (Get-SwRunTimeout $options)
+    $outcome = Invoke-SwAgentRun -Command review -Agent $agent -Prompt $prompt -Directory $root -Access $access -TimeoutSeconds (Get-SwRunTimeout $options)
     $result = New-SwRunResult -Command review -Outcome $outcome -Directory $root -Extra $extra
     if ($outcome.status -eq 'answered') { $result.message = "$($result.message) Reviewed $count ($label). $note".Trim() }
     return $result
@@ -305,10 +324,11 @@ function Invoke-SwCommitMessage {
         throw '2: Nothing is staged. Choose changes with git add, then try again.'
     }
     $count = Format-SwFileCount ($set.files + $set.binary.Count + $set.omitted.Count)
-    $extra = @{scope='staged';files=$set.files;binary=$set.binary;excluded=$set.excluded;omitted=$set.omitted}
+    $extra = @{scope='staged';files=$set.files;included=$set.included;diffBytes=[Text.Encoding]::UTF8.GetByteCount($set.text);binary=$set.binary;excluded=$set.excluded;omitted=$set.omitted}
     if ($options.WhatIf) {
+        $note = "$(Format-SwChangePreview -Root $root -Set $set) $note".Trim()
         $data = @{agent=$agent.agent;status='planned';text='';directory=$root} + $extra
-        return New-SwResult commit-message 0 "Would ask $($agent.label) for a commit message about $count. Nothing was sent. $note".Trim() ([pscustomobject]$data)
+        return New-SwResult commit-message 0 "Would ask $($agent.label) for a commit message about $count. Up to 10 recent commit subjects would also be sent. Nothing was sent. $note".Trim() ([pscustomobject]$data)
     }
     $instruction = @'
 Write the commit message for the staged Git changes below. Say what changes and why, as far as the diff shows it. Start with one subject line of at most 72 characters. Add a blank line and a short body only when the subject is not enough. Match the style of the recent subjects when there are any.

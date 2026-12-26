@@ -2,18 +2,18 @@
       1 Dashboard    2 Install    3 Update    4 Doctor    5 Config    6 Logs    7 Sessions    8 Ask
       ----------------------------------------------------------------------------------------=====---------------
 
-      Ask                                                                     Reads this project, cannot change it
+      .- Ask ------------------------------------------------------------------------------------- C:\work\shop -.
+      |> Where is the total rounded, and why are 3 cents |missing?                                               |
+      '----------------------------------------------------------------------------------------------------------'
 
-      > Where is the total rounded, and why are 3 cents |missing?
-
-      Project     C:\work\shop
-
-      Agent
-        * Claude Code  Installed
-      > * Codex        Installed
-        - Grok Build   Not installed
-        * OpenCode     Installed
-
+      .- Agent ----------------------------------------------------------- Reads this project, cannot change it -.
+      |                                                                                                          |
+      |  * Claude Code      Installed                                                                            |
+      |> * Codex            Installed                                                                            |
+      |  o Grok Build       Not installed                                                                        |
+      |  * OpenCode         Installed                                                                            |
+      |                                                                                                          |
+      '----------------------------------------------------------------------------------------------------------'
 
 
 

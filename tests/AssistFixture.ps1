@@ -8,7 +8,7 @@ param([string]$Root,[string]$Work,[switch]$KeepGitPath)
 $script:root = $Root
 $script:work = $Work
 $script:agentCache = "$([IO.Path]::GetTempPath().TrimEnd('\'))\shellwave-tests"
-foreach ($part in 'Commands','Arguments','Render','Theme','State','Agent','Herdr','Sessions','SessionTools','Assist','Ask','Explain','Compare','Review','Prompts','Worktree','Context','History','Screen','Core') {
+foreach ($part in 'Commands','Arguments','Render','Theme','State','Agent','Herdr','Sessions','SessionTools','Assist','Ask','Explain','Compare','Review','Prompts','Worktree','Context','History','Cards','Screen','Core') {
     . "$root\src\$part.ps1"
 }
 

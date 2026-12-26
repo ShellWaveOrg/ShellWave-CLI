@@ -28,6 +28,15 @@ try {
     $version = shellwave version
     if ($LASTEXITCODE -or $version -ne "ShellWave CLI $($module.Version)") { throw 'Version mismatch.' }
     "$version on $($PSVersionTable.PSVersion) via $env:SHELLWAVE_PS"
+    # Check the distributed command table, bypassing the optimized version path.
+    $help = shellwave help --all --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or $help.exitCode) { throw 'Packaged help failed.' }
+    foreach ($verb in 'ask','compare','explain','review','commit-message','worktree','history','usage','context','prompt') {
+        if ($help.data.text -notmatch "shellwave $verb\b") { throw "Missing packaged command: $verb" }
+    }
+    $topic = shellwave help ask --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or $topic.data.text -notmatch '--text-only') { throw 'Packaged Ask help lacks text-only mode.' }
+    'Packaged assistant commands passed'
     $raw = shellwave export
     if ($LASTEXITCODE) { throw 'Export failed.' }
     $path = Join-Path $dir.FullName 'desired state.json'

@@ -1,6 +1,12 @@
-# Unreleased
+# ShellWave CLI 0.5.0 (unsigned release candidate)
 
-* `ask`, `explain` and `compare` send a question, an error or a log to Claude Code, Codex, Grok or OpenCode and print the answer. `compare` asks up to four agents at once. Agents can only read, unless you add `ask --edit` in a Git project.
+* OpenCode 2 diagnostics distinguish sign-in problems from unreachable model servers without printing provider logs.
+* Git operations reject inherited repository overrides. Review previews list included paths and diff size. Ask, Compare and Review support `--text-only`.
+* Automatic removal uses MSI registration. Native package timeouts stop later writes and report uncertainty.
+* Script updates verify the destination scope, version and staged module. Config writers serialize changes.
+* Doctor reports workspace dependencies. Session views render visible rows, and package cards distinguish changes from no-ops.
+
+* `ask`, `explain` and `compare` send a question, an error or a log to Claude Code, Codex, Grok or OpenCode and print the answer. `compare` asks up to four agents at once. ShellWave requests read-only tools unless you add `ask --edit` in a Git project.
 * `review` looks for defects in your Git changes, and `commit-message` drafts a message for the staged ones. Neither changes files or commits.
 * `prompt` keeps prompts to reuse with `ask` and `compare`. Projects can share theirs in `.shellwave\prompts`.
 * `worktree` and `session start --worktree NAME` give each agent its own copy of a Git project. ShellWave refuses to remove a copy that holds unsaved work.
@@ -8,6 +14,10 @@
 * Sessions can have names and notes. `session find`, `read`, `send` and `wait` search and control them from a script. The last three need Herdr.
 * `history` and `usage` show past runs with time, tokens and cost. Questions and answers are never saved. `SHELLWAVE_HISTORY=off` turns this off.
 * The dashboard has an Ask page on **8** and a command list on **Ctrl+P**.
+* Commands print cards in a terminal: status, sessions, history, answers, checks and errors line up in one style, with the next command below. Scripts, pipes and `--json` get the same output as before.
+* Every dashboard page uses the same cards. Doctor puts failed checks first and shows how to repair the selected one.
+* `help COMMAND` explains one command, and `help --all` prints the complete syntax. A mistyped command suggests the closest one.
+* Press **y** on the Ask page to copy the answer.
 * `shell-init` prints an optional PowerShell script with Tab completion and `explain-last`. ShellWave never edits your profile.
 * Adds a per-user Windows installer (MSI) that upgrades in place and uninstalls from Settings > Apps. It replaces a copy from the PowerShell installer. It is not published yet.
 * `shellwave self-update` and `install.ps1` no longer overwrite a copy that the Windows installer manages.

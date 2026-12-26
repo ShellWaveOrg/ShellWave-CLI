@@ -34,6 +34,11 @@ jobs:
         run: |
           & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-Terminal.ps1
           exit $LASTEXITCODE
+      - name: Measure session rendering with 10, 100 and 500 rows
+        shell: powershell
+        run: |
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Measure-SessionFrames.ps1
+          exit $LASTEXITCODE
       - name: Analyze
         shell: powershell
         run: |

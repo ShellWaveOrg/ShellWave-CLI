@@ -1,6 +1,6 @@
 ﻿@{
     RootModule = 'ShellWave.psm1'
-    ModuleVersion = '0.4.1'
+    ModuleVersion = '0.5.0'
     GUID = 'e62b869f-3ffd-4112-ad73-c8e63231061b'
     Author = 'ShellWave'
     Copyright = 'Copyright 2026 ShellWave CLI contributors'

@@ -28,6 +28,35 @@
     AfterEach { $env:SWFAKE_MODE = $env:SWFAKE_TEXT = $null }
     AfterAll { Exit-SwFixture }
 
+    It 'rejects inherited Git overrides before sending project data' {
+        foreach ($name in 'GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE') {
+            [Environment]::SetEnvironmentVariable($name,"$work\other")
+            try {
+                foreach ($command in 'review','commit-message') {
+                    $result = Invoke-SwTestCommand -Words $command -Directory $repo
+                    $result.exitCode | Should -Be 2
+                    $result.message | Should -Match $name
+                }
+            } finally { [Environment]::SetEnvironmentVariable($name,$null) }
+        }
+        Test-AgentRan | Should -BeFalse
+    }
+
+    It 'shows the root and exact included paths in <command> previews' -TestCases @(@{command='review'},@{command='commit-message'}) {
+        param($command)
+        foreach ($file in 'one','two','three','four','.env') { Set-TestFile "$repo\$file" 'private contents' }
+        $null = Invoke-TestGit $repo 'add','-f','.'
+        $result = Invoke-SwTestCommand -Words $command,'--what-if' -Directory $repo
+        $result.data.included.Count | Should -Be 4
+        $result.data.included | Should -Contain 'two'
+        $result.data.included | Should -Not -Contain '.env'
+        $result.message | Should -Match ([regex]::Escape($repo))
+        $result.message | Should -Match 'Included: four'
+        $result.message | Should -Match '--json'
+        $result.message | Should -Not -Match 'private contents'
+        Test-AgentRan | Should -BeFalse
+    }
+
     Context 'review' {
         It 'sends staged, unstaged and new text changes with read access in the repository root' {
             Set-TestFile "$repo\staged.txt" "staged line`n"
@@ -51,6 +80,20 @@
             [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.cwd.txt") | Should -Be $repo
             [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.args.txt") | Should -Match '(?m)^Read,Glob,Grep$'
             Invoke-TestGit $repo 'status','--porcelain','--','staged.txt' | Should -Be 'A  staged.txt'
+        }
+
+        It 'reviews text-only changes without offering access to the project' {
+            Set-TestFile "$repo\new.txt" 'changed contents'
+            $plan = Invoke-SwTestCommand -Words 'review','--text-only','--what-if' -Directory $repo
+            $plan.data.access | Should -Be text
+            $plan.message | Should -Match 'text-only'
+            $result = Invoke-SwTestCommand -Words 'review','--text-only' -Directory $repo
+            $result.exitCode | Should -Be 0
+            $result.data.access | Should -Be text
+            Get-Prompt | Should -Match 'changed contents'
+            Get-Prompt | Should -Match 'Use only the supplied changes'
+            Get-Prompt | Should -Not -Match 'You can read the project'
+            [IO.File]::ReadAllText("$env:SWFAKE_LOG\claude.cwd.txt") | Should -Not -Be $repo
         }
 
         It 'reviews only the index with --staged' {

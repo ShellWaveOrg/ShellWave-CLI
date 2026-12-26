@@ -54,6 +54,7 @@ try {
         $terminal.Dispose()
     }
     $esc = [char]27
+    $shell = '██▀█▀'
     foreach ($key in 'q',[string][char]3) {
         # Play the opening once, then compare with motion turned off.
         $env:SHELLWAVE_MOTION = if ($key -eq 'q') { 'on' } else { 'off' }
@@ -64,9 +65,10 @@ try {
             Start-Sleep -Milliseconds 2200
             $opening = $terminal.Read()
             $offset = $opening.Length
-            # The S settles first, so each later frame of the wave repaints it.
-            $frames = [regex]::Matches($opening,'▀▀▀█▄').Count
-            if (($key -eq 'q' -and $frames -lt 8) -or ($key -ne 'q' -and $frames -gt 2)) { throw "Unexpected opening frames: $frames." }
+            # At 80x24 the nautilus swims in beside the first card. This row of its
+            # shell shows early, so each later frame that moves it paints it again.
+            $frames = [regex]::Matches(($opening -replace '\x1b\[[0-9;:]*m',''),$shell).Count
+            if (($key -eq 'q' -and $frames -lt 5) -or ($key -ne 'q' -and $frames -gt 2)) { throw "Unexpected opening frames: $frames." }
             Start-Sleep -Milliseconds 1200
             if ($terminal.Read().Length -ne $offset) { throw 'The idle dashboard wrote to the terminal.' }
             $terminal.Resize(74,20)
@@ -87,8 +89,8 @@ try {
             Wait-SwFrame -Terminal $terminal -Marker 'Space Select' -Offset $offset
             $terminal.Send('3')
             Wait-SwFrame -Terminal $terminal -Marker 'Update components' -Offset $offset
-            $change = $terminal.Read().Substring($navigationStart)
-            if ($change.Contains("$esc[2J") -or $change.Contains('▀▀▀█▄')) {
+            $change = $terminal.Read().Substring($navigationStart) -replace '\x1b\[[0-9;:]*m',''
+            if ($change.Contains("$esc[2J") -or $change.Contains('▀▀▀█▄') -or $change.Contains($shell)) {
                 throw 'Navigation erased the viewport or repainted the banner.'
             }
             $terminal.Send($key)
@@ -115,13 +117,17 @@ try {
         Wait-SwFrame -Terminal $terminal -Marker 'Space Select'
         $terminal.Send(' ')
         Wait-SwFrame -Terminal $terminal -Marker '[x] Desktop'
+        $terminal.Send('1')
+        $terminal.Resize(110,30)
+        Wait-SwFrame -Terminal $terminal -Marker '"""8o 88  88'
+        Wait-SwFrame -Terminal $terminal -Marker '.- Coding agents -'
         $trace = $terminal.Read()
-        if ($trace.Contains('▀▀▀█▄') -or !$trace.Contains('"""8o 88  88') -or $trace.Contains('[✓]')) {
-            throw 'Expected plain ASCII banner and selection.'
+        if ($trace.Contains('▀▀▀█▄') -or $trace.Contains($shell) -or $trace.Contains('│') -or $trace.Contains('[✓]')) {
+            throw 'Expected plain ASCII banner, cards and selection.'
         }
         $terminal.Send('q')
         if ($terminal.Finish() -ne 0) { throw 'ASCII exit failed.' }
-        'ASCII banner and keyboard selection passed with color disabled'
+        'ASCII banner, cards and keyboard selection passed with color disabled'
     } finally {
         $terminal.Dispose()
     }

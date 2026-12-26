@@ -50,8 +50,8 @@ function Get-SwDirectMsiIdentity {
 function Invoke-SwDirectMsi {
     param([string]$Arguments)
     $exe = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
-    $process = Start-Process -FilePath $exe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -ErrorAction Stop
-    try { return $process.ExitCode } finally { $process.Dispose() }
+    $process = Start-Process -FilePath $exe -ArgumentList $Arguments -NoNewWindow -PassThru -ErrorAction Stop
+    try { return Wait-SwPackageProcess -Process $process } finally { $process.Dispose() }
 }
 
 function Invoke-SwDirectProvider {
@@ -62,10 +62,7 @@ function Invoke-SwDirectProvider {
         [Parameter(Mandatory)]$Context
     )
     $ErrorActionPreference = 'Stop'
-    $families = @{
-        desktop = '{7D6A6BED-97E3-4F51-A5F2-AFC24F45F2CE}'
-        connect = '{DEA39918-FC5D-4E72-973F-0B2D6B35C16B}'
-    }
+    $families = Get-SwMsiFamily
     $name = $Component.name
     if ($name -isnot [string] -or $name -cnotin $families.Keys) { throw '2: Invalid component.' }
     Write-SwLog -Event provider -Fields @{provider='direct';operation=$Operation;name=$name}
@@ -171,12 +168,17 @@ function Invoke-SwDirectProvider {
             $result.exitCode = if ($native -in 5,740,1925) { 6 } else { 1 }
             $result.message = "Windows Installer returned $native for $name."
         }
+    } catch [TimeoutException] {
+        $result.exitCode = 1
+        $result | Add-Member -NotePropertyName unknown -NotePropertyValue $true
+        if ($file) { $result | Add-Member -NotePropertyName pendingInstaller -NotePropertyValue $path }
+        $result.message = 'Windows Installer timed out. It may still be running. Check status before retrying.'
     } catch {
         $result.exitCode = 1
         $result.message = "Direct $Operation failed for $name. Check source, permissions and MSI availability."
     } finally {
         if ($lock) { $lock.Dispose() }
-        if ($file) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+        if ($file -and !$result.unknown) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
     }
     return $result
 }

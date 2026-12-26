@@ -12,6 +12,21 @@
     }
     AfterAll { Exit-SwFixture }
 
+    It 'compares text-only answers without opening the project' {
+        $words = 'compare','question','--agents','claude,codex','--text-only'
+        $plan = Invoke-SwTestCommand -Words ($words + '--what-if')
+        $plan.data.access | Should -Be text
+        $plan.message | Should -Match 'text-only'
+        $result = Invoke-SwTestCommand -Words $words
+        $result.exitCode | Should -Be 0
+        $result.data.access | Should -Be text
+        foreach ($name in 'claude','codex') {
+            [IO.File]::ReadAllText("$env:SWFAKE_LOG\$name.cwd.txt") | Should -Not -Be $work
+        }
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\codex.args.txt") | Should -Match 'shell_tool=false'
+        Get-Scratch | Should -BeNullOrEmpty
+    }
+
     It 'asks the named agents and keeps their order' {
         Mock Add-SwRunRecord {}
         $result = Invoke-SwTestCommand -Words 'compare','which','one','--agents','grok,claude'

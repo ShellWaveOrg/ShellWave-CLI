@@ -138,9 +138,11 @@ Describe 'Launcher bootstrap and shim' {
         $null = New-Item -ItemType Directory -Path "$release/src" -Force
         Set-Content "$release/src/Core.ps1" '# fixture'
         Copy-Item "$root/src/Arguments.ps1","$root/src/Entry.ps1","$root/src/State.ps1","$root/src/Render.ps1","$root/src/Theme.ps1" "$release/src"
+        Copy-Item "$root/src/Release.ps1" "$release/src"
         Copy-Item "$root/shellwave.cmd","$root/install.ps1","$root/LICENSE","$root/NOTICE" $release
         Set-Content "$release/ShellWave.psd1" @('@{',"ModuleVersion='1.23.4'","RootModule='ShellWave.psm1'",'}')
         Set-Content "$release/ShellWave.psm1" 'function Invoke-SwCli { param([string[]]$Arguments,$Root) [Console]::WriteLine(($Arguments -join "|")); return 4 }'
+        Add-Content "$release/ShellWave.psm1" 'function Invoke-SwCommand { return 0 }'
         $script:hostPath = "$PSHOME\powershell.exe"
         if ($PSVersionTable.PSVersion.Major -ge 7) { $script:hostPath = "$PSHOME\pwsh.exe" }
         $installer = Join-Path $TestDrive 'test-install.ps1'
@@ -192,6 +194,20 @@ Describe 'Launcher bootstrap and shim' {
         $fakeKey.Folder = "$target-other"
         & $installer -SourcePath $release
         Test-Path "$target\shellwave.cmd" | Should -BeTrue
+    }
+    It 'leaves a newer installed copy untouched' {
+        & $installer -SourcePath $release
+        Set-Content "$target/ShellWave.psd1" "@{ModuleVersion='2.0.0'}"
+        { & $installer -SourcePath $release } | Should -Throw '*downgrade*'
+        (Import-PowerShellDataFile "$target/ShellWave.psd1").ModuleVersion | Should -Be '2.0.0'
+    }
+    It 'preserves the old installation when a staged module fails to load' {
+        & $installer -SourcePath $release
+        $broken = Join-Path $TestDrive 'broken'
+        Copy-Item -LiteralPath $release -Destination $broken -Recurse
+        Add-Content "$broken/ShellWave.psm1" '. "$PSScriptRoot\src\Missing.ps1"'
+        { & $installer -SourcePath $broken } | Should -Throw '*module failed to load*'
+        (Get-FileHash "$target/ShellWave.psm1").Hash | Should -Be (Get-FileHash "$release/ShellWave.psm1").Hash
     }
     It 'rejects a pinned ZIP missing the entry point' {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -284,8 +300,9 @@ function Get-SwConsoleInfo {
         & "$release/shellwave.cmd" ask "a & b`r`n" | Should -BeExactly 'ask|a & b'
         & "$release/shellwave.cmd" --cwd 'C:\A & B' ask "a & b`r`n" | Should -BeExactly '--cwd|C:\A & B|ask|a & b'
         & "$release/shellwave.cmd" explain 'say "hi" there' | Should -BeExactly 'explain|say hi there'
-        # Only free text is checked. This command keeps its old behavior.
-        @(& "$release/shellwave.cmd" session rename abc 'R&echo' AFTER)[0] | Should -BeExactly 'session|rename|abc|R'
+        & "$release/shellwave.cmd" session rename abc 'R&echo' AFTER --json | ConvertFrom-Json |
+            Select-Object -ExpandProperty exitCode | Should -Be 2
+        $LASTEXITCODE | Should -Be 2
     }
     It 'survives long text with <name>' -TestCases @(
         @{name='many quotes';text='{"a":"b"},' * 640 + '"x & y"'}

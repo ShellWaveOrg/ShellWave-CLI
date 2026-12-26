@@ -46,6 +46,33 @@
         $config.logLevel | Should -BeExactly debug
         (Read-SwConfigFile (Get-SwConfigPath User)).Count | Should -Be 1
     }
+    It 'reads the latest config after another writer releases its lock' {
+        $path = Get-SwConfigPath User
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        $guard = [IO.File]::Open("$path.lock",'OpenOrCreate','ReadWrite','None')
+        $worker = [PowerShell]::Create()
+        $ready = [Threading.ManualResetEventSlim]::new($false)
+        try {
+            $null = $worker.AddScript('param($file,$signal)
+                . $file
+                $signal.Set()
+                Set-SwConfig ascii true User
+            ').AddArgument("$PSScriptRoot\..\src\State.ps1").AddArgument($ready)
+            $pending = $worker.BeginInvoke()
+            $ready.Wait(5000) | Should -BeTrue
+            $pending.AsyncWaitHandle.WaitOne(150) | Should -BeFalse
+            [IO.File]::WriteAllText($path,'{"provider":"direct"}')
+            $guard.Dispose()
+            $worker.EndInvoke($pending)[0] | Should -BeTrue
+            $settings = Read-SwConfigFile $path
+            $settings.provider | Should -Be direct
+            $settings.ascii | Should -BeTrue
+        } finally {
+            $guard.Dispose()
+            $worker.Dispose()
+            $ready.Dispose()
+        }
+    }
     It 'validates requests and refuses malformed stored types' {
         { Set-SwConfig bad true } | Should -Throw '2:*'
         { Set-SwConfig ascii maybe } | Should -Throw '2:*'
@@ -106,17 +133,23 @@
         BeforeEach {
             $ctx.Command = 'self-update'
             $env:SHELLWAVE_CLI_URL = 'https://example.invalid/release.zip'
-            [IO.File]::WriteAllText("$root\ShellWave.psd1","@{ModuleVersion='0.1.0'}")
+            $ctx.Root = "$env:LOCALAPPDATA\Programs\ShellWaveCLI"
+            $null = [IO.Directory]::CreateDirectory($ctx.Root)
+            [IO.File]::WriteAllText("$($ctx.Root)\ShellWave.psd1","@{ModuleVersion='0.1.0'}")
             $fixture = Join-Path $root 'fixture'
             $null = [IO.Directory]::CreateDirectory("$fixture\src")
-            foreach ($file in 'shellwave.cmd','src\Entry.ps1','ShellWave.psm1','src\Core.ps1','src\Arguments.ps1','LICENSE','NOTICE') {
-                [IO.File]::WriteAllText("$fixture\$file",'')
+            Copy-Item "$PSScriptRoot\..\src\*.ps1" "$fixture\src"
+            foreach ($file in 'shellwave.cmd','ShellWave.psm1','LICENSE','NOTICE') {
+                Copy-Item "$PSScriptRoot\..\$file" $fixture
             }
-            [IO.File]::WriteAllText("$fixture\install.ps1",'param($SourcePath,$Scope) [IO.File]::WriteAllText("$env:TEMP\called",$Scope + $SourcePath)')
+            [IO.File]::WriteAllText("$fixture\install.ps1",'
+                param($SourcePath,$Scope)
+                [IO.File]::WriteAllText("$env:TEMP\called",$Scope + $SourcePath)
+                [IO.File]::Copy("$SourcePath\ShellWave.psd1","$env:LOCALAPPDATA\Programs\ShellWaveCLI\ShellWave.psd1",$true)')
             Mock Invoke-WebRequest { [IO.File]::Copy("$env:TEMP\fixture.zip",$OutFile) }
         }
         It 'leaves a copy owned by the Windows installer alone, and no other copy' {
-            Mock Get-SwCliInstallerFolder { "$root\" }
+            Mock Get-SwCliInstallerFolder { "$($ctx.Root)\" }
             $env:SHELLWAVE_CLI_SHA256 = 'a' * 64
             foreach ($preview in $true,$false) {
                 $ctx.Options.WhatIf = $preview
@@ -129,6 +162,15 @@
             Mock Get-SwCliInstallerFolder { "$root-other" }
             $ctx.Options.WhatIf = $true
             (Invoke-SwState $ctx).exitCode | Should -Be 0
+        }
+        It 'refuses mismatched scopes and non-installer paths before downloading' {
+            $env:SHELLWAVE_CLI_SHA256 = 'a' * 64
+            $ctx.Options.Scope = 'Machine'
+            { Invoke-SwState $ctx } | Should -Throw '2:*scope*'
+            $ctx.Root = $root
+            [IO.File]::WriteAllText("$root\ShellWave.psd1","@{ModuleVersion='0.1.0'}")
+            (Invoke-SwState $ctx).exitCode | Should -Be 1
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
         It 'requires a pin and makes no download during what-if' {
             { Invoke-SwState $ctx } | Should -Throw '3:*'
@@ -145,9 +187,10 @@
             @{ scenario='traversal'; v='0.2.0'; code=1 }
             @{ scenario='LICENSE'; v='0.2.0'; code=1 }
             @{ scenario='NOTICE'; v='0.2.0'; code=1 }
+            @{ scenario='src\Render.ps1'; v='0.2.0'; code=1 }
         ) {
-            if ($scenario -in 'LICENSE','NOTICE') { Remove-Item -LiteralPath "$fixture\$scenario" }
-            [IO.File]::WriteAllText("$fixture\ShellWave.psd1","@{ModuleVersion='$v'}")
+            if ($scenario -in 'LICENSE','NOTICE','src\Render.ps1') { Remove-Item -LiteralPath "$fixture\$scenario" }
+            [IO.File]::WriteAllText("$fixture\ShellWave.psd1","@{ModuleVersion='$v';RootModule='ShellWave.psm1'}")
             $zip = "$root\fixture.zip"
             [IO.Compression.ZipFile]::CreateFromDirectory($fixture,$zip)
             if ($scenario -eq 'traversal') {
@@ -164,7 +207,7 @@
                 $result.data.version | Should -Be $v
                 [IO.File]::ReadAllText("$root\called") | Should -Match '^User.+release$'
             }
-            @(Get-ChildItem $root -Directory).Count | Should -Be 1
+            @(Get-ChildItem $root -Directory).Count | Should -Be 2
         }
     }
 }

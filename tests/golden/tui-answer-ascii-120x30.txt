@@ -2,8 +2,11 @@
       1 Dashboard    2 Install    3 Update    4 Doctor    5 Config    6 Logs    7 Sessions    8 Ask
       ----------------------------------------------------------------------------------------=====---------------
 
-      Ask                                                      Codex answered in 8.4 s, 12,345 tokens in, 210 out.
-      Where is the total rounded, and why are 3 cents missing?
+      .- Ask ------------------------------------------------------------------------------------- C:\work\shop -.
+      |  Where is the total rounded, and why are 3 cents missing?                                                |
+      '----------------------------------------------------------------------------------------------------------'
+
+      .- Codex ------------------------------------------------------------------------------- Lines 1-14 of 15 -.
 
       Short answer
 
@@ -13,18 +16,15 @@
       - Add the exact amounts first, then round the sum once at the end of the calculation
       - Keep amounts in cents
 
-        const total = Math.round(sum);
+      ```js
+      const total = Math.round(sum);
+      ```
 
       Next step
 
-      Check the tests that expect the old total.
 
-
-
-
-
-
+      '- + Answered ---------------------------------------------------------------------------------------------'
 
       ------------------------------------------------------------------------------------------------------------
-      n Ask again   c Continue   e Edit   : Commands   Tab Pages   ? Help   q Quit                 ShellWave 1.2.3
+      n Ask again   c Continue   e Edit   y Copy   Up/Down Scroll   : Commands   ? Help   q Quit   ShellWave 1.2.3
 

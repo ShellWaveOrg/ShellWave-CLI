@@ -1,24 +1,24 @@
-
   1 Home  2 Install  3 Update  4 Doctor  5 Config  6 Logs  7 Sessions  8 Ask
   ---------------------------------------------------------------------=====--
 
-  Commands                                                             4 of 24
-
-  > e_
-
-    Edit the last question     Shortcut e
-    shellwave explain          Explain an error or log. Suggested commands n..
-    Dashboard                  Page 1
-  > Install                    Page 2
-    Update                     Page 3
-    Doctor                     Page 4
-    Config                     Page 5
-    Logs                       Page 6
-    Sessions                   Page 7
-    Ask                        Page 8
-    Ask a new question         Shortcut n
-    Continue in Sessions       Shortcut c
+  .- Commands ----------------------------------------------------- 4 of 25 -.
+  |> e_                                                                      |
+  |                                                                          |
+  |  Edit the last question     Shortcut e                                   |
+  |  shellwave explain          Explain an error or log. Suggested comman..  |
+  |  Dashboard                  Page 1                                       |
+  |> Install                    Page 2                                       |
+  |  Update                     Page 3                                       |
+  |  Doctor                     Page 4                                       |
+  |  Config                     Page 5                                       |
+  |  Logs                       Page 6                                       |
+  |  Sessions                   Page 7                                       |
+  |  Ask                        Page 8                                       |
+  |  Ask a new question         Shortcut n                                   |
+  |  Copy the answer            Shortcut y                                   |
+  |  Continue in Sessions       Shortcut c                                   |
+  |  Refresh                    Shortcut f                                   |
+  '--------------------------------------------------------------------------'
 
   ----------------------------------------------------------------------------
   Enter Open  Up/Down Select  Esc Close                        ShellWave 1.2.3
-

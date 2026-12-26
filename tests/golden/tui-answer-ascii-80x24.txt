@@ -1,10 +1,11 @@
-
   1 Home  2 Install  3 Update  4 Doctor  5 Config  6 Logs  7 Sessions  8 Ask
   ---------------------------------------------------------------------=====--
 
-  Ask                      Codex answered in 8.4 s, 12,345 tokens in, 210 out.
-  Where is the total rounded, and why are 3 cents missing?    Lines 1-13 of 14
+  .- Ask ----------------------------------------------------- C:\work\shop -.
+  |  Where is the total rounded, and why are 3 cents missing?                |
+  '--------------------------------------------------------------------------'
 
+  .- Codex ----------------------------------------------- Lines 1-12 of 16 -.
   Short answer
 
   The total is rounded per line in `cart.js`, before the lines are added up.
@@ -14,11 +15,10 @@
     calculation
   - Keep amounts in cents
 
-    const total = Math.round(sum);
-
-  Next step
-
+  ```js
+  const total = Math.round(sum);
+  ```
+  '- + Answered -------------------------------------------------------------'
 
   ----------------------------------------------------------------------------
-  n Ask again  c Continue  Up/Down Scroll  ? Help  q Quit      ShellWave 1.2.3
-
+  n Ask again  c Continue  e Edit  y Copy  ? Help  q Quit      ShellWave 1.2.3

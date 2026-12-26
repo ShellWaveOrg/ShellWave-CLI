@@ -32,14 +32,32 @@
     return $null
 }
 
+function Wait-SwPackageProcess {
+    param([Diagnostics.Process]$Process,[int]$Milliseconds=1800000)
+    # Windows Installer may already be servicing a transaction. Never terminate it on timeout.
+    if (!$Process.WaitForExit($Milliseconds)) {
+        throw [TimeoutException]::new('Package process is still running.')
+    }
+    return $Process.ExitCode
+}
+
 function Invoke-SwWingetNative {
     param([string]$Path, [string[]]$Arguments)
-    # Windows PowerShell promotes redirected stderr to errors under Stop.
-    # Keep both preferences local so only the native exit status drives mapping.
-    $ErrorActionPreference = 'Continue'
-    $PSNativeCommandUseErrorActionPreference = $false
-    & $Path @Arguments *> $null
-    return $LASTEXITCODE
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Path
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    # Only validated IDs, versions, switches and the system-generated export path.
+    $info.Arguments = (@(foreach ($word in $Arguments) {
+        if ($word -match '\s') { '"' + $word + '"' } else { $word }
+    }) -join ' ')
+    $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $null = $process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $null = $process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        Wait-SwPackageProcess -Process $process
+    } finally { $process.Dispose() }
 }
 
 function Read-SwWingetInventory {
@@ -149,11 +167,17 @@ function Invoke-SwWingetProvider {
             $result.exitCode = 1
             $result.message = "WinGet $Operation failed (0x$code)."
         }
+    } catch [TimeoutException] {
+        $result.exitCode = 1
+        $result | Add-Member -NotePropertyName unknown -NotePropertyValue $true
+        $result.message = 'WinGet timed out. It may still be running. Check status before retrying.'
     } catch {
         $result.exitCode = 1
         $result.message = "Unable to run WinGet $Operation or read its result."
     } finally {
-        if ($file) { [IO.File]::Delete($file) }
+        if ($file) {
+            try { [IO.File]::Delete($file) } catch { Write-Verbose 'WinGet still holds its inventory file.' }
+        }
     }
     return $result
 }

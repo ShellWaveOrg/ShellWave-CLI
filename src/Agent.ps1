@@ -160,6 +160,12 @@ function Get-SwAgentLoginArgument {
     }
 }
 
+function Test-SwOpenCodeReconnect {
+    param([string]$Diagnostic)
+    # Only identify the Console-specific warning. Other connections may still work.
+    return $Diagnostic -match 'Reconnect OpenCode Console to continue'
+}
+
 function ConvertFrom-SwAuthResponse {
     param([string]$Agent,[string]$Text)
     # Never return native messages, IDs, labels, URLs or provider names.
@@ -252,6 +258,11 @@ function Invoke-SwAuth {
                     if ($meta -is [hashtable]) {
                         if ($agent -eq 'opencode' -and $meta.savedConnections -is [int] -and $meta.savedConnections -ge 0) {
                             $count = $meta.savedConnections
+                            if ($meta.reconnectRequired -eq $true) {
+                                return New-SwResult auth 0 "OpenCode saved connections: $count. OpenCode Console needs reconnection. Run shellwave auth login opencode." @{
+                                    status='unknown'; savedConnections=$count; reconnectRequired=$true
+                                }
+                            }
                             return New-SwResult auth 0 "OpenCode saved connections: $count. Access unverified." @{status='unknown';savedConnections=$count}
                         }
                         if ($agent -eq 'grok' -and $meta.status -is [string] -and $meta.status -cin 'signed-out','signed-in') {

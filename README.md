@@ -6,6 +6,12 @@ Use the same command to start an installed coding agent in your terminal or mana
 
 This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
 
+## Choose a version
+
+The public installer below installs **0.4.1**. For that version use the [released guide](https://github.com/ShellWaveOrg/ShellWave-CLI/tree/v0.4.1). This branch is the **0.5.0** release candidate. The assistant commands, cards, expanded session tools and eight-page dashboard below require the release candidate. From a trusted checkout run `.\shellwave.cmd version` and `.\shellwave.cmd help` without changing PATH.
+
+Read [what leaves your computer](docs/PRIVACY.md) before using agents. To inspect a Git review without starting an agent, run `.\shellwave.cmd review --text-only --what-if --json`.
+
 ## Install from PowerShell
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
@@ -92,7 +98,9 @@ shellwave review
 shellwave commit-message
 ```
 
-Only `ask --edit` lets an agent change files, and it needs a Git project. ShellWave saves the time, agent, folder, tokens and cost of each run on this computer, never the question or answer. Turn that off with `$env:SHELLWAVE_HISTORY = 'off'`.
+ShellWave requests read access by default. Only `ask --edit` requests edits, and it needs a Git project. Use `--text-only` with Ask, Compare or Review to run outside the project with reduced tools. Agent settings and integrations can still affect access. ShellWave saves the time, agent, folder, tokens and cost of each run on this computer, never the question or answer. Turn that off with `$env:SHELLWAVE_HISTORY = 'off'`.
+
+Results appear as cards in a terminal and as plain text in scripts. Run `shellwave help ask` to see one command in full.
 
 You can also [save prompts](docs/COMMANDS.md#saved-prompts), give each agent [its own worktree](docs/COMMANDS.md#worktrees), see [what each agent loads](docs/COMMANDS.md#context) in a folder and [send text to a running session](docs/COMMANDS.md#session-tools). Press **8** in the dashboard to ask a question there.
 

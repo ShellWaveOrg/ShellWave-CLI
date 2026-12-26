@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Archive,
-    [string]$PowerShellArchive
+    [string]$PowerShellArchive,
+    [ValidateSet('ltsc2019','ltsc2022','ltsc2025')][string]$ImageTag='ltsc2025'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +37,7 @@ try {
     $mount = "type=bind,source=$($stage.FullName),target=C:\quality,readonly"
     foreach ($edition in '5.1','7.4') {
         $exe = if ($edition -eq '5.1') { 'powershell.exe' } else { 'C:\quality\pwsh\pwsh.exe' }
-        docker.exe run --rm --mount $mount mcr.microsoft.com/windows/servercore:ltsc2025 $exe -NoProfile -NonInteractive -File C:\quality\ServerCore.ps1 -Root C:\quality\cli -ExpectedEdition $edition
+        docker.exe run --rm --mount $mount "mcr.microsoft.com/windows/servercore:$ImageTag" $exe -NoProfile -NonInteractive -File C:\quality\ServerCore.ps1 -Root C:\quality\cli -ExpectedEdition $edition
         if ($LASTEXITCODE -ne 0) { throw "Server Core smoke failed under PowerShell $edition (exit $LASTEXITCODE)." }
     }
 } finally {
