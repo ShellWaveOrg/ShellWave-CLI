@@ -71,13 +71,16 @@ function Invoke-SwPolicyCommand {
 }
 
 function Assert-SwReleaseSigner {
-    param([string]$Directory,[string]$Thumbprint)
+    param([string]$Directory,[string]$Thumbprint,[switch]$RequireTimestamp)
     if (!$Thumbprint) { return }
     foreach ($file in [IO.Directory]::EnumerateFiles($Directory,'*',[IO.SearchOption]::AllDirectories)) {
         if ([IO.Path]::GetExtension($file) -notin '.ps1','.psm1','.psd1') { continue }
         $signature = Get-AuthenticodeSignature -LiteralPath $file -ErrorAction Stop
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $Thumbprint) {
             throw 'Untrusted publisher.'
+        }
+        if ($RequireTimestamp -and !$signature.TimeStamperCertificate) {
+            throw "Missing signature timestamp on $([IO.Path]::GetFileName($file))."
         }
     }
 }

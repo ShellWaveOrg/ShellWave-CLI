@@ -10,30 +10,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget' }
 $msi = (Get-Item -LiteralPath $Installer).FullName
-if ($InstallerUrl.Scheme -ne 'https' -or $InstallerUrl.UserInfo -or $InstallerUrl.Query) { throw 'Use the public HTTPS release URL.' }
-
-function Get-MsiProperty {
-    param([string]$Path, [string[]]$Name)
-    $com = New-Object -ComObject WindowsInstaller.Installer
-    $invoke = { param($Target,$Member,$Kind,$Values) $Target.GetType().InvokeMember($Member,$Kind,$null,$Target,$Values) }
-    $database = & $invoke $com 'OpenDatabase' 'InvokeMethod' @($Path,0)
-    $result = @{}
-    foreach ($item in $Name) {
-        $view = & $invoke $database 'OpenView' 'InvokeMethod' @("SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$item'")
-        $null = & $invoke $view 'Execute' 'InvokeMethod' $null
-        $record = & $invoke $view 'Fetch' 'InvokeMethod' $null
-        if (!$record) { throw "The installer has no $item." }
-        $result[$item] = & $invoke $record 'StringData' 'GetProperty' @(1)
-        $null = & $invoke $view 'Close' 'InvokeMethod' $null
-        foreach ($object in $record,$view) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) }
-    }
-    foreach ($object in $database,$com) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) }
-    $result
+if (!$InstallerUrl.IsAbsoluteUri -or $InstallerUrl.Scheme -ne 'https' -or $InstallerUrl.UserInfo -or
+    $InstallerUrl.Query -or $InstallerUrl.Fragment -or $InstallerUrl.Segments[-1] -cne [IO.Path]::GetFileName($msi)) {
+    throw 'Use the public HTTPS URL ending in the exact MSI filename, without credentials, query or fragment.'
 }
 
-$info = Get-MsiProperty -Path $msi -Name ProductName,ProductVersion,ProductCode,UpgradeCode,Manufacturer
-if ($info.ProductName -ne 'ShellWave CLI') { throw 'Use the ShellWave CLI installer.' }
-$version = $info.ProductVersion
+. "$PSScriptRoot\InstallerPayload.ps1"
+$version = (Import-PowerShellDataFile -LiteralPath "$root\ShellWave.psd1").ModuleVersion
+$info = Get-SwReleaseIdentity -Msi $msi -Version $version
 $common = "PackageIdentifier: ShellWave.CLI`nPackageVersion: $version"
 $schema = '1.28.0'
 $end = "ManifestVersion: $schema"
@@ -72,8 +56,7 @@ Tags:
 ReleaseNotesUrl: https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v$version
 InstallationNotes: |-
   Open a new terminal window, then run: shellwave
-  If Windows says that running scripts is disabled, allow local scripts for your account first:
-  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+  If execution policy blocks startup, ask your administrator to verify the publisher and applicable policy.
 ManifestType: defaultLocale
 $end
 "@
