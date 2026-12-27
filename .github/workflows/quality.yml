@@ -69,6 +69,13 @@ jobs:
         run: |
           ./.tools/pwsh/pwsh.exe -NoProfile -NonInteractive -File ./verification/Test-ResultSchema.ps1 -LauncherHost $env:TEST_HOST
           exit $LASTEXITCODE
+      - name: Verify migration and rollback against the public 0.5.0 ZIP
+        shell: pwsh
+        run: |
+          $archive = 'ShellWave.CLI-0.5.0-x64.zip'
+          Invoke-WebRequest "https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.5.0/$archive" -OutFile ".tools/$archive"
+          & $env:TEST_HOST -NoProfile -NonInteractive -File ./verification/Test-Migration.ps1 -PreviousArchive ".tools/$archive"
+          exit $LASTEXITCODE
       - name: Smoke test the release archive
         shell: powershell
         run: |
@@ -95,12 +102,15 @@ jobs:
           $msi = ./build/New-Installer.ps1
           ./verification/New-PreviousInstaller.ps1 -Archive ($msi.FullName -replace 'msi$','zip') -OutputDirectory artifacts/previous
           ./build/New-WingetManifest.ps1 -Installer $msi.FullName -InstallerUrl "https://example.com/$($msi.Name)"
-      - name: Install, repair, upgrade and remove it
+          $published = 'ShellWave.CLI-0.5.0-x64.msi'
+          Invoke-WebRequest "https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.5.0/$published" -OutFile ".tools/$published"
+      - name: Install, repair, upgrade from both the synthetic and public releases, and remove it
         shell: powershell
         run: |
           $msi = (Get-Item ./artifacts/ShellWave.CLI-*-x64.msi).FullName
           ./verification/Test-Installer.ps1 -Archive ($msi -replace 'msi$','zip') -Installer $msi `
-            -PreviousInstaller (Get-Item ./artifacts/previous/*.msi).FullName -PowerShell7 (Get-Command pwsh).Source -StandardUser
+            -PreviousInstaller (Get-Item ./artifacts/previous/*.msi).FullName `
+            -PublishedInstaller ./.tools/ShellWave.CLI-0.5.0-x64.msi -PowerShell7 (Get-Command pwsh).Source -StandardUser
   startup:
     runs-on: windows-latest
     steps:

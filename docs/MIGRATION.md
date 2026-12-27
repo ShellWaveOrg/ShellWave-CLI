@@ -67,6 +67,10 @@ Once a release is published, use the channel that owns your installation.
 
 If an organization requires the preview's [machine policy](ENTERPRISE.md), coordinate rollback with the administrator. Use Windows application controls to restrict older binaries as needed. A CLI setting alone cannot enforce a policy across versions or other clients.
 
+## Hosted upgrade tests
+
+CI runs the portable migration check below on both PowerShell editions. The disposable installer jobs also compare the downloaded 0.5.0 MSI with its pinned SHA-256 before use. They test rollback after a forced upgrade failure, run the restored 0.5.0 launcher, then test a successful upgrade, downgrade refusal and removal. A separate synthetic predecessor covers deletion of an obsolete script. These are destructive Windows Installer tests for disposable runners only.
+
 ## Reproduce the compatibility check
 
 From a trusted checkout, supply the original [0.5.0 release ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.5.0) to the following command in each PowerShell edition.
