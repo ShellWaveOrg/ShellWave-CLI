@@ -3,6 +3,19 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Scope='Function',Target='New-ScheduledTask*',Justification='The fixture constructors always throw if not intercepted by Pester.')]
 param()
 
+Describe 'Windows daily trigger serialization' {
+    BeforeAll {
+        . "$PSScriptRoot\..\packaging\Register-ManagedUpdate.ps1"
+    }
+    It 'keeps local noon in a native in-memory task without registering it' {
+        $trigger = New-SwDailyTrigger
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile'
+        $definition = New-ScheduledTask -Action $action -Trigger $trigger
+        $definition.Triggers[0].StartBoundary | Should -Match '^\d{4}-\d{2}-\d{2}T12:00:00$'
+        Test-SwDailyTrigger $definition.Triggers[0] | Should -BeTrue
+    }
+}
+
 Describe 'Managed daily update provisioning' {
     BeforeAll {
         . "$PSScriptRoot\..\packaging\Register-ManagedUpdate.ps1"
@@ -10,7 +23,10 @@ Describe 'Managed daily update provisioning' {
         $script:sid = 'S-1-5-21-1-2-3-1007'
         $script:taskName = "ShellWave CLI update $sid"
         $null = [IO.Directory]::CreateDirectory("$folder\src")
-        foreach ($file in 'ShellWave.psd1','ShellWave.psm1','src\Entry.ps1','src\Arguments.ps1','src\Enterprise.ps1','src\State.ps1') {
+        Copy-Item -LiteralPath "$PSScriptRoot\..\ShellWave.psd1" -Destination $folder
+        $files = @('ShellWave.psm1','src\Entry.ps1','src\Release.ps1')
+        $files += @(Get-SwRuntimePart | ForEach-Object { "src\$_.ps1" })
+        foreach ($file in $files) {
             [IO.File]::WriteAllText("$folder\$file",'# inert')
         }
         # Simple local doubles keep CIM and the scheduler unreachable even if a mock is missed.
@@ -57,7 +73,7 @@ Describe 'Managed daily update provisioning' {
         $registered.Actions[0].Execute | Should -Be "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         $registered.Actions[0].Arguments | Should -BeExactly ('-NoProfile -NonInteractive -File "'+$folder+'\src\Entry.ps1" self-update --managed --quiet')
         $registered.Triggers[0].DaysInterval | Should -Be 1
-        $registered.Triggers[0].StartBoundary.Hour | Should -Be 12
+        $registered.Triggers[0].StartBoundary | Should -Match '^\d{4}-\d{2}-\d{2}T12:00:00$'
         $registered.Settings.MultipleInstances | Should -Be 'IgnoreNew'
         Invoke-SwManagedSchedule | Should -Match 'already'
         Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter { !$Force -and $TaskPath -eq '\' }
@@ -85,6 +101,42 @@ Describe 'Managed daily update provisioning' {
         Mock Get-SwMachinePolicy { @{} }
         { Invoke-SwManagedSchedule } | Should -Throw '*machine policy*'
         Should -Invoke Register-ScheduledTask -Times 0
+    }
+
+    It 'rejects a partial runtime or a release predating managed updates' {
+        $component = "$folder\src\Render.ps1"
+        $manifest = "$folder\ShellWave.psd1"
+        $original = [IO.File]::ReadAllBytes($manifest)
+        try {
+            [IO.File]::Delete($component)
+            { Invoke-SwManagedSchedule } | Should -Throw '*Install a signed*'
+            [IO.File]::WriteAllText($component,'# inert')
+            $older = [IO.File]::ReadAllText($manifest) -replace "ModuleVersion = '[^']+'","ModuleVersion = '0.5.0'"
+            [IO.File]::WriteAllText($manifest,$older)
+            { Invoke-SwManagedSchedule } | Should -Throw '*0.8.0*'
+        } finally {
+            [IO.File]::WriteAllText($component,'# inert')
+            [IO.File]::WriteAllBytes($manifest,$original)
+        }
+        Should -Invoke Register-ScheduledTask -Times 0
+    }
+
+    It 'detects drift in <field> without replacing a registered task' -ForEach @(
+        @{field='StartBoundary';value='2020-01-01T17:00:00Z'}
+        @{field='StartBoundary';value='2020-01-01T13:00:00'}
+        @{field='StartBoundary';value='2099-01-01T12:00:00'}
+        @{field='EndBoundary';value='2026-01-01T12:00:00'}
+        @{field='RandomDelay';value='PT1H'}
+        @{field='Repetition';value=@{Interval='PT1H'}}
+        @{field='StartWhenAvailable';value=$false}
+        @{field='MultipleInstances';value='Parallel'}
+    ) {
+        $null = Invoke-SwManagedSchedule
+        if ($field -in 'StartWhenAvailable','MultipleInstances') { $registered.Settings[$field] = $value }
+        else { $registered.Triggers[0][$field] = $value }
+        { Invoke-SwManagedSchedule -WhatIf } | Should -Throw '*differs*'
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly
+        Should -Invoke Unregister-ScheduledTask -Times 0
     }
 
     It 'does not remove a name collision or overwrite a modified action' {
