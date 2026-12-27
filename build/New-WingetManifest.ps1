@@ -1,18 +1,36 @@
 ﻿# Write the three WinGet manifest files for a published, signed installer. Never submits anything.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Release')]
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][uri]$InstallerUrl,
+    [Parameter(ParameterSetName='Draft')][switch]$Draft,
+    [Parameter(ParameterSetName='Release')][string]$Archive,
+    [Parameter(ParameterSetName='Release')][string]$ArchiveSha256,
+    [Parameter(ParameterSetName='Release')][string]$InstallerSha256,
+    [Parameter(ParameterSetName='Release')][string]$PublisherThumbprint,
+    [Parameter(ParameterSetName='Release')][string]$WixPath,
     [string]$OutputDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget' }
 $msi = (Get-Item -LiteralPath $Installer).FullName
 if (!$InstallerUrl.IsAbsoluteUri -or $InstallerUrl.Scheme -ne 'https' -or $InstallerUrl.UserInfo -or
     $InstallerUrl.Query -or $InstallerUrl.Fragment -or $InstallerUrl.Segments[-1] -cne [IO.Path]::GetFileName($msi)) {
     throw 'Use the public HTTPS URL ending in the exact MSI filename, without credentials, query or fragment.'
+}
+
+if ($Draft) {
+    if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget-draft' }
+    $digest = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+} else {
+    if (!$Archive -or !$ArchiveSha256 -or !$InstallerSha256 -or !$PublisherThumbprint) {
+        throw 'Provide the signed archive, both approved SHA-256 digests and publisher thumbprint, or use -Draft for local validation.'
+    }
+    if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget' }
+    $null = & "$root\verification\Test-SignedRelease.ps1" -Archive $Archive -Installer $msi -WixPath $WixPath `
+        -ArchiveSha256 $ArchiveSha256 -InstallerSha256 $InstallerSha256 -PublisherThumbprint $PublisherThumbprint
+    $digest = $InstallerSha256.ToUpperInvariant()
 }
 
 . "$PSScriptRoot\InstallerPayload.ps1"
@@ -82,13 +100,15 @@ AppsAndFeaturesEntries:
 Installers:
 - Architecture: x64
   InstallerUrl: $InstallerUrl
-  InstallerSha256: $((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash)
+  InstallerSha256: $digest
 ManifestType: installer
 $end
 "@
 }
 $folder = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory $version) -Force
 foreach ($name in $files.Keys) {
-    [IO.File]::WriteAllText("$folder\$name",$files[$name].Replace("`r",'') + "`n",[Text.UTF8Encoding]::new($false))
+    $content = $files[$name]
+    if ($Draft) { $content += "`n# DRAFT - for validation only. Do not submit." }
+    [IO.File]::WriteAllText("$folder\$name",$content.Replace("`r",'') + "`n",[Text.UTF8Encoding]::new($false))
 }
 $folder

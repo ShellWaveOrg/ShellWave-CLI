@@ -30,7 +30,7 @@ dotnet tool install wix --version 4.0.6 --tool-path .tools\wix
 3. Build from those signed files. Extract into a clean directory and repeat signature and smoke checks. Verify the final ZIP with Get-FileHash -Algorithm SHA256. Provide the authenticated digest independently for bootstrap and self-update. A checksum beside an untrusted ZIP alone cannot establish publisher identity.
 4. Host the verified bootstrap script and signed release ZIP at separate, immutable HTTPS URLs. The updater requires a direct ZIP response without redirects. Set `SHELLWAVE_CLI_URL` to that ZIP and `SHELLWAVE_CLI_SHA256` to the independently authenticated digest. Test first installation, repeat installation and an upgrade on disposable hosts. Include the [migration guide](../docs/MIGRATION.md) for older installations.
 5. Build the Windows installer from the signed ZIP with `New-Installer.ps1 -Archive`. Sign the MSI itself, verify its signature, then create its SHA-256 sidecar again, because signing changes the file. Run `verification/Test-Installer.ps1` on the signed MSI on a GitHub Actions runner before publishing it.
-6. After the MSI is public, run `.\build\New-WingetManifest.ps1 -Installer <signed MSI> -InstallerUrl <its release URL>`, then `winget validate --manifest <folder>`. Check the schema version against the current [winget-pkgs](https://github.com/microsoft/winget-pkgs) instructions. Submit the three files only with the publisher's approval.
+6. After the MSI is public, [generate and validate the release manifests](#winget-manifests). Check the schema version against the current [winget-pkgs](https://github.com/microsoft/winget-pkgs) instructions. Submit the three files only with the publisher's approval.
 7. After publishing a GitHub release, update the [Scoop bucket](https://github.com/ShellWaveOrg/scoop-shellwave#maintain-this-bucket) to the new version and hash, then run its tests.
 
 ## Managed publication gate
@@ -38,3 +38,21 @@ dotnet tool install wix --version 4.0.6 --tool-path .tools\wix
 After external signing and final digest calculation, return to the clean, unsigned checkout of the reviewed release commit. Run `verification/Test-SignedRelease.ps1` with the ZIP, MSI, approved signer thumbprint and independent final SHA-256 values for both artifacts. Supply WiX 4.0.6 at `.tools\wix\wix.exe` or pass `-WixPath`. The gate requires valid Authenticode signatures from the pinned publisher with a timestamp certificate on the MSI and every shipped PowerShell file. It checks the artifact digests, MSI product and upgrade identity, runtime module list, and unsigned shim and license files against the trusted checkout. It also compares every signed PowerShell file with the corresponding unsigned source, including the BOM, line endings and letter case. Only a final Authenticode comment block and its separating line break may be appended. If a signing service rewrites the files, resolve that discrepancy before release. Do not copy the signed scripts back over the reference checkout.
 
 It decompiles the final MSI without installation and compares the embedded file hashes against the verified ZIP again after signing. These checks do not exercise the installation lifecycle. Keep the separate hosted lifecycle tests. Run `winget validate --manifest <version folder>` on the manifests regenerated after signing. Passing local validation does not publish the package. See [managed updates](../docs/MANAGED-UPDATES.md).
+
+## WinGet manifests
+
+For local validation, run `build/New-WingetManifest.ps1 -Draft -Installer <local MSI> -InstallerUrl <HTTPS URL ending in the MSI filename>`. Drafts default to `artifacts\winget-draft` and each file carries a warning. They skip the signed release gate. Never submit drafts.
+
+For publication, supply the same independently approved inputs used in the managed publication gate. The generator repeats the gate before writing files under `artifacts\winget`. It checks the local artifacts. Verify that the public URL serves those exact MSI bytes separately.
+
+```powershell
+$release = @{
+    Archive = $signedZipPath
+    Installer = $signedMsiPath
+    PublisherThumbprint = $approvedPublisher
+    ArchiveSha256 = $approvedZipHash
+    InstallerSha256 = $approvedMsiHash
+}
+$folder = .\build\New-WingetManifest.ps1 @release -InstallerUrl $publicMsiUrl
+winget validate --manifest $folder.FullName
+```

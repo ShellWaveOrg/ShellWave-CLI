@@ -105,7 +105,16 @@ jobs:
           if ($LASTEXITCODE) { throw 'Could not install WiX.' }
           $msi = ./build/New-Installer.ps1
           ./verification/New-PreviousInstaller.ps1 -Archive ($msi.FullName -replace 'msi$','zip') -OutputDirectory artifacts/previous
-          ./build/New-WingetManifest.ps1 -Installer $msi.FullName -InstallerUrl "https://example.com/$($msi.Name)"
+          $draft = ./build/New-WingetManifest.ps1 -Draft -Installer $msi.FullName -InstallerUrl "https://example.com/$($msi.Name)"
+          $files = @(Get-ChildItem -LiteralPath $draft.FullName -File -Filter '*.yaml')
+          if ($files.Count -ne 3) { throw 'Expected three WinGet manifests.' }
+          foreach ($file in $files) {
+            if (!(Select-String -LiteralPath $file.FullName -SimpleMatch '# DRAFT -')) { throw "Missing draft warning on $file" }
+          }
+          $sha = (Get-FileHash -LiteralPath $msi.FullName -Algorithm SHA256).Hash
+          if (!(Select-String -LiteralPath "$draft/ShellWave.CLI.installer.yaml" -SimpleMatch "InstallerSha256: $sha")) {
+            throw 'WinGet manifest does not match the MSI.'
+          }
           $published = 'ShellWave.CLI-0.5.0-x64.msi'
           Invoke-WebRequest "https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.5.0/$published" -OutFile ".tools/$published"
       - name: Install, repair, upgrade from both the synthetic and public releases, and remove it

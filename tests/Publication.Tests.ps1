@@ -62,6 +62,28 @@
         Mock Get-SwMsiProperty { @{ProductName='ShellWave CLI';ProductVersion=$version;Manufacturer='ShellWave LLC';UpgradeCode='wrong'} }
         { Get-SwReleaseIdentity -Msi "ShellWave.CLI-$version-x64.msi" -Version $version } | Should -Throw '*upgrade code*'
     }
+    It 'requires release verification before writing WinGet files unless drafting explicitly' {
+        $manifest = "$repo\build\New-WingetManifest.ps1"
+        $msi = "$TestDrive\ShellWave.CLI-$version-x64.msi"
+        $zip = "$TestDrive\ShellWave.CLI-$version-x64.zip"
+        [IO.File]::WriteAllText($msi,'unsigned fixture')
+        [IO.File]::WriteAllText($zip,'archive fixture')
+        $params = @{
+            Installer=$msi; InstallerUrl="https://example.com/ShellWave.CLI-$version-x64.msi"
+            OutputDirectory="$TestDrive\manifests"
+        }
+        { & $manifest @params } | Should -Throw '*use -Draft*'
+        $params.Archive=$zip
+        $params.ArchiveSha256=(Get-FileHash $zip).Hash
+        $params.InstallerSha256='0'*64
+        $params.PublisherThumbprint='a'*40
+        { & $manifest @params } | Should -Throw '*digest mismatch*'
+        $params.InstallerSha256=(Get-FileHash $msi).Hash
+        Mock Get-AuthenticodeSignature { @{Status='NotSigned'} }
+        { & $manifest @params } | Should -Throw '*MSI publisher verification failed*'
+        { & $manifest @params -Draft } | Should -Throw
+        Test-Path -LiteralPath $params.OutputDirectory | Should -BeFalse
+    }
     It 'refuses ambiguous installer URLs before opening a candidate database' {
         $msi = "$TestDrive\example.msi"
         [IO.File]::WriteAllText($msi,'fixture')
