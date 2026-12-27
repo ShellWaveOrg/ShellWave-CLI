@@ -2,7 +2,7 @@
 
 Use this procedure for an existing signed **per-user script installation** that supports `self-update --managed`. The public unsigned 0.5.0 preview is ineligible. Keep MSI installations on their MSI upgrade path. Scoop, machine-wide and portable installations do not use this task.
 
-An administrator configures three string values under `HKLM\SOFTWARE\Policies\ShellWave\CLI` from an independently verified release.
+An administrator configures three string values under `HKLM\SOFTWARE\Policies\ShellWaveCLI` from an independently verified release.
 
 | Value | Required content |
 | --- | --- |

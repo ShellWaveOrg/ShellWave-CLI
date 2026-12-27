@@ -10,6 +10,7 @@ BeforeAll {
         [pscustomobject]$PSBoundParameters
     }
     function Read-SwManifest { param($Path) }
+    function Test-SwConnectInstallAllowed { return $true }
     function Get-SwComponent { param($Name) }
     function Invoke-SwWingetProvider { param($Operation,$Component,$Context) }
     function Invoke-SwDirectProvider { param($Operation,$Component,$Context) }
@@ -36,6 +37,38 @@ Describe 'Package planning and execution' {
         Mock Invoke-SwDirectProvider { $ok }
         Mock Set-SwConfig { $true }
         Mock Test-SwPackageServerCore { $false }
+    }
+
+    It 'blocks a prohibited Connect installation before applying any component or setting' {
+        Mock Test-SwConnectInstallAllowed { $false }
+        Mock Get-SwComponent { [pscustomobject]@{installed=$false} }
+        $connect.state = 'present'
+        $doc | Add-Member -NotePropertyName settings -NotePropertyValue ([pscustomobject]@{ascii=$true})
+        foreach ($preview in $true,$false) {
+            $ctx.Options.WhatIf = $preview
+            $result = Invoke-SwPackages $ctx
+            $result.ExitCode | Should -Be 3
+            $result.Message | Should -Match 'AllowConnectInstall'
+            $result.Data.operations.outcome -join ',' | Should -Be 'blocked,failed,blocked'
+        }
+        Should -Invoke Invoke-SwWingetProvider -Times 0 -ParameterFilter { $Operation -ne 'GetInstalled' }
+        Should -Invoke Invoke-SwDirectProvider -Times 0
+        Should -Invoke Set-SwConfig -Times 0 -ParameterFilter { !$DryRun }
+    }
+
+    It 'rechecks Connect policy before upgrade and leaves removal available' {
+        $ctx.Command = 'update'
+        $ctx.Operands = @('connect')
+        $ctx.Options.Manifest = 'test.json'
+        $connect | Add-Member -NotePropertyName wingetId -NotePropertyValue 'Example.Connect'
+        $script:checks = 0
+        Mock Test-SwConnectInstallAllowed { $script:checks++; $script:checks -eq 1 }
+        (Invoke-SwPackages $ctx).ExitCode | Should -Be 3
+        $script:checks | Should -Be 2
+        Should -Invoke Invoke-SwWingetProvider -Times 0 -ParameterFilter { $Operation -eq 'Upgrade' }
+        $ctx.Command = 'uninstall'
+        (Invoke-SwPackages $ctx).ExitCode | Should -Be 0
+        Should -Invoke Invoke-SwDirectProvider -Times 1 -ParameterFilter { $Operation -eq 'Uninstall' }
     }
 
     It 'limits manifest <verb> to the selected component' -ForEach @(

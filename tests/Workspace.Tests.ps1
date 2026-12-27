@@ -1,4 +1,53 @@
-﻿Describe 'Desktop profiles, Connect and enterprise controls' {
+﻿Describe 'CLI and Desktop machine policy coexistence' {
+    BeforeAll {
+        . "$PSScriptRoot\..\src\Enterprise.ps1"
+        function New-TestRegistryKey {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Only constructs in-memory test data.')]
+            param([hashtable]$Values)
+            $key = [pscustomobject]@{Values=$Values;ValueCount=$Values.Count;Children=@{};Closed=$false}
+            $key | Add-Member ScriptMethod OpenSubKey {param($Path) $this.Children[$Path]}
+            $key | Add-Member ScriptMethod GetValueNames { @($this.Values.Keys) }
+            $key | Add-Member ScriptMethod GetValue {param($Name) $this.Values[$Name]}
+            $key | Add-Member ScriptMethod Dispose { $this.Closed = $true }
+            return $key
+        }
+    }
+    BeforeEach {
+        $script:registry = New-TestRegistryKey @{}
+        $script:desktopPath = 'SOFTWARE\Policies\ShellWave'
+        Mock Get-SwPolicyRoot { $script:registry }
+    }
+    It 'requires migration when only the legacy CLI subkey exists' {
+        $registry.Children["$desktopPath\CLI"] = New-TestRegistryKey @{DisableSessions=1}
+        { Get-SwMachinePolicy } | Should -Throw '3:*migrate*'
+        $registry.Children["$($desktopPath)CLI"] = New-TestRegistryKey @{DisableSessions=1}
+        $registry.Children.Remove("$desktopPath\CLI")
+        $registry.Children["$desktopPath-Replacing"] = New-TestRegistryKey @{}
+        (Get-SwMachinePolicy).DisableSessions | Should -BeTrue
+        Test-SwConnectInstallAllowed | Should -BeFalse
+    }
+    It 'follows the Desktop machine DWORD and defaults to allowed only when absent' {
+        Test-SwConnectInstallAllowed | Should -BeTrue
+        $registry.Children[$desktopPath] = New-TestRegistryKey @{}
+        Test-SwConnectInstallAllowed | Should -BeTrue
+        foreach ($value in 0,2,'1',([long]1),$null) {
+            $registry.Children[$desktopPath] = New-TestRegistryKey @{AllowConnectInstall=$value}
+            Test-SwConnectInstallAllowed | Should -BeFalse
+            $registry.Children[$desktopPath].Closed | Should -BeTrue
+        }
+        $registry.Children[$desktopPath] = New-TestRegistryKey @{AllowConnectInstall=1}
+        Test-SwConnectInstallAllowed | Should -BeTrue
+        $registry.Children["$desktopPath-Replacing"] = New-TestRegistryKey @{}
+        Test-SwConnectInstallAllowed | Should -BeFalse
+    }
+    It 'blocks Connect deployment if policy cannot be read' {
+        Mock Get-SwPolicyRoot { throw 'Access denied' }
+        Test-SwConnectInstallAllowed | Should -BeFalse
+        { Get-SwMachinePolicy } | Should -Throw '3:*Cannot read*'
+    }
+}
+
+Describe 'Desktop profiles, Connect and enterprise controls' {
     BeforeAll {
         . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
         Enter-SwFixture

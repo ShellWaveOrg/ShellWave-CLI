@@ -39,7 +39,7 @@ shellwave connect sessions --json
 shellwave session list
 ```
 
-Status reads the Windows service named ShellWaveConnect, checks for the standard per-user Desktop process in the current Windows session and reports the local CLI session list. Unavailable can mean missing or inaccessible. Portable and Store processes may be absent. The CLI has no supported interface for live Desktop conversation history. The active profile is a one-way selection snapshot. It cannot resume conversations in another product.
+Use `shellwave policy --json` to check [Desktop permission to install or upgrade Connect](ENTERPRISE.md#shared-desktop-policy-for-connect). Status reads the Windows service named ShellWaveConnect, checks for the standard per-user Desktop process in the current Windows session and reports the local CLI session list. Unavailable can mean missing or inaccessible. Portable and Store processes may be absent. The CLI has no supported interface for live Desktop conversation history. The active profile is a one-way selection snapshot. It cannot resume conversations in another product.
 
 ## Monitor a managed host
 

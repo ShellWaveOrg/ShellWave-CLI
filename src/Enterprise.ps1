@@ -1,4 +1,36 @@
 ﻿# Machine policy is independent of user config, project files and environment.
+function Get-SwPolicyRoot {
+    [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
+}
+
+function Test-SwConnectInstallAllowed {
+    # Desktop PolicyKit replaces the whole ShellWave tree. A missing value
+    # during replacement must not grant permission to deploy the service.
+    $root = $key = $guard = $again = $null
+    try {
+        $root = Get-SwPolicyRoot
+        $path = 'SOFTWARE\Policies\ShellWave'
+        $key = $root.OpenSubKey($path)
+        $guard = $root.OpenSubKey("$path-Replacing")
+        if ($guard) { return $false }
+        if (!$key) {
+            $again = $root.OpenSubKey($path)
+            return $null -eq $again
+        }
+        $allowed = $true
+        if ('AllowConnectInstall' -in $key.GetValueNames()) {
+            $value = $key.GetValue('AllowConnectInstall',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $allowed = $value -is [int] -and $value -eq 1
+        }
+        $guard = $root.OpenSubKey("$path-Replacing")
+        $null = $key.ValueCount
+        return $allowed -and !$guard
+    } catch { return $false }
+    finally {
+        foreach ($handle in $again,$guard,$key,$root) { if ($handle) { $handle.Dispose() } }
+    }
+}
+
 function Get-SwMachinePolicy {
     $policy = [ordered]@{
         DisabledAgents=@(); DisableEdits=$false; DisableSessions=$false
@@ -6,8 +38,13 @@ function Get-SwMachinePolicy {
     }
     $baseKey = $key = $null
     try {
-        $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
-        $key = $baseKey.OpenSubKey('SOFTWARE\Policies\ShellWave\CLI')
+        $baseKey = Get-SwPolicyRoot
+        # Keep CLI-only controls outside the tree replaced by Desktop PolicyKit.
+        $key = $baseKey.OpenSubKey('SOFTWARE\Policies\ShellWaveCLI')
+        if (!$key) {
+            $key = $baseKey.OpenSubKey('SOFTWARE\Policies\ShellWave\CLI')
+            if ($key) { throw 'Legacy policy' }
+        }
         if ($key) {
             foreach ($name in @($policy.Keys)) {
                 if ($name -notin $key.GetValueNames()) { continue }
@@ -35,7 +72,12 @@ function Get-SwMachinePolicy {
             }
             if ($policy.PublisherThumbprint -and $policy.PublisherThumbprint -notmatch '\A[a-f0-9]{40}\z') { throw 'Signer' }
         }
-    } catch { throw '3: Cannot read machine policy. Ask the administrator to check HKLM\SOFTWARE\Policies\ShellWave\CLI.' }
+    } catch {
+        if ($_.Exception.Message -eq 'Legacy policy') {
+            throw '3: Ask the administrator to migrate preview CLI policy to HKLM\SOFTWARE\Policies\ShellWaveCLI. See docs/ENTERPRISE.md.'
+        }
+        throw '3: Cannot read machine policy. Ask the administrator to check HKLM\SOFTWARE\Policies\ShellWaveCLI.'
+    }
     finally {
         if ($key) { $key.Dispose() }
         if ($baseKey) { $baseKey.Dispose() }
@@ -65,6 +107,7 @@ function Invoke-SwPolicyCommand {
     $data = [ordered]@{
         disabledAgents=$policy.DisabledAgents; disableEdits=$policy.DisableEdits
         disableSessions=$policy.DisableSessions; remoteHosts=$policy.RemoteHosts
+        allowConnectInstall=(Test-SwConnectInstallAllowed)
         managedUpdate=[bool]$policy.UpdateUrl; publisherThumbprint=$policy.PublisherThumbprint
     }
     New-SwResult $Context.Command 0 'ShellWave CLI machine policy.' $data
