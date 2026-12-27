@@ -726,7 +726,7 @@ BeforeEach {
     It 'shows every shortcut in help at the minimum size' {
         $state.Help = $true
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        foreach ($text in 'Open a page','WinGet terms','Start a session','Edit the setting','Find a command','Send the question','Copy the answer','Esc +Stop','Any key Close') {
+        foreach ($text in 'Open a page','Dashboard w +Guided setup','Dashboard t +Watch teams','WinGet terms','Start a session','Edit the setting','Find a command','Send the question','Copy the answer','Esc +Stop','Any key Close') {
             $frame | Should -Match $text
         }
     }

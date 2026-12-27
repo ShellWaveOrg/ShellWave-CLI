@@ -10,7 +10,7 @@ From the repository root in Windows PowerShell 5.1 or PowerShell 7.4, run the fo
 .\docs\demo.ps1
 ```
 
-This prints four dashboard frames with sample data. Add `-Step Home`, `-Step Choose`, `-Step Access` or `-Step Teams` to see just one. It never probes your installed agents, logs in or sends a prompt. The captures below show a 92-column preview with sample data and the version hidden. The dashboard capture predates the **t** shortcut for Teams. Run the demo to see the current key hints at your terminal width.
+This prints four dashboard frames with sample data. Add `-Step Home`, `-Step Choose`, `-Step Access` or `-Step Teams` to see just one. It never probes your installed agents, logs in or sends a prompt. The images below show the demo output rendered at 92 columns with the dark theme. At narrower widths, press **?** on Dashboard for shortcuts that do not fit in the footer.
 
 ![Dashboard with a sample project and one installed agent](demo-home.png)
 
@@ -27,6 +27,8 @@ This prints four dashboard frames with sample data. Add `-Step Home`, `-Step Cho
 ## Watch a running team
 
 Press **t** on Dashboard to follow [teams](TEAMS.md#track-and-retry) started in other terminals. Leave this view open to catch new work. Use the left and right arrows to change pages and **Esc** to return. Try `.\docs\demo.ps1 -Step Teams` for a sample without launching agents.
+
+![Teams view showing two sample teams with answered, running and waiting tasks](demo-teams.png)
 
 ## If a different command opens
 

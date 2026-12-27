@@ -833,7 +833,8 @@ function Format-SwHelpView {
     $sides = @(
         @{ width=$left; cards=@(
             @('Everywhere','1-8','Open a page','Tab, arrows','Change the page',':, Ctrl+P','Find a command','j k, arrows','Move the selection',
-                'Enter','Open or run','/','Filter a list','f','Refresh','q, Esc','Quit'),
+                'Enter','Open or run','/','Filter a list','f','Refresh','q, Esc','Quit',
+                'Dashboard w','Guided setup','Dashboard t','Watch teams'),
             @('Install and Update','Space','Select a component','Enter','Start the work','m','Manifest path','y','WinGet terms')) },
         @{ width=($Width - $gap - $left); cards=@(
             @('Ask','Enter','Send the question','Up, Down','Agent, or scroll','Esc','Stop','n, e, c','New, edit, continue','y','Copy the answer'),
