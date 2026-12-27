@@ -878,6 +878,7 @@ function Get-SwHelpOption {
     param([AllowEmptyCollection()][string[]]$Key)
     # Syntax and meaning of each option, in the order given.
     $table = @{
+        Workspace=@('--workspace PATH','Select team members from a Desktop profile')
         TextOnly=@('--text-only','Run outside the project with text access')
         Agent=@('--agent AGENT','Choose the agent'); Agents=@('--agents A,B','Name two to four agents'); Cwd=@('--cwd PATH','Use another folder')
         File=@('--file PATH','Read text from a file'); Prompt=@('--prompt NAME','Start from a saved prompt'); Edit=@('--edit','Let the agent change files. Needs a Git repository')

@@ -148,6 +148,11 @@ Describe 'Command cards' {
     }
 }
 Describe 'Help for one command' {
+    It 'explains how to select a team from a workspace in both help formats' {
+        $result = Invoke-SwTestCommand 'help','team'
+        $result.data.text | Should -Match '--workspace PATH +Select team members'
+        (Get-TestCard -Command help -Data $result.data) -join ' ' | Should -Match '--workspace PATH'
+    }
     It 'answers for every command, in cards and in plain text' {
         foreach ($name in Get-SwHelpTopic) {
             $result = Invoke-SwTestCommand 'help',$name
