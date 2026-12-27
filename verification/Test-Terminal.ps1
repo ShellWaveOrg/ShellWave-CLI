@@ -54,6 +54,18 @@ try {
         $terminal.Dispose()
     }
     $esc = [char]27
+    $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
+    try {
+        Wait-SwFrame -Terminal $terminal -Marker 'Welcome to ShellWave'
+        $terminal.Send([string][char]13)
+        Wait-SwFrame -Terminal $terminal -Marker '2 of 2'
+        $offset = $terminal.Read().Length
+        $terminal.Send([string]$esc)
+        Wait-SwFrame -Terminal $terminal -Marker 'f Refresh' -Offset $offset
+        $terminal.Send('q')
+        if ($terminal.Finish() -ne 0) { throw 'First launch exit failed.' }
+        'First launch, setup navigation and dismissal passed'
+    } finally { $terminal.Dispose() }
     $shell = '██▀█▀'
     foreach ($key in 'q',[string][char]3) {
         # Play the opening once, then compare with motion turned off.
@@ -64,6 +76,7 @@ try {
             Wait-SwFrame -Terminal $terminal -Marker 'f Refresh'
             Start-Sleep -Milliseconds 2200
             $opening = $terminal.Read()
+            if ($opening.Contains('Welcome to ShellWave')) { throw 'Setup reopened on repeat launch.' }
             $offset = $opening.Length
             # At 80x24 the nautilus swims in beside the first card. This row of its
             # shell shows early, so each later frame that moves it paints it again.

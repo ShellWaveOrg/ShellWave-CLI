@@ -732,6 +732,25 @@ function Move-SwTuiSelection {
     if ($State.Tab -eq 0 -and !$State.Busy) { $State.Message = '' }
 }
 
+function Open-SwSetupWizard {
+    param($State,[switch]$FirstRun)
+    if (!$State.Agents.Count) { return }
+    if ($FirstRun) {
+        # Atomic, empty local marker. Two simultaneous launches must not both claim it.
+        if ($env:LOCALAPPDATA -notmatch '^[a-z]:\\') { return }
+        try {
+            $directory = [IO.Path]::Combine($env:LOCALAPPDATA,'ShellWave\cli')
+            $marker = [IO.Path]::Combine($directory,'welcome.seen')
+            if ([IO.File]::Exists($marker)) { return }
+            $null = [IO.Directory]::CreateDirectory($directory)
+            [IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None).Dispose()
+        } catch { return } # Read-only profiles retain manual setup.
+    }
+    $plan = Get-SwSetupPlan -Agents $State.Agents
+    $index = [array]::IndexOf(@($State.Agents | ForEach-Object agent),$plan.selected)
+    $State.Setup = @{ Step=1; Index=[math]::Max(0,$index) }
+}
+
 function Update-SwSetupKey {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Navigation only. Never starts an agent.')]
     param($State,$Key)
@@ -845,9 +864,7 @@ function Update-SwTuiKey {
     }
     if ($State.Tab -eq 0 -and $char -eq 'w') {
         if (!$State.Agents.Count) { Open-SwTuiPage -State $State -Tab 0; return }
-        $plan = Get-SwSetupPlan -Agents $State.Agents
-        $index = [array]::IndexOf(@($State.Agents | ForEach-Object agent),$plan.selected)
-        $State.Setup = @{ Step=1; Index=[math]::Max(0,$index) }
+        Open-SwSetupWizard -State $State
         return
     }
     $packages = $State.Tab -in 1,2
@@ -947,6 +964,7 @@ function Start-SwTui {
         throw '3: Interactive console required. Use shellwave status or shellwave help.'
     }
     $state = New-SwTuiState $Context
+    $welcome = !$Context.Options.WhatIf
     $previous = [Console]::TreatControlCAsInput
     $job = $null
     $dirty = $true
@@ -1016,6 +1034,12 @@ function Start-SwTui {
             # A chained query owns the next frame. The current result is not ready for input.
             if ($state.Request) { continue }
             if ($dirty) {
+                if ($welcome -and !$state.Busy -and $width -ge 80 -and $height -ge 24) {
+                    $welcome = $false
+                    if (!$state.Tab -and $state.SessionsReady -and !$state.SessionError -and ![Console]::KeyAvailable) {
+                        Open-SwSetupWizard -State $state -FirstRun
+                    }
+                }
                 $frame = Format-SwTuiFrame -State $state -Context $Context -Width $width -Height $height
                 # Input already waiting before the prompt was drawn cannot confirm it.
                 if ($state.Confirm -and [Console]::KeyAvailable) {
@@ -1030,6 +1054,7 @@ function Start-SwTui {
                 $dirty = $false
             }
             if ([Console]::KeyAvailable) {
+                $welcome = $false
                 $key = [Console]::ReadKey($true)
                 $state.Swim = -1
                 if ([Console]::WindowWidth -lt 80 -or [Console]::WindowHeight -lt 24) {

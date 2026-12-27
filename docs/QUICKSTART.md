@@ -17,10 +17,10 @@ This prints three dashboard frames with sample data. Add `-Step Home`, `-Step Ch
 ## Set up your own agent
 
 1. Open a terminal in a project you trust. From a checkout, run `.\shellwave.cmd`. After installing this build on PATH, run `shellwave` in the project folder.
-2. On Dashboard, wait for **w Setup**. Press **w**, select an agent with the arrow keys and press **Enter**. ShellWave checks for supported executables. Installed does not establish sign-in or model access.
+2. On first launch, wait for **Welcome to ShellWave**. On later launches, press **w** on Dashboard. Select an agent with the arrow keys and press **Enter**. ShellWave checks for supported executables. Installed does not establish sign-in or model access.
 3. If an agent is missing, install its Windows CLI from the publisher. Press **f** to refresh the dashboard. Reopen your terminal if PATH changed. For a custom installation, see [executable discovery](SESSIONS.md).
 4. With an installed agent selected, press **Enter** again to open Sessions. Press **d** to verify or change the project folder, **s** to check access and **l** to sign in if needed. Press **n** to start a session, then review the confirmation. Agents can read files, use network services and incur charges. See [privacy and agent access](PRIVACY.md).
-5. Press **Esc** to leave setup, **Backspace** to go back one step, or **q** to quit. Setup is always available from Dashboard. No wizard choices are saved to a profile.
+5. Press **Esc** to leave setup, **Backspace** to go back one step, or **q** to quit. Setup is always available from Dashboard. An empty file at %LOCALAPPDATA%\ShellWave\cli\welcome.seen remembers that setup opened. It contains no wizard choices. If you navigate before discovery finishes or local storage is unavailable, use **w** to open setup manually.
 
 ![Setup showing detected and missing agents](demo-setup.png)
 

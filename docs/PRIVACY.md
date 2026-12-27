@@ -21,7 +21,7 @@ Claude Code, Codex, Grok and OpenCode support one-shot requests through their re
 
 ## Local records
 
-CLI logs and run records live under `%LOCALAPPDATA%\ShellWave\cli`. Run history can include project folders, timestamps, command and agent names, outcome, duration, conversation identifiers, tokens and cost. It omits questions and answers. Use `SHELLWAVE_HISTORY=off` to stop recording and `shellwave history clear --yes` to clear run history. Saved prompts, session notes and external agent records are separate. Shell history and process arguments can expose command-line text. Prefer a file or pipe for arbitrary input. Grok uses a temporary prompt file during execution. Abrupt termination can leave temporary files behind.
+CLI logs and run records live under `%LOCALAPPDATA%\ShellWave\cli`. The empty `welcome.seen` file in this folder prevents setup from opening again automatically. It contains no agent selections. Run history can include project folders, timestamps, command and agent names, outcome, duration, conversation identifiers, tokens and cost. It omits questions and answers. Use `SHELLWAVE_HISTORY=off` to stop recording and `shellwave history clear --yes` to clear run history. Saved prompts, session notes and external agent records are separate. Shell history and process arguments can expose command-line text. Prefer a file or pipe for arbitrary input. Grok uses a temporary prompt file during execution. Abrupt termination can leave temporary files behind.
 
 ## Team, budget and remote data
 

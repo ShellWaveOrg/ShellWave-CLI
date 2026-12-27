@@ -20,6 +20,30 @@ Describe 'Guided setup' {
         $state.Agents = (Invoke-SwSetupCommand $ctx).data.agents
     }
 
+    It 'opens once per local profile and keeps manual setup available' {
+        $old = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = $TestDrive
+            Open-SwSetupWizard $state -FirstRun
+            $state.Setup.Index | Should -Be 1
+            (Get-Item "$TestDrive\ShellWave\cli\welcome.seen").Length | Should -Be 0
+            Send-SetupKey Escape
+            Open-SwSetupWizard $state -FirstRun
+            $state.Setup | Should -BeNullOrEmpty
+            Send-SetupKey W w
+            $state.Setup.Step | Should -Be 1
+        } finally { $env:LOCALAPPDATA = $old }
+    }
+    It 'leaves setup optional when local state is unavailable' {
+        $old = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = $null
+            Open-SwSetupWizard $state -FirstRun
+            $state.Setup | Should -BeNullOrEmpty
+            Send-SetupKey W w
+            $state.Setup.Step | Should -Be 1
+        } finally { $env:LOCALAPPDATA = $old }
+    }
     It 'suggests an installed agent without running anything' {
         Mock Test-SwSetupLoopback { throw 'unexpected network' }
         $result = Invoke-SwSetupCommand $ctx
