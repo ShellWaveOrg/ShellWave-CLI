@@ -36,6 +36,43 @@ try {
     }
     Push-Location -LiteralPath $dir
     try {
+        $version = Read-SwSample -Words version
+        $version.data.version = 8
+        Assert-SwInvalidSample $version
+        $inventory = Read-SwSample -Words status
+        $inventory.data.components[0].healthy = 'yes'
+        Assert-SwInvalidSample $inventory
+        $stats = Read-SwSample -Words stats
+        $stats.data.updateFailureReports = -1
+        Assert-SwInvalidSample $stats
+        $null = Read-SwSample -Words config,get,ascii
+        $null = Read-SwSample -Words config,get,missing -Expected 2
+        $config = Read-SwSample -Words config,list
+        $config.data.settings.ascii = 'false'
+        Assert-SwInvalidSample $config
+        $export = Read-SwSample -Words export
+        $manifest = ConvertTo-Json -InputObject $export.data -Depth 10
+        if (!(& $validator -Json $manifest -SchemaFile "$repo\schema\shellwave.schema.json")) { throw 'Invalid exported manifest.' }
+        [IO.File]::WriteAllText("$dir\snapshot.json",$manifest)
+        $export.data.components[0].state = 'unknown'
+        Assert-SwInvalidSample $export
+        foreach ($verb in 'apply','install','update','uninstall') {
+            $target = if ($verb -eq 'apply') { 'snapshot.json' } else { 'desktop' }
+            $package = Read-SwSample -Words $verb,$target,'--what-if'
+            if ($package.changed -or !$package.data.preview -or $package.data.operations.changed -contains $true) {
+                throw "Unexpected mutation in $verb preview."
+            }
+            $package.data.operations[0].changed = 'false'
+            Assert-SwInvalidSample $package
+        }
+        $sessions = Read-SwSample -Words session,list
+        $sessions.data.sessions = @(@{id='broken'})
+        Assert-SwInvalidSample $sessions
+        $null = Read-SwSample -Words 'session','start','codex','--what-if'
+        $null = Read-SwSample -Words 'ask','sample','--agent','claude','--text-only','--what-if'
+        $answer = Read-SwSample -Words 'ask','sample','--agent','claude','--text-only'
+        $answer.data.tokens = @{input=-1;output=1}
+        Assert-SwInvalidSample $answer
         $setup = Read-SwSample -Words 'setup','opencode','loopback','8000','--what-if'
         $setup.data.loopbackPort = 65536
         Assert-SwInvalidSample $setup
@@ -46,8 +83,7 @@ try {
         $workspace = Read-SwSample -Words workspace,show
         $workspace.data.agents[0].available = 'yes'
         Assert-SwInvalidSample $workspace
-        $profileResult = Read-SwSample -Words 'workspace','export','--agent','claude'
-        $profileResult.data.Tools = @('codex-cli','claude-code')
+        $profileResult = Read-SwSample -Words 'workspace','export','--agents','codex,claude','--agent','claude'
         [IO.File]::WriteAllText("$dir\saved team.json",(ConvertTo-Json $profileResult.data -Depth 5))
         $plan = Read-SwSample -Words 'team','run','fixture','--workspace','saved team.json','--text-only','--what-if'
         if (($plan.data.tasks.agent -join ',') -cne 'codex,claude') { throw 'Unexpected workspace recipients.' }
@@ -74,7 +110,7 @@ try {
         if ($report.data.runs.Count -ne 2) { throw 'Expected two recorded fixture runs.' }
         $report.data.runs[0].cost = 'unknown'
         Assert-SwInvalidSample $report
-        "Result schema passed for $engine including eight invalid payloads rejected."
+        "Result schema passed for $engine including rejection of malformed payloads."
     } finally { Pop-Location }
 } finally {
     Exit-SwFixture

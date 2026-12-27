@@ -82,6 +82,14 @@ CI runs the actual launcher with simulated agents on Windows PowerShell 5.1 and 
 
 | Command | Data on success |
 | --- | --- |
+| version | version as a dotted string |
+| status | components with name, installed, version, productCode, path, healthy and detail. Version and product code may be null. |
+| stats | installedComponents, updateFailureReports, usage and usageNote. Missing report counts and unavailable usage are null. |
+| config | settings, restricted to the selected key for get |
+| export | schemaVersion, components and settings. CI validates data against the manifest schema and previews it with apply. |
+| install, update, uninstall, apply | preview and operations. Each operation has name, action, exitCode, message and changed. |
+| session | sessions for list and find, launch fields for start previews, and action-specific fields or an empty object for other operations. Session rows share the Connect identity and state fields. |
+| ask | agent, status, text, access and directory. Answers include files, seconds, tokens and cost. Missing usage values are null. |
 | setup | agents, available, selected, installed, next, herdr, loopback and optional loopbackPort (integer when a probe is requested) |
 | team | id, status, action, access, tasks, consensus for planned or executed teams. An empty review reports status empty. |
 | tasks | teams for lists, teams and running (integer) for watch all, one snapshot for an ID or a removal notice. Retry returns a new team. |
