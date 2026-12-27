@@ -53,4 +53,6 @@ shellwave setup opencode loopback 11434 --json
 
 Use a decimal port from 1 through 65535. The requested port appears in `data.loopbackPort`. This tests a TCP connection for up to one second. It sends no credentials or model requests. The value of `data.loopback` is `reachable`, `unreachable` or `not-checked` (including `--what-if`). Exit code 3 means the endpoint was unreachable or the OpenCode executable was missing. Check the server or tunnel and retry. For another provider or address, omit `loopback`. A reachable socket alone cannot confirm the selected model works.
 
+Developers can [test the installed OpenCode 2 client with a local simulator](VERIFICATION.md#opencode-2-local-integration) without using a provider account.
+
 See [commands](COMMANDS.md) for additional workflows.

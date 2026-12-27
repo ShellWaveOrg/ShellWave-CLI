@@ -12,7 +12,19 @@ On 27 December 2026 both editions passed the expanded offline profile exchange w
 
 The offline Desktop integration check passed on both editions against the local Desktop Core assembly (SHA-256 `1F8913EE119A61899019E6B7988ABAB7F72F58761F80B6F877C6DE0DB2F9058E`). The real Desktop parser accepted all six CLI agent IDs and the Claude Code preference. The CLI read the Desktop React template, including the Codex CLI preference. Reproduce with `verification/Test-DesktopProfile.ps1 -DesktopCore PATH` and a .NET 10 SDK. The helper is test-only. The CLI still has no SDK requirement.
 
-OpenCode loopback port 8000 did not accept a connection. An isolated child process on each PowerShell edition ran the remote session endpoint against 201 simulated sessions. The serialized response contained 200 projected rows, reported the full count and omitted private notes and directories. The test substituted the module install path and used local process remoting. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
+An isolated child process on each PowerShell edition ran the remote session endpoint against 201 simulated sessions. The serialized response contained 200 projected rows, reported the full count and omitted private notes and directories. The test substituted the module install path and used local process remoting. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
+
+## OpenCode 2 local integration
+
+On 27 December 2026 the installed OpenCode 2.6.7 client passed on Windows PowerShell 5.1 and PowerShell 7.4.22 with both the checkout and an extracted 0.8.0 preview ZIP built from `31c6efb`. The fixture supplied a streaming model response with 19 input and 4 output tokens. ShellWave returned the expected answer and recorded one answered run with those counts. The setup probe sent no application bytes. The client's text-only model requests included no tool definitions.
+
+To reproduce, pass the full path of a trusted native OpenCode 2 executable from a PowerShell prompt in this checkout. Optionally add `-Root` with the extracted CLI directory.
+
+```powershell
+.\verification\Test-OpenCode.ps1 -OpenCodePath "$env:APPDATA\npm\node_modules\@opencode\cli\bin\opencode.exe"
+```
+
+The check starts a temporary HTTP server bound to 127.0.0.1 on an automatically assigned port. It gives child processes a temporary home and a minimal environment, checks the client's paths and requires the local model to be its only listed model. It removes the test profile on exit. The fixture tests the installed client and the ShellWave adapter. It cannot validate a provider account, actual inference, pricing or the user's tunnel. The configured loopback port 8000 still refused connections during the separate setup check.
 
 # Windows installer verification (unreleased)
 
