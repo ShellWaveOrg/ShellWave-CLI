@@ -20,7 +20,7 @@ This checkout combines the roadmap features in an **unreleased 0.8.0 preview**. 
 .\shellwave.cmd policy
 ```
 
-Start with the [guided demo](docs/QUICKSTART.md). For details, see [teams](docs/TEAMS.md), [usage and budgets](docs/ANALYTICS.md), [Desktop profiles and sessions](docs/WORKSPACE.md), [migration and policy](docs/ENTERPRISE.md) and [managed updates](docs/MANAGED-UPDATES.md).
+Start with the [guided demo](docs/QUICKSTART.md). For details, see [teams](docs/TEAMS.md), [usage and budgets](docs/ANALYTICS.md), [Desktop profiles and sessions](docs/WORKSPACE.md), [migration and rollback](docs/MIGRATION.md), [machine policy](docs/ENTERPRISE.md) and [managed updates](docs/MANAGED-UPDATES.md).
 
 ## Choose a version
 

@@ -1,5 +1,7 @@
 # 0.8.0 development preview
 
+On 27 December 2026, the [migration check](MIGRATION.md#reproduce-the-compatibility-check) passed on Windows PowerShell 5.1 and PowerShell 7.4.22 with the pinned public 0.5.0 ZIP and a fresh candidate package. It verified settings, personal prompt retrieval, stopped-session labels, run history and team attribution across a rollback and reopening. The legacy launcher skipped team records and its new calls did not increment the preview budget. All agents were simulated.
+
 Local Windows checks on 26 December 2026 used Windows PowerShell 5.1 and PowerShell 7.4.22. Both passed 913 Pester tests with zero skips. Terminal checks covered startup, input, resize, alternate screen exit, the live team observer and the ASCII fallback. Windows PowerShell first output was 212 ms redirected and 304 ms interactively in the final dedicated terminal run. Real Herdr 0.9.5 with simulated agents passed concurrent request deduplication, session replay, independent shutdown, resume and log privacy on both editions.
 
 The independent code review identified six issues. The fixes require the complete managed update pin, apply policy and budget checks to probes, prepare worktrees before polling active agents, disallow linked profiles during auto-discovery, preflight comparison costs and validate remote session projections with an explicit truncation indicator. This review did not certify external services or prove provider isolation.

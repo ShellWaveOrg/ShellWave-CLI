@@ -18,8 +18,4 @@ These are client controls. Users who can change the CLI or run an agent directly
 
 ## Migrate from 0.5.0
 
-1. Keep existing configuration and session files in place. The new commands use the same schema version 1 result envelope. Existing scripts can continue using the public 0.5.0 release.
-2. To evaluate the development build side by side, extract its ZIP into a fresh folder and invoke `.\shellwave.cmd version` and `.\shellwave.cmd setup`. Run `Get-Command shellwave -All` to check precedence if an unrelated Desktop command named shellwave.exe is present.
-3. Use `team run "Check project layout" --what-if` before sending project data. Keep workflows under source control. Inspect agent worktrees before removal. Running agents may incur charges.
-4. Use the original installation channel for upgrades once a release is published. MSI users should close the CLI and use the next MSI. Scoop users should use Scoop. Script installations support pinned updates. A newer development MSI can prevent downgrades, so prefer the ZIP for evaluation.
-5. To roll back a side-by-side evaluation, stop its jobs and switch back to the old launcher. Unregister any scheduled update before removing its installation. Keep saved changes and back up local CLI metadata before removing files.
+Follow the [migration and rollback guide](MIGRATION.md) before deploying the preview. Version 0.5.0 does not enforce the new registry policy or account for agent calls against the new budget. Restrict access to older launchers independently if enforcement is required.
