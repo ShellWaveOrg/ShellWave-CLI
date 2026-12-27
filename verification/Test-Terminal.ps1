@@ -60,19 +60,13 @@ try {
         $terminal.Dispose()
     }
     $esc = [char]27
-    # Start with no discoverable agents. Only the new pseudoconsole receives
-    # these overrides. A regular console image appears during setup, never run.
-    $overrides = @{}
-    try {
-        foreach ($name in 'CLAUDE','CODEX','GROK','OPENCODE','HERMES','GOOSE','HERDR') {
-            $key = "SHELLWAVE_AGENT_$name"
-            $overrides[$key] = [Environment]::GetEnvironmentVariable($key)
-            [Environment]::SetEnvironmentVariable($key,"$state\$name.exe")
-        }
-        $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
-    } finally {
-        foreach ($key in $overrides.Keys) { [Environment]::SetEnvironmentVariable($key,$overrides[$key]) }
+    # Keep discovery independent of the host for first and repeat launches.
+    foreach ($name in 'CLAUDE','CODEX','GROK','OPENCODE','HERMES','GOOSE','HERDR') {
+        $key = "SHELLWAVE_AGENT_$name"
+        $old[$key] = [Environment]::GetEnvironmentVariable($key)
+        [Environment]::SetEnvironmentVariable($key,"$state\$name.exe")
     }
+    $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
     try {
         Wait-SwFrame -Terminal $terminal -Marker 'Welcome to ShellWave'
         $terminal.Send([string][char]13)
@@ -89,6 +83,8 @@ try {
         if ($terminal.Finish() -ne 0) { throw 'First launch exit failed.' }
         'First launch, missing agent, in-place rediscovery and dismissal passed'
     } finally { $terminal.Dispose() }
+    # Repeat launch must offer Refresh at 80x24 even with no installed agents.
+    Remove-Item -LiteralPath "$state\CLAUDE.exe"
     $shell = '██▀█▀'
     foreach ($key in 'q',[string][char]3) {
         # Play the opening once, then compare with motion turned off.

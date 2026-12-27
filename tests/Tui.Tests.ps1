@@ -599,7 +599,10 @@ BeforeEach {
     It 'opens setup for a filtered missing agent and follows it through discovery by name' {
         $ctx.FixtureAgents = @(@{agent='claude';installed=$false},@{agent='goose';installed=$false})
         foreach ($i in 1..4) { Invoke-TestWorker }
-        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'No supported agent found'
+        $state.Version = '1.2.3'
+        $dashboardFrame = Format-SwTuiFrame $state $ctx 80 24
+        $dashboardFrame | Should -Match 'No supported agent found'
+        $dashboardFrame | Should -Match 'Enter Setup +w Agents +t Teams +f Refresh +\? Help +q Quit'
         $state.Filter = 'goose'
         Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter Setup'
         Send-TestKey Enter

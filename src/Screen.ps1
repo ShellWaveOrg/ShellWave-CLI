@@ -267,7 +267,7 @@ function Format-SwHomeView {
         $item = $items[$State.Index].value
         if ($items[$State.Index].kind -eq 'agent') {
             if ($item.installed) { $hints += 'Enter','Start' }
-            else { $hints += 'Enter','Setup'; $setupLabel = 'All agents' }
+            else { $hints += 'Enter','Setup'; $setupLabel = 'Agents' }
         }
         elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $hints += 'Enter','Attach' }
         else { $hints += 'Enter','Open' }
