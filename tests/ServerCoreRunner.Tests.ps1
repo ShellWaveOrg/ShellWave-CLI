@@ -15,7 +15,7 @@
             }
             $fixture.calls.Add(($args -join ' '))
             $fixture.stage = ($args[3] -split 'source=|,target=')[1]
-            foreach ($file in 'cli\shellwave.cmd','pwsh\pwsh.exe','ServerCore.ps1') {
+            foreach ($file in 'cli\shellwave.cmd','pwsh\pwsh.exe','ServerCore.ps1','Headless.ps1') {
                 if (!(Test-Path -LiteralPath "$($fixture.stage)\$file")) { throw "Missing $file" }
             }
             $global:LASTEXITCODE = $fixture.exit

@@ -36,12 +36,7 @@ try {
     }
     $topic = shellwave help ask --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $topic.data.text -notmatch '--text-only') { throw 'Packaged Ask help lacks text-only mode.' }
-    foreach ($verb in 'policy','setup','analytics','tasks','workspace','connect') {
-        $reply = shellwave $verb --json --what-if | ConvertFrom-Json
-        if ($LASTEXITCODE -or $reply.schemaVersion -ne 1 -or $reply.command -ne $verb -or $reply.changed) {
-            throw "Packaged contract failed for $verb."
-        }
-    }
+    & "$PSScriptRoot\..\tests\Headless.ps1" -Root $root -Directory $dir.FullName
     'Packaged assistant commands passed'
     $raw = shellwave export
     if ($LASTEXITCODE) { throw 'Export failed.' }
