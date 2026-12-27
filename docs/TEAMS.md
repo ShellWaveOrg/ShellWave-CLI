@@ -68,6 +68,8 @@ shellwave team workflow audit.json "Focus on config writes" --what-if
 shellwave team workflow audit.json "Focus on config writes" --timeout 180
 ```
 
+Use one JSON object with unique property names at every level. Duplicate agents or prompts within a task object, comments and trailing commas produce exit code 2 before any provider starts. A team can still assign different tasks to the same agent.
+
 The optional text supplements each task. A workflow may contain 1–12 tasks, with up to four running concurrently. Use a unique lowercase ID beginning with a letter and up to 23 more letters, digits, hyphens or underscores. Dependencies must refer to earlier tasks, so circular dependencies cannot occur. The file limit is 64 KiB. A task input larger than 1 MiB, including prerequisite output, fails without sending that input. A failed prerequisite blocks its dependents. Other tasks can finish. Workflow prompts and agent replies may be untrusted. Review the file and every provider before allowing a workflow to share data across services.
 
 ## Track and retry

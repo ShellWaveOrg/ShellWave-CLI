@@ -136,6 +136,25 @@
         ($retry.data.tasks.agent -join ',') | Should -Be 'codex,claude'
     }
 
+    It 'rejects ambiguous or nonstandard workflow and profile documents before dispatch' {
+        foreach ($text in @(
+            $workflow.Replace('"agent":"claude"','"agent":"claude","agent":"codex"')
+            $workflow.Replace('"prompt":"Look"','"prompt":"Look","pr\u006fmpt":"private"')
+            $workflow.Replace('"tasks":','"tasks":[], "tasks":')
+            $workflow.Replace('"Check"','"Check",')
+            ('['+$workflow+']')
+        )) {
+            [IO.File]::WriteAllText($template,$text)
+            $r = Invoke-SwTestCommand -Words 'team','workflow',$template,'--text-only'
+            $r.exitCode | Should -Be 2
+            $r.message | Should -Not -Match 'private'
+        }
+        $ambiguous = '{"Schema":1,"Tools":["codex-cli","claude-code"],"T\u006fols":["grok-build","opencode"],"Models":[],"Servers":[],"Skills":[]}'
+        [IO.File]::WriteAllText($template,$ambiguous)
+        (Invoke-SwTestCommand -Words 'team','run','fixture','--workspace',$template,'--text-only').exitCode | Should -Be 2
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
     It 'never falls back to discovery for invalid or conflicting workspace selections' {
         $file = "$work\selection.json"
         foreach ($ids in '','"git"','"codex-cli"','"codex-cli","codex-cli"','"codex-cli","claude-code","hermes"') {

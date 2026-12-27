@@ -13,8 +13,7 @@ function Read-SwWorkspaceSelection {
     param([string]$Path,[string]$Directory)
     $json = Read-SwTextFile -Path $Path -Base $Directory -Limit 64KB
     try {
-        if ($json.TrimStart()[0] -ne '{') { throw 'Object' }
-        $document = ConvertFrom-Json -InputObject $json -ErrorAction Stop
+        $document = ConvertFrom-SwDocumentJson -Text $json -AllowNull
         if ($document.Schema -isnot [int] -and $document.Schema -isnot [long]) { throw 'Schema' }
         if ($document.Schema -ne 1) { throw 'Version' }
         foreach ($field in $document.PSObject.Properties.Name) {
@@ -26,6 +25,24 @@ function Read-SwWorkspaceSelection {
             $count += $document.$field.Count
         }
         if ($count -gt 100 -or $document.Skills.Count -gt 50) { throw 'Size' }
+        # Match Desktop's structural checks without needing its catalog or
+        # loading any resources named in the profile.
+        foreach ($field in 'Models','Servers') {
+            $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($id in $document.$field) {
+                if ($id -isnot [string] -or !$id.Length -or $id.Length -gt 200 -or $id -match '\p{Cc}' -or !$ids.Add($id)) { throw 'Reference' }
+            }
+        }
+        $slugs = @{}
+        foreach ($skill in $document.Skills) {
+            Assert-SwManifestObject $skill @('Repo','Slug','Commit')
+            if ($skill.Repo -isnot [string] -or $skill.Repo.Contains('..') -or
+                $skill.Repo -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\z' -or
+                $skill.Slug -isnot [string] -or $skill.Slug.Length -gt 64 -or $skill.Slug -cnotmatch '\A[a-z0-9]+(-[a-z0-9]+)*\z' -or
+                $skill.Slug -cmatch '\A(con|prn|aux|nul|com[0-9]|lpt[0-9])\z' -or $slugs[$skill.Slug] -or
+                $skill.Commit -isnot [string] -or $skill.Commit -cnotmatch '\A[a-f0-9]{40}\z') { throw 'Skill' }
+            $slugs[$skill.Slug] = $true
+        }
         $seen = @{}
         foreach ($tool in $document.Tools) {
             if ($tool -isnot [string] -or $tool -cnotmatch '\A[a-z0-9][a-z0-9._-]{0,199}\z' -or $seen[$tool]) { throw 'Tool' }
@@ -40,7 +57,7 @@ function Read-SwWorkspaceSelection {
             }
         }
         return @{tools=$document.Tools;preferred=$preferred}
-    } catch { throw '2: Expected a ShellWave Desktop schema 1 workspace profile. See shellwave help workspace.' }
+    } catch { throw '2: Expected a ShellWave Desktop schema 1 workspace profile with unique property names. See shellwave help workspace.' }
 }
 
 function Get-SwWorkspaceTeam {

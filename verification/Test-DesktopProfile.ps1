@@ -41,7 +41,8 @@ var input = WorkspaceProfile.Parse(File.ReadAllText(args[0]));
 string[] expected = ["claude-code","codex-cli","grok-build","opencode","hermes","goose"];
 if (input.Client != "Claude Code" || !expected.Order().SequenceEqual(input.Tools.Order()))
     throw new InvalidDataException("Unexpected client or agent IDs.");
-File.WriteAllText(args[1], WorkspaceCatalog.Template("React").Export());')
+File.WriteAllText(args[1], WorkspaceCatalog.Template("React").Export());
+File.WriteAllText(args[2], WorkspaceCatalog.Template("Web Developer").Export());')
     & $Dotnet build "$work\Bridge.csproj" --configfile "$work\NuGet.Config" -o "$work\out" --nologo -v:q
     if ($LASTEXITCODE) { throw 'Interop helper build failed.' }
     $env:APPDATA = $env:LOCALAPPDATA = $env:PROGRAMDATA = $work
@@ -53,12 +54,16 @@ File.WriteAllText(args[1], WorkspaceCatalog.Template("React").Export());')
     $json = & $cli workspace export --agent claude
     if ($LASTEXITCODE) { throw 'CLI export failed.' }
     [IO.File]::WriteAllLines("$work\cli.json",[string[]]$json)
-    & $Dotnet "$work\out\Bridge.dll" "$work\cli.json" "$work\desktop.json"
+    & $Dotnet "$work\out\Bridge.dll" "$work\cli.json" "$work\desktop.json" "$work\team.json"
     if ($LASTEXITCODE) { throw 'Desktop import or template export failed.' }
     $read = & $cli workspace show --file "$work\desktop.json" --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $read.data.preferredAgent -ne 'codex' -or $read.data.agents.Count -ne 1 -or
         $read.data.agents[0].agent -ne 'codex' -or 'git' -notin $read.data.otherTools) {
         throw 'CLI could not read the Desktop React template.'
+    }
+    $plan = & $cli team run fixture --workspace "$work\team.json" --text-only --what-if --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or $plan.data.status -ne 'planned' -or ($plan.data.tasks.agent -join ',') -cne 'codex,claude,opencode') {
+        throw 'CLI could not preview the Desktop Web Developer team in profile order.'
     }
     "PowerShell $($PSVersionTable.PSVersion) and Desktop Core $([Reflection.AssemblyName]::GetAssemblyName($assembly).Version) profile exchange passed."
 } finally {

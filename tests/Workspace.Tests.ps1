@@ -107,6 +107,24 @@ Describe 'Desktop profiles, Connect and enterprise controls' {
         $r.data.Tools | Should -Be 'claude-code'
         ($r | ConvertTo-Json -Depth 6) | Should -Not -Match 'private|abc123|codex'
     }
+    It 'validates the structure of references without loading the Desktop catalog' {
+        $sampleProfile = '{"Schema":1,"Tools":["codex-cli"],"Client":null,"Models":["vendor/model"],"Servers":["learn"],"Skills":[{"Repo":"org/repo","Slug":"sample","Commit":"0123456789012345678901234567890123456789"}]}'
+        [IO.File]::WriteAllText($sourceFile,($sampleProfile+[Environment]::NewLine))
+        (Invoke-SwTestCommand -Words 'workspace','show','--file',$sourceFile).exitCode | Should -Be 0
+        foreach ($text in @(
+            $sampleProfile.Replace('"learn"','"learn","learn"')
+            $sampleProfile.Replace('"vendor/model"','{}')
+            $sampleProfile.Replace('"sample"','"nul"')
+            $sampleProfile.Replace('"sample"','"sample","Slug":"other"')
+            $sampleProfile.Replace('"org/repo"','"../repo"')
+            $sampleProfile.Replace('"Commit":','"unknown":"field","Commit":')
+            $sampleProfile.Replace('0123456789','x')
+            $sampleProfile.Replace('"Schema":1','"Schema":1,"Schema":1')
+        )) {
+            [IO.File]::WriteAllText($sourceFile,$text)
+            (Invoke-SwTestCommand -Words 'workspace','show','--file',$sourceFile).exitCode | Should -Be 2
+        }
+    }
     It 'rejects malformed profiles and embedded commands' {
         foreach ($json in '[]','{"Schema":1,"Tools":[],"Models":[],"Servers":[],"Skills":[],"Command":"unexpected"}',
             '{"Schema":1,"Tools":["codex-cli","codex-cli"],"Models":[],"Servers":[],"Skills":[]}') {

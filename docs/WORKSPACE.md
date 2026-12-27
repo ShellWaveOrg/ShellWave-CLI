@@ -29,6 +29,8 @@ Use `shellwave workspace export --agent claude` to include a preferred Desktop c
 
 On import, `workspace show` displays the selected client as `data.preferredAgent`. To use that client, inspect the profile and preview the launch with `shellwave workspace start preferred --file .\selection.json --what-if`. Remove `--what-if` to start it. The CLI requires an explicit file and verifies that the preferred client is listed in Tools. This does not change the default for other projects.
 
+Use one JSON object with unique property names. A repeated field such as `Tools`, even if spelled with a JSON escape, stops the command with exit code 2. Comments and trailing commas are invalid. ShellWave checks the structure of model, server and skill references without fetching them or looking them up in a catalog.
+
 Desktop owns its models, servers, skills, approvals and private preferences database. The CLI displays additional tool IDs in `data.otherTools` and ignores other resources. Keep the original profile for those settings. Exports omit credentials, paths, session handles and transcripts. Older Desktop builds may lack some tool IDs.
 
 ## Check this computer

@@ -3,8 +3,8 @@
 function Read-SwTeamTemplate {
     param([string]$Path,[string]$Directory)
     $json = Read-SwTextFile -Path $Path -Base $Directory -Limit 64KB
-    try { $spec = ConvertFrom-Json -InputObject $json -ErrorAction Stop }
-    catch { throw '2: Expected a JSON workflow. See docs/TEAMS.md.' }
+    try { $spec = ConvertFrom-SwDocumentJson -Text $json -MaxDepth 4 }
+    catch { throw '2: Expected a JSON workflow with unique property names. See docs/TEAMS.md.' }
     if ($spec.tasks -isnot [array] -or $spec.tasks.Count -notin (1..12) -or
         @($spec.PSObject.Properties.Name | Where-Object { $_ -ne 'tasks' }).Count) {
         throw '2: Supply a workflow with a tasks array of 1 to 12 entries.'
