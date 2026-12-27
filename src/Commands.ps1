@@ -61,9 +61,9 @@ function Get-SwCommandSpec {
                 usage=,@('usage [--days N]','Add up time and tokens reported by each agent')
             }
             'setup' = @{
-                words=2; options=@()
+                words=3; options=@()
                 run='Invoke-SwSetupCommand'; format='Format-SwSetupSummary'
-                usage=,@('setup [AGENT [loopback]]','Discover installed agents and check the next setup step')
+                usage=,@('setup [AGENT [loopback [PORT]]]','Discover installed agents and check the next setup step')
             }
             'team' = @{
                 words='text'; answer=$true; options='Agents','Cwd','Timeout','Edit','Staged','Base','TextOnly'

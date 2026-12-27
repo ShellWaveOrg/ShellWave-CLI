@@ -73,7 +73,7 @@ The [version 1 result schema](result.schema.json) fixes field names and types fo
 
 | Command | Data on success |
 | --- | --- |
-| setup | agents, available, selected, installed, next, herdr, loopback |
+| setup | agents, available, selected, installed, next, herdr, loopback and optional loopbackPort (integer when a probe is requested) |
 | team | id, status, action, access, tasks, consensus for planned or executed teams. An empty review reports status empty. |
 | tasks | teams for lists, one snapshot for an ID or a removal notice. Retry returns a new team. |
 | analytics | action plus report totals, search results, export records or budget state. Unreported costs remain null. |

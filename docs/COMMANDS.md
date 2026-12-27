@@ -6,7 +6,7 @@ Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to r
 
 | Command | Behavior |
 | --- | --- |
-| `setup [AGENT [loopback]]` | [Discover agents](QUICKSTART.md) or press **w** on Dashboard for the wizard. Only OpenCode accepts loopback. |
+| `setup [AGENT [loopback [PORT]]]` | [Discover agents](QUICKSTART.md) or press **w** on Dashboard for the wizard. Only OpenCode accepts loopback. |
 | `team run TEXT`, `team review`, `team workflow FILE` | [Delegate work](TEAMS.md), review a diff or run a trusted task graph. Preview with `--what-if`. |
 | `tasks list`, `watch [ID]`, `cancel ID`, `retry ID` | Monitor a team from another terminal. Retrying starts a new run. |
 | `analytics report`, `search TEXT`, `export`, `budget` | [Compare local usage and manage spending](ANALYTICS.md). |

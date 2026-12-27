@@ -492,7 +492,7 @@ function Get-SwRunFailure {
         return "$label is not signed in. Run shellwave auth login $Agent."
     }
     if ($Agent -eq 'opencode' -and $Text -match 'ECONNREFUSED|connection refused') {
-        return 'OpenCode reported a refused connection. Check the selected model and provider URL. For a local endpoint, check that its server or tunnel is running.'
+        return 'OpenCode reported a refused connection. Check the selected model and provider URL. For a local endpoint, check that its server or tunnel is running. Test it with shellwave setup opencode loopback PORT.'
     }
     if ($Text -match '(?i)ENOTFOUND|ECONN|network|connection (refused|reset|error)|could not resolve|dns') {
         return "$label could not reach its service. Check your connection, then try again."

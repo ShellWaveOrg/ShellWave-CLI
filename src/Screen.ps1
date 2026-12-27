@@ -906,7 +906,7 @@ function Format-SwSetupView {
             "You can also set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to the full executable path.",
             "Verify discovery with shellwave setup $($agent.agent).")
     }
-    if ($agent.agent -eq 'opencode') { $notes += 'For a model on 127.0.0.1:8000, run shellwave setup opencode loopback.' }
+    if ($agent.agent -eq 'opencode') { $notes += 'Local model? Run shellwave setup opencode loopback [PORT].' }
     $body = @(Format-SwNoticeCard -Title @($title,'heading') -Status @('2 of 2','accent') -Text $notes @page)
     return @{ Body=$body; Hints=($hints + @('Backspace','Back','f','Refresh','Esc','Close','q','Quit')) }
 }

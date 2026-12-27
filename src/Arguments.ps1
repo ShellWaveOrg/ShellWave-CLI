@@ -115,7 +115,10 @@
             $command = $word.ToLowerInvariant()
             $spec = Get-SwCommandSpec -Name $command
         } else {
-            if ($operands.Count -ge 3 -and !$freeText) { throw '2: Too many arguments.' }
+            if ($operands.Count -ge 3 -and !$freeText) {
+                if ($command -eq 'setup') { throw "2: Expected $($spec.usage[0][0])." }
+                throw '2: Too many arguments.'
+            }
             $operands += $word
         }
     }

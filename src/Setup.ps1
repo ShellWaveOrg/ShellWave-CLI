@@ -1,10 +1,11 @@
 ﻿# Read-only onboarding. Discovery never runs an agent or inspects its credentials.
 function Test-SwSetupLoopback {
+    param([ValidateRange(1,65535)][int]$Port=8000)
     $client = [Net.Sockets.TcpClient]::new()
     $handle = $null
     try {
         # A single explicit local endpoint. Do not follow redirects or use a proxy.
-        $connection = $client.BeginConnect([Net.IPAddress]::Loopback,8000,$null,$null)
+        $connection = $client.BeginConnect([Net.IPAddress]::Loopback,$Port,$null,$null)
         $handle = $connection.AsyncWaitHandle
         if (!$handle.WaitOne(1000)) { return $false }
         $client.EndConnect($connection)
@@ -44,9 +45,18 @@ function Get-SwSetupPlan {
 function Invoke-SwSetupCommand {
     param([hashtable]$Context)
     $argsList = $Context.Operands
-    if ($argsList.Count -gt 2 -or ($argsList.Count -eq 2 -and
+    if ($argsList.Count -gt 3 -or ($argsList.Count -ge 2 -and
             ($argsList[0] -ne 'opencode' -or $argsList[1] -ne 'loopback'))) {
-        throw '2: Use shellwave setup [agent] or shellwave setup opencode loopback.'
+        throw '2: Use shellwave setup [agent] or shellwave setup opencode loopback [PORT].'
+    }
+    $port = 8000
+    $retry = 'shellwave setup opencode loopback'
+    if ($argsList.Count -eq 3) {
+        if ($argsList[2] -cnotmatch '\A[1-9][0-9]{0,4}\z' -or [int]$argsList[2] -gt 65535) {
+            throw '2: Specify one local TCP port from 1 to 65535.'
+        }
+        $port = [int]$argsList[2]
+        $retry += " $port"
     }
     $inventory = Invoke-SwAuth -Context @{ Operands=@('list'); Options=@{ DeviceAuth=$false } }
     $agents = $inventory.data.agents
@@ -60,16 +70,17 @@ function Invoke-SwSetupCommand {
     $message = $inventory.message
     if ($name -and !$data.installed) { $code = 3 }
     if (!$data.available.Count) { $message += ' Supported: ' + (($agents | ForEach-Object agent) -join ', ') + '.' }
-    if ($argsList.Count -eq 2) {
-        if ($Context.Options.WhatIf) { $message += ' Would check TCP on 127.0.0.1:8000.' }
-        elseif (Test-SwSetupLoopback) {
+    if ($argsList.Count -ge 2) {
+        $data.loopbackPort = $port
+        if ($Context.Options.WhatIf) { $message += " Would check TCP on 127.0.0.1:$port." }
+        elseif (Test-SwSetupLoopback -Port $port) {
             $data.loopback = 'reachable'
-            $message += ' TCP 127.0.0.1:8000 accepted a connection. Model access remains unverified.'
+            $message += " TCP 127.0.0.1:$port accepted a connection. Model access remains unverified."
         } else {
             $code = 3
             $data.loopback = 'unreachable'
-            $message += ' TCP 127.0.0.1:8000 unavailable. Check the local tunnel or model server.'
-            if ($data.installed) { $data.next = @('shellwave setup opencode loopback') }
+            $message += " TCP 127.0.0.1:$port unavailable. Check the local tunnel or model server."
+            if ($data.installed) { $data.next = @($retry) }
         }
     }
     $message += ' Next: ' + ($data.next -join ' then ')

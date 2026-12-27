@@ -86,6 +86,39 @@ Describe 'Guided setup' {
         $failed.data.loopback | Should -Be 'unreachable'
         $failed.message | Should -Match 'Check the local tunnel'
     }
+    It 'rejects malformed ports before opening a connection' {
+        Mock Test-SwSetupLoopback { throw 'unexpected connection' }
+        foreach ($value in '0','65536','1.5','+443','1e3','host:80','80/','01','9999999999999') {
+            $ctx.Operands = @('opencode','loopback',$value)
+            { Invoke-SwSetupCommand $ctx } | Should -Throw '2:*'
+        }
+        Should -Invoke Test-SwSetupLoopback -Times 0
+    }
+    It 'probes exactly the requested local port without sending application bytes' {
+        Mock Resolve-SwAgent { 'C:\sample\opencode.exe' }
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        try {
+            $listener.Start()
+            $port = $listener.LocalEndpoint.Port
+            $ctx.Operands = @('opencode','loopback',[string]$port)
+            $ctx.Options.WhatIf = $true
+            (Invoke-SwSetupCommand $ctx).data.loopbackPort | Should -Be $port
+            $listener.Pending() | Should -BeFalse
+            $ctx.Options.WhatIf = $false
+            $result = Invoke-SwSetupCommand $ctx
+            $result.data.loopback | Should -Be reachable
+            $result.data.loopbackPort | Should -Be $port
+            $listener.Pending() | Should -BeTrue
+            $peer = $listener.AcceptTcpClient()
+            try {
+                $peer.ReceiveTimeout = 2000
+                $peer.GetStream().ReadByte() | Should -Be -1
+            } finally { $peer.Close() }
+        } finally { $listener.Stop() }
+        Mock Test-SwSetupLoopback { $false }
+        $failed = Invoke-SwSetupCommand $ctx
+        $failed.data.next[0] | Should -Be "shellwave setup opencode loopback $port"
+    }
     It 'guides the first session without logging in or starting an agent' {
         (Format-SwTuiFrame $state $ctx 80 24) | Should -Match 'guided setup'
         Send-SetupKey W w

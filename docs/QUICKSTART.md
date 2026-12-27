@@ -40,12 +40,13 @@ shellwave auth status codex
 
 ## OpenCode with a local model
 
-If your OpenCode provider uses a server or tunnel at `127.0.0.1:8000`, check it explicitly.
+For a server or tunnel on 127.0.0.1, specify its local TCP port. The default is 8000. The second example checks port 11434.
 
 ```powershell
 shellwave setup opencode loopback --json
+shellwave setup opencode loopback 11434 --json
 ```
 
-This tests a TCP connection for up to one second. It sends no credentials or model requests. The value of `data.loopback` is `reachable`, `unreachable` or `not-checked` (including `--what-if`). Exit code 3 means the endpoint was unreachable or the OpenCode executable was missing. Check the server or tunnel and retry. For another provider or address, omit `loopback`. A reachable socket alone cannot confirm the selected model works.
+Use a decimal port from 1 through 65535. The requested port appears in `data.loopbackPort`. This tests a TCP connection for up to one second. It sends no credentials or model requests. The value of `data.loopback` is `reachable`, `unreachable` or `not-checked` (including `--what-if`). Exit code 3 means the endpoint was unreachable or the OpenCode executable was missing. Check the server or tunnel and retry. For another provider or address, omit `loopback`. A reachable socket alone cannot confirm the selected model works.
 
 See [commands](COMMANDS.md) for additional workflows.
