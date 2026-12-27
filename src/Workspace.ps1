@@ -43,6 +43,25 @@ function Read-SwWorkspaceSelection {
     } catch { throw '2: Expected a ShellWave Desktop schema 1 workspace profile. See shellwave help workspace.' }
 }
 
+function Get-SwWorkspaceTeam {
+    param([string]$Path,[string]$Directory)
+    $selection = Read-SwWorkspaceSelection -Path $Path -Directory $Directory
+    $map = Get-SwWorkspaceMap
+    $agents = @{}
+    foreach ($name in $map.Keys) { $agents[$map[$name]] = $name }
+    $names = @(foreach ($tool in $selection.tools) {
+        if (!$agents.ContainsKey($tool)) { continue }
+        $name = $agents[$tool]
+        if ($name -notin $script:SwRunAgents) {
+            throw "2: $name supports sessions only. Choose a team with --agents or remove it from the profile."
+        }
+        $name
+    })
+    # An empty selection would otherwise dispatch to every installed agent.
+    if ($names.Count -lt 2) { throw '2: Choose a workspace with at least two of Claude Code, Codex, Grok and OpenCode.' }
+    return $names
+}
+
 function Invoke-SwWorkspaceCommand {
     param($Context)
     $words = $Context.Operands

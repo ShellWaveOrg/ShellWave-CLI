@@ -46,7 +46,11 @@ try {
         $workspace = Read-SwSample -Words workspace,show
         $workspace.data.agents[0].available = 'yes'
         Assert-SwInvalidSample $workspace
-        $null = Read-SwSample -Words 'workspace','export','--agent','claude'
+        $profileResult = Read-SwSample -Words 'workspace','export','--agent','claude'
+        $profileResult.data.Tools = @('codex-cli','claude-code')
+        [IO.File]::WriteAllText("$dir\saved team.json",(ConvertTo-Json $profileResult.data -Depth 5))
+        $plan = Read-SwSample -Words 'team','run','fixture','--workspace','saved team.json','--text-only','--what-if'
+        if (($plan.data.tasks.agent -join ',') -cne 'codex,claude') { throw 'Unexpected workspace recipients.' }
         $connect = Read-SwSample -Words connect,status
         $connect.data.total = -1
         Assert-SwInvalidSample $connect

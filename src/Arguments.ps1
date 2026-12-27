@@ -34,6 +34,7 @@
         '--agent' = 'Agent'
         '--agents' = 'Agents'
         '--file' = 'File'
+        '--workspace' = 'Workspace'
         '--prompt' = 'Prompt'
         '--timeout' = 'Timeout'
         '--base' = 'Base'
@@ -106,7 +107,7 @@
                     }
                     $value = ConvertTo-SwOptionValue -Key Agents -Value "$list,$value"
                 }
-                { $_ -in 'Agent','File','Prompt','Timeout','Base','Worktree','Days','Lines' } { $value = ConvertTo-SwOptionValue -Key $key -Value $value }
+                { $_ -in 'Agent','File','Workspace','Prompt','Timeout','Base','Worktree','Days','Lines' } { $value = ConvertTo-SwOptionValue -Key $key -Value $value }
             }
             $options[$key] = $value
         } elseif ($word.StartsWith('-')) {
@@ -130,7 +131,7 @@
         return @{ Command = $command; Operands = $operands; Options = $options }
     }
     if ($options.All -and ($command -ne 'help' -or $operands.Count)) { throw '2: Use --all with shellwave help only.' }
-    foreach ($key in 'Agent','Agents','File','Prompt','Timeout','Base','Days','Lines','Edit','TextOnly','Staged','Notify','NoInput','Worktree') {
+    foreach ($key in 'Agent','Agents','File','Workspace','Prompt','Timeout','Base','Days','Lines','Edit','TextOnly','Staged','Notify','NoInput','Worktree') {
         if (!$options.ContainsKey($key)) { continue }
         if ($command -eq 'session' -and $key -eq 'Worktree') {
             if ($operands[0] -eq 'start') { continue }

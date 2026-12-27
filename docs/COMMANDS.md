@@ -7,7 +7,7 @@ Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to r
 | Command | Behavior |
 | --- | --- |
 | `setup [AGENT [loopback [PORT]]]` | [Discover agents](QUICKSTART.md) or press **w** on Dashboard for the wizard. Only OpenCode accepts loopback. |
-| `team run TEXT`, `team review`, `team workflow FILE` | [Delegate work](TEAMS.md), review a diff or run a trusted task graph. Preview with `--what-if`. |
+| `team run TEXT`, `team review`, `team workflow FILE` | [Delegate work](TEAMS.md), review a diff or run a trusted task graph. Run and review accept `--workspace PATH` to reuse a Desktop team. Preview with `--what-if`. |
 | `tasks list`, `watch [ID or all]`, `cancel ID`, `retry ID` | Monitor one team or all active teams from another terminal. Retrying starts a new run. |
 | `analytics report`, `team ID`, `search TEXT`, `export`, `budget` | [Compare local usage and manage spending](ANALYTICS.md). |
 | `workspace show`, `export`, `active`, `start AGENT` | [Use a Desktop profile](WORKSPACE.md) or transfer agent selections. |

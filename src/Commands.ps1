@@ -66,9 +66,9 @@ function Get-SwCommandSpec {
                 usage=,@('setup [AGENT [loopback [PORT]]]','Discover installed agents and check the next setup step')
             }
             'team' = @{
-                words='text'; answer=$true; options='Agents','Cwd','Timeout','Edit','Staged','Base','TextOnly'
+                words='text'; answer=$true; options='Agents','Workspace','Cwd','Timeout','Edit','Staged','Base','TextOnly'
                 run='Invoke-SwTeamCommand'; format='Format-SwTeamSummary'
-                usage=,@('team run TEXT | review | workflow FILE [TEXT]','Run agents in parallel or follow a saved workflow')
+                usage=,@('team run TEXT | review | workflow FILE [TEXT]','Choose --agents LIST or --workspace PATH for run and review')
             }
             'tasks' = @{
                 words='text'; answer=$true; options='Timeout','File','Edit'
@@ -109,7 +109,7 @@ function Get-SwCommandSpec {
 function Get-SwOptionWord {
     # Option key to command-line word. Values are marked so completion can stop there.
     [ordered]@{
-        Agent='--agent'; Agents='--agents'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; TextOnly='--text-only'; Timeout='--timeout'
+        Agent='--agent'; Agents='--agents'; Workspace='--workspace'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; TextOnly='--text-only'; Timeout='--timeout'
         NoInput='--no-input'; Base='--base'; Staged='--staged'; Worktree='--worktree'; Days='--days'; Lines='--lines'; Notify='--notify'
         Managed='--managed'; Yes='--yes'; Json='--json'; Quiet='--quiet'; NoColor='--no-color'; Ascii='--ascii'; LogLevel='--log-level'; WhatIf='--what-if'
     }
@@ -135,7 +135,7 @@ function ConvertTo-SwOptionValue {
             }
             return $Value
         }
-        'File' {
+        { $_ -in 'File','Workspace' } {
             if ($Value -match '[\x00-\x1f"<>|?*]') { throw '2: Choose an existing text file.' }
             return $Value
         }

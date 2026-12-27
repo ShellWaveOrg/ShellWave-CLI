@@ -120,6 +120,34 @@
         $retry.data.id | Should -Not -Be $r.data.id
     }
 
+    It 'reuses Desktop tools in order and retries with the original recipients after the profile changes' {
+        $file = "$work\my team.json"
+        $json = '{"Schema":1,"Tools":["codex-cli","git","claude-code"],"Models":["PRIVATE_MODEL"],"Servers":[],"Skills":[],"Client":"Claude Code"}'
+        [IO.File]::WriteAllText($file,$json)
+        $env:SWFAKE_MODE_CLAUDE = 'auth'
+        $r = Invoke-SwTestCommand -Words 'team','run','question','--workspace','my team.json','--text-only'
+        $r.exitCode | Should -Be 4
+        ($r.data.tasks.agent -join ',') | Should -Be 'codex,claude'
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\codex.prompt.txt") | Should -Not -Match 'PRIVATE_MODEL|claude-code'
+        [IO.File]::WriteAllText($file,'{}')
+        $env:SWFAKE_MODE_CLAUDE = $null
+        $retry = Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id,'new task'
+        $retry.exitCode | Should -Be 0
+        ($retry.data.tasks.agent -join ',') | Should -Be 'codex,claude'
+    }
+
+    It 'never falls back to discovery for invalid or conflicting workspace selections' {
+        $file = "$work\selection.json"
+        foreach ($ids in '','"git"','"codex-cli"','"codex-cli","codex-cli"','"codex-cli","claude-code","hermes"') {
+            [IO.File]::WriteAllText($file,('{"Schema":1,"Tools":['+$ids+'],"Models":[],"Servers":[],"Skills":[]}'))
+            (Invoke-SwTestCommand -Words 'team','run','test','--text-only','--workspace',$file).exitCode | Should -Be 2
+        }
+        (Invoke-SwTestCommand -Words 'team','review','--agents','claude,codex','--workspace',$file).exitCode | Should -Be 2
+        (Invoke-SwTestCommand -Words 'team','workflow',$template,'--workspace',$file,'--text-only').exitCode | Should -Be 2
+        (Invoke-SwTestCommand -Words 'version','--workspace',$file).exitCode | Should -Be 2
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
     It 'requires the user to provide the question again for a failed team run' {
         $env:SWFAKE_MODE_CLAUDE = 'auth'
         $r = Invoke-SwTestCommand -Words 'team','run','test','--agents','claude,codex','--text-only'
@@ -141,6 +169,11 @@
         [IO.File]::WriteAllText("$project\readme.md","revision 2")
         [IO.File]::WriteAllText("$project\.env","PRIVATE_SECRET")
         $env:SWFAKE_TEXT = "No issues." + [char]10 + 'PASS'
+        [IO.File]::WriteAllText("$work\review.json",'{"Schema":1,"Tools":["codex-cli","claude-code"],"Models":[],"Servers":[],"Skills":[]}')
+        $plan = Invoke-SwTestCommand -Words 'team','review','--cwd',$project,'--workspace','..\review.json','--what-if'
+        $plan.exitCode | Should -Be 0
+        ($plan.data.tasks.agent -join ',') | Should -Be 'codex,claude'
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
         $r = Invoke-SwTestCommand -Directory $project -Words 'team','review','--agents','claude,codex'
         $r.exitCode | Should -Be 0
         $r.data.consensus | Should -Be PASS

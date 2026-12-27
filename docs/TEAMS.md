@@ -9,7 +9,24 @@ shellwave team run "Draft a fix for the failing parser" --agents claude,codex --
 shellwave team run "Explain git rebase" --agents claude,codex --text-only
 ```
 
-Without `--agents`, run and review use all installed supported agents and require at least two. The foreground command owns the child processes. Keep its terminal open. Use another terminal to watch or cancel. A preview reads local metadata and resolves agent paths without starting agents, saving tasks or creating worktrees.
+Without `--agents` or `--workspace`, run and review use all installed supported agents and require at least two. The foreground command owns the child processes. Keep its terminal open. Use another terminal to watch or cancel. A preview reads local metadata and resolves agent paths without starting agents, saving tasks or creating worktrees.
+
+## Reuse a team
+
+Save a trusted [Desktop workspace profile](WORKSPACE.md) once, then use it with different questions and reviews. For example, save this as `reviewers.json` outside the repository.
+
+```json
+{"Schema":1,"Tools":["codex-cli","claude-code"],"Models":[],"Servers":[],"Skills":[]}
+```
+
+```powershell
+shellwave team run "Audit the error paths" --workspace ..\reviewers.json --what-if
+shellwave team review --staged --workspace ..\reviewers.json --what-if
+```
+
+Check the recipients before removing `--what-if`. Relative paths start at `--cwd` or the current folder. Team commands only read a profile when you name it explicitly. Choose either `--workspace` or `--agents`. Workflows specify their own agents.
+
+ShellWave takes two to four installed agents from `Tools` in profile order. Hermes and Goose support sessions only and cause an error. Unrecognized tool IDs are ignored. An invalid or undersized selection stops the run. The profile reader never adds client preferences, models, servers or skills to prompts. Files in a Git diff or committed worktree may still be visible to agents. Retrying a run or review uses the recorded agents even if the profile changes.
 
 ## Isolation and review
 

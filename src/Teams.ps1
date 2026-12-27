@@ -215,6 +215,9 @@ function Invoke-SwTeamCommand {
     $words = @($Context.Operands)
     if ($words[0] -notin 'run','review','workflow') { throw '2: Use team run TEXT, team review or team workflow FILE [TEXT].' }
     $action = $words[0].ToLowerInvariant()
+    if ($options.Workspace -and ($options.Agents -or $action -eq 'workflow')) {
+        throw '2: Use --workspace instead of --agents with team run or team review only.'
+    }
     if (($options.Base -or $options.Staged) -and $action -ne 'review') { throw '2: Use --base or --staged only with team review.' }
     $directory = Get-SwSessionDirectory $options.Cwd $Context.StartDirectory
     $access = 'read'
@@ -227,6 +230,10 @@ function Invoke-SwTeamCommand {
         $definitions = @(Read-SwTeamTemplate -Path $words[1] -Directory $Context.StartDirectory)
         $brief = ($words | Select-Object -Skip 2) -join ' '
     } else {
+        $names = $options.Agents
+        if ($options.Workspace) {
+            $names = @(Get-SwWorkspaceTeam -Path $options.Workspace -Directory $directory)
+        }
         $brief = ($words | Select-Object -Skip 1) -join ' '
         if ($action -eq 'review') {
             if ($words.Count -ne 1 -or $options.Edit -or ($options.Staged -and $options.Base)) {
@@ -245,7 +252,7 @@ function Invoke-SwTeamCommand {
             $access = 'text'
             $brief = Join-SwPrompt -Instruction 'Independently review the supplied Git changes for defects. Use only this text. Report evidence, severity and fixes. On the last line write exactly PASS or CHANGES_REQUIRED.' -Material (Get-SwChangeMaterial $set) -Name changes
         } elseif (!$brief.Trim()) { throw '2: Supply the task after team run.' }
-        $members = @(Select-SwCompareAgent -Name $options.Agents)
+        $members = @(Select-SwCompareAgent -Name $names)
         $definitions = @(foreach ($member in $members) {
             [pscustomobject]@{id=$member.agent;agent=$member.agent;needs=@();prompt=''}
         })

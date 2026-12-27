@@ -12,6 +12,8 @@ shellwave workspace start codex --file .\selection.json
 
 The default file location is a CLI convention. Without a profile, `show` discovers all six supported agents. `start` requires a profile and runs only the explicitly named agent through the normal session launcher. A profile never launches programs on discovery. Use `--cwd` to select another project. Relative file names resolve against that folder. Linked files require explicit selection.
 
+To reuse a selection across tasks, preview `shellwave team run "Check the tests" --workspace .\selection.json --what-if` or `shellwave team review --workspace .\selection.json --what-if`. See [team selection rules](TEAMS.md#reuse-a-team) for supported tools and retries.
+
 To send the detected selection to Desktop, run `shellwave workspace export` and copy its JSON to **Paste profile** in Desktop. To send just the tools behind live CLI sessions, use `shellwave workspace active`. Either command returns exit 3 when there is no selection. Use the plain output for Desktop. With `--json` the profile is inside the CLI result's `data` field.
 
 | CLI agent | Desktop tool |
