@@ -1,0 +1,51 @@
+# Your first session
+
+The setup wizard and the `setup` command require this development checkout. The published 0.5.0 preview already supports `auth list` and `session start`.
+
+## Try it without an account
+
+From the repository root in Windows PowerShell 5.1 or PowerShell 7.4, run the following command.
+
+```powershell
+.\docs\demo.ps1
+```
+
+This prints three dashboard frames with sample data. Add `-Step Home`, `-Step Choose` or `-Step Access` to see just one. It never probes your installed agents, logs in or sends a prompt. The captures below use the same renderer at 92 columns with sample data and the version hidden.
+
+![Dashboard with a sample project and one installed agent](demo-home.png)
+
+## Set up your own agent
+
+1. Open a terminal in a project you trust. From a checkout, run `.\shellwave.cmd`. After installing this build on PATH, run `shellwave` in the project folder.
+2. On Dashboard, wait for **w Setup**. Press **w**, select an agent with the arrow keys and press **Enter**. ShellWave checks for supported executables. Installed does not establish sign-in or model access.
+3. If an agent is missing, install its Windows CLI from the publisher. Press **f** to refresh the dashboard. Reopen your terminal if PATH changed. For a custom installation, see [executable discovery](SESSIONS.md).
+4. With an installed agent selected, press **Enter** again to open Sessions. Press **d** to verify or change the project folder, **s** to check access and **l** to sign in if needed. Press **n** to start a session, then review the confirmation. Agents can read files, use network services and incur charges. See [privacy and agent access](PRIVACY.md).
+5. Press **Esc** to leave setup, **Backspace** to go back one step, or **q** to quit. Setup is always available from Dashboard. No wizard choices are saved to a profile.
+
+![Setup showing detected and missing agents](demo-setup.png)
+
+## If a different command opens
+
+Run `Get-Command shellwave -All` in PowerShell or `where.exe shellwave` in cmd. Multiple installations, Scoop shims or the separate Desktop command-line executable can take precedence. Check `shellwave.cmd version` and use the full path to the desired launcher if needed. The standard per-user script install lives in `%LOCALAPPDATA%\Programs\ShellWaveCLI`.
+
+## From a script
+
+```powershell
+shellwave setup
+shellwave setup codex --json
+shellwave auth status codex
+```
+
+`setup` returns exit code 0 for a successful inventory, including an empty inventory. Naming a missing agent returns 3. Unknown agents and unsupported arguments return 2. The JSON data includes `agents`, `available`, `selected`, `installed`, `herdr`, `next` and `loopback`. The selection defaults to an installed `SHELLWAVE_DEFAULT_AGENT`, then the first installed agent. Setups without Herdr use the foreground terminal.
+
+## OpenCode with a local model
+
+If your OpenCode provider uses a server or tunnel at `127.0.0.1:8000`, check it explicitly.
+
+```powershell
+shellwave setup opencode loopback --json
+```
+
+This tests a TCP connection for up to one second. It sends no credentials or model requests. The value of `data.loopback` is `reachable`, `unreachable` or `not-checked` (including `--what-if`). Exit code 3 means the endpoint was unreachable or the OpenCode executable was missing. Check the server or tunnel and retry. For another provider or address, omit `loopback`. A reachable socket alone cannot confirm the selected model works.
+
+See [commands](COMMANDS.md) for additional workflows.

@@ -129,7 +129,7 @@ function Write-SwLog {
             operation=@('Find','GetInstalled','Install','Upgrade','Uninstall')
             name=@('desktop','connect')
                 command=@('install','update','uninstall','status','stats','doctor','version','help','export','apply','config','self-update','tui','session','auth') +
-                    @('ask','explain','compare','review','commit-message','prompt','worktree','context','history','usage','shell-init')
+                    @('ask','explain','compare','review','commit-message','prompt','worktree','context','history','usage','shell-init','setup','analytics','team','tasks','workspace','connect','policy')
         }
         foreach ($key in $allowed.Keys) {
             if ($Fields[$key] -is [string] -and $Fields[$key] -in $allowed[$key]) { $record[$key]=$Fields[$key] }
@@ -219,8 +219,17 @@ function Invoke-SwCliUpdate {
     }
     $current = [version](Import-PowerShellDataFile -LiteralPath (Join-Path $Context.Root 'ShellWave.psd1') -ErrorAction Stop).ModuleVersion
     $data = @{version=$current.ToString()}
-    $url = $env:SHELLWAVE_CLI_URL -as [uri]
-    $pin = $env:SHELLWAVE_CLI_SHA256
+    $policy = Get-SwMachinePolicy
+    if ($Context.Options.Managed -and !$policy.UpdateUrl) {
+        throw '3: Managed updates require an approved URL, SHA-256 and publisher in machine policy.'
+    }
+    if ($policy.UpdateUrl) {
+        $url = $policy.UpdateUrl -as [uri]
+        $pin = $policy.UpdateSha256
+    } else {
+        $url = $env:SHELLWAVE_CLI_URL -as [uri]
+        $pin = $env:SHELLWAVE_CLI_SHA256
+    }
     if (!$url -or !$url.IsAbsoluteUri -or $url.Scheme -ne 'https' -or $url.UserInfo -or $pin -notmatch '\A[a-f0-9]{64}\z') {
         throw '3: Set SHELLWAVE_CLI_URL to an HTTPS release ZIP and SHELLWAVE_CLI_SHA256 to its trusted SHA-256.'
     }
@@ -250,6 +259,8 @@ function Invoke-SwCliUpdate {
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256 -ErrorAction Stop).Hash -ne $pin) { throw 'Mismatch.' }
         $stage = 'archive validation'
         Expand-SwCliRelease -Archive $archive -Destination $source
+        $stage = 'publisher verification'
+        Assert-SwReleaseSigner -Directory $source -Thumbprint $policy.PublisherThumbprint
         $target = [version](Import-PowerShellDataFile -LiteralPath (Join-Path $source 'ShellWave.psd1') -ErrorAction Stop).ModuleVersion
         if ($target -lt $current) {
             return New-SwResult -Command self-update -ExitCode 1 -Message 'Refusing CLI downgrade.' -Data $data

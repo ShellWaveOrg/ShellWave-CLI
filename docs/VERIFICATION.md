@@ -1,3 +1,13 @@
+# 0.8.0 development preview
+
+Local Windows checks on 26 December 2026 used Windows PowerShell 5.1 and PowerShell 7.4.22. Both passed 913 Pester tests with zero skips. Terminal checks covered startup, input, resize, alternate screen exit, the live team observer and the ASCII fallback. Windows PowerShell first output was 212 ms redirected and 304 ms interactively in the final dedicated terminal run. Real Herdr 0.9.5 with simulated agents passed concurrent request deduplication, session replay, independent shutdown, resume and log privacy on both editions.
+
+The independent code review identified six issues. The fixes require the complete managed update pin, apply policy and budget checks to probes, prepare worktrees before polling active agents, disallow linked profiles during auto-discovery, preflight comparison costs and validate remote session projections with an explicit truncation indicator. This review did not certify external services or prove provider isolation.
+
+WiX built and validated an unsigned MSI and checked its payload against the ZIP. Local WinGet validation passed for the draft manifest. The signed release gate rejected an unsigned MSI. The managed scheduler tests used mock tasks and signatures. No signing key or real scheduled task was used.
+
+OpenCode loopback port 8000 did not accept a connection. Remote sessions were exercised with fixtures only. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
+
 # Windows installer verification (unreleased)
 
 Hosted checks on 24 December 2026 of an unsigned MSI built from this source with version number 0.4.1. It is a test build and has not been published. [GitHub Actions run](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/51700077222).

@@ -76,6 +76,8 @@ function Invoke-SwCompare {
         $rows = @($agents | ForEach-Object { Get-SwCompareRow -Agent $_.agent -Status planned })
         return New-SwResult compare 0 "Would ask $names $mode. Nothing was sent." ([pscustomobject]@{status='planned';directory=$directory;access=$access;runs=$rows})
     }
+    Assert-SwRunBudget
+    foreach ($member in $agents) { Assert-SwAgentPolicy $member.agent $access }
     $prompt = Get-SwAskPrompt -Context $Context
     Write-SwRunNotice -Context $Context -Message "Asking $names"
     $rows = @(Invoke-SwCompareRun -Context $Context -Agents $agents -Prompt $prompt -Directory $directory -Access $access)

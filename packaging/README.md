@@ -32,3 +32,7 @@ dotnet tool install wix --version 4.0.6 --tool-path .tools\wix
 5. Build the Windows installer from the signed ZIP with `New-Installer.ps1 -Archive`. Sign the MSI itself, verify its signature, then create its SHA-256 sidecar again, because signing changes the file. Run `verification/Test-Installer.ps1` on the signed MSI on a GitHub Actions runner before publishing it.
 6. After the MSI is public, run `.\build\New-WingetManifest.ps1 -Installer <signed MSI> -InstallerUrl <its release URL>`, then `winget validate --manifest <folder>`. Check the schema version against the current [winget-pkgs](https://github.com/microsoft/winget-pkgs) instructions. Submit the three files only with the publisher's approval.
 7. After publishing a GitHub release, update the [Scoop bucket](https://github.com/ShellWaveOrg/scoop-shellwave#maintain-this-bucket) to the new version and hash, then run its tests.
+
+## Managed publication gate
+
+After external signing and final digest calculation, run `verification/Test-SignedRelease.ps1` with the ZIP, MSI, approved signer thumbprint and independent final SHA-256 values for both artifacts. It checks the payload list, PowerShell signatures, MSI signature, file digests and unsigned shim and license files against the trusted checkout. Keep the WiX file comparison and lifecycle tests in the release process. Run `winget validate --manifest <version folder>` on the manifests regenerated after signing. Passing local validation does not publish the package. See [managed updates](../docs/MANAGED-UPDATES.md).

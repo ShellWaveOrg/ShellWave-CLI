@@ -106,7 +106,14 @@ jobs:
         shell: powershell
         run: ./build/Test-Startup.ps1
   server-core:
-    runs-on: windows-2025
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {check: server-core, os: windows-2025, image: ltsc2025}
+          - {check: server-core-2022, os: windows-2022, image: ltsc2022}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,4 +142,4 @@ jobs:
           $null = New-Item .tools -ItemType Directory -Force
           Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.22/PowerShell-7.4.22-win-x64.zip -OutFile .tools/pwsh.zip
           $zip = ./build/New-Package.ps1
-          ./verification/Test-ServerCore.ps1 -Archive $zip.FullName
+          ./verification/Test-ServerCore.ps1 -Archive $zip.FullName -ImageTag ${{ matrix.image }}

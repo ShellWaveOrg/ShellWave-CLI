@@ -60,6 +60,41 @@ function Get-SwCommandSpec {
                 run='Invoke-SwUsage'; format='Format-SwUsageSummary'
                 usage=,@('usage [--days N]','Add up time and tokens reported by each agent')
             }
+            'setup' = @{
+                words=2; options=@()
+                run='Invoke-SwSetupCommand'; format='Format-SwSetupSummary'
+                usage=,@('setup [AGENT [loopback]]','Discover installed agents and check the next setup step')
+            }
+            'team' = @{
+                words='text'; answer=$true; options='Agents','Cwd','Timeout','Edit','Staged','Base','TextOnly'
+                run='Invoke-SwTeamCommand'; format='Format-SwTeamSummary'
+                usage=,@('team run TEXT | review | workflow FILE [TEXT]','Run agents in parallel or follow a saved workflow')
+            }
+            'tasks' = @{
+                words='text'; answer=$true; options='Timeout','File','Edit'
+                run='Invoke-SwTasksCommand'; format='Format-SwTasksSummary'
+                usage=,@('tasks [list | watch [ID] | cancel ID | retry ID [TEXT]]','Watch team progress, cancel or retry work')
+            }
+            'analytics' = @{
+                words='text'; options='Agent','Cwd','Days','Yes'
+                run='Invoke-SwAnalyticsCommand'; format='Format-SwAnalyticsSummary'
+                usage=,@('analytics [report | search TEXT | export | budget [USD [PERCENT] | off] --yes]','Compare usage, search history or set a monthly USD limit')
+            }
+            'workspace' = @{
+                words=2; options='Cwd','File'
+                run='Invoke-SwWorkspaceCommand'; format='Format-SwWorkspaceSummary'
+                usage=,@('workspace [show | export | active | start AGENT] [--file PATH]','Read Desktop workspace profiles or export detected agents')
+            }
+            'connect' = @{
+                words=3; options=@('Yes')
+                run='Invoke-SwConnectCommand'; format='Format-SwWorkspaceSummary'
+                usage=,@('connect [status | sessions [HOST] | stop HOST ID --yes]','Check Connect or manage CLI sessions over approved WinRM HTTPS')
+            }
+            'policy' = @{
+                words=0; options=@()
+                run='Invoke-SwPolicyCommand'; format='Format-SwWorkspaceSummary'
+                usage=,@('policy','Show machine restrictions and update requirements')
+            }
             'shell-init' = @{
                 words=0; options=@(); answer=$true
                 run='Invoke-SwShellInit'; format='Format-SwAskSummary'
@@ -76,7 +111,7 @@ function Get-SwOptionWord {
     [ordered]@{
         Agent='--agent'; Agents='--agents'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; TextOnly='--text-only'; Timeout='--timeout'
         NoInput='--no-input'; Base='--base'; Staged='--staged'; Worktree='--worktree'; Days='--days'; Lines='--lines'; Notify='--notify'
-        Yes='--yes'; Json='--json'; Quiet='--quiet'; NoColor='--no-color'; Ascii='--ascii'; LogLevel='--log-level'; WhatIf='--what-if'
+        Managed='--managed'; Yes='--yes'; Json='--json'; Quiet='--quiet'; NoColor='--no-color'; Ascii='--ascii'; LogLevel='--log-level'; WhatIf='--what-if'
     }
 }
 

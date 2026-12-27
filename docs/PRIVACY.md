@@ -22,3 +22,11 @@ Claude Code, Codex, Grok and OpenCode support one-shot requests through their re
 ## Local records
 
 CLI logs and run records live under `%LOCALAPPDATA%\ShellWave\cli`. Run history can include project folders, timestamps, command and agent names, outcome, duration, conversation identifiers, tokens and cost. It omits questions and answers. Use `SHELLWAVE_HISTORY=off` to stop recording and `shellwave history clear --yes` to clear run history. Saved prompts, session notes and external agent records are separate. Shell history and process arguments can expose command-line text. Prefer a file or pipe for arbitrary input. Grok uses a temporary prompt file during execution. Abrupt termination can leave temporary files behind.
+
+## Team, budget and remote data
+
+A team sends each instruction to the selected provider. Workflow dependencies forward upstream answers, potentially across providers. Review sends eligible Git changes to every selected reviewer. Inspect previews and use only trusted workflow files. Worktrees share the Git repository and local credentials. They persist until explicitly removed.
+
+Team snapshots under the CLI's local teams folder include task IDs, provider names, project directories, dependencies, status and timing. They exclude answers and prompts. Disabling history removes finished snapshots on normal exit. Clearing run history leaves team files and any opt-in monthly budget intact. The budget stores aggregate amounts and counts in budget.json until disabled. Analytics exports include project paths.
+
+Workspace exports omit paths and session IDs. Remote monitoring sends a fixed command to an approved Windows host. Stop also sends the session ID. No remote computer is contacted during ordinary setup or local inventory.

@@ -108,6 +108,23 @@ try {
             $terminal.Dispose()
         }
     }
+    # Keep the coordinator lease open while a separate CLI watches a synthetic team.
+    $folder = [IO.Directory]::CreateDirectory("$state\ShellWave\cli\teams")
+    $path = "$($folder.FullName)\abcdef123456.json"
+    $lease = [IO.File]::Open("$path.lock",'CreateNew','Write','None')
+    try {
+        [IO.File]::WriteAllText($path,'{"id":"abcdef123456","action":"run","access":"text","status":"running","tasks":[{"id":"sample","agent":"codex","status":"running"}]}')
+        $watcher = [ShellWave.Verification.TestConsole]::new($Root,$false,$false,$true)
+        try {
+            Wait-SwFrame -Terminal $watcher -Marker 'Team abcdef123456'
+            Wait-SwFrame -Terminal $watcher -Marker 'sample'
+            $watcher.Resize(64,22)
+            Wait-SwFrame -Terminal $watcher -Marker 'Resize to 80x24'
+            $watcher.Send('q')
+            if ($watcher.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel")) { throw 'Watching cancelled the fixture.' }
+            'Team dashboard, resize and observer exit passed'
+        } finally { $watcher.Dispose() }
+    } finally { $lease.Dispose() }
     $env:SHELLWAVE_ASCII = 'true'
     $env:SHELLWAVE_NO_COLOR = 'true'
     $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)

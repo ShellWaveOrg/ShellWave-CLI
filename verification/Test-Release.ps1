@@ -31,11 +31,17 @@ try {
     # Check the distributed command table, bypassing the optimized version path.
     $help = shellwave help --all --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $help.exitCode) { throw 'Packaged help failed.' }
-    foreach ($verb in 'ask','compare','explain','review','commit-message','worktree','history','usage','context','prompt') {
+    foreach ($verb in 'ask','compare','explain','review','commit-message','worktree','history','usage','context','prompt','team','tasks','analytics','setup','workspace','connect','policy') {
         if ($help.data.text -notmatch "shellwave $verb\b") { throw "Missing packaged command: $verb" }
     }
     $topic = shellwave help ask --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $topic.data.text -notmatch '--text-only') { throw 'Packaged Ask help lacks text-only mode.' }
+    foreach ($verb in 'policy','setup','analytics','tasks','workspace','connect') {
+        $reply = shellwave $verb --json --what-if | ConvertFrom-Json
+        if ($LASTEXITCODE -or $reply.schemaVersion -ne 1 -or $reply.command -ne $verb -or $reply.changed) {
+            throw "Packaged contract failed for $verb."
+        }
+    }
     'Packaged assistant commands passed'
     $raw = shellwave export
     if ($LASTEXITCODE) { throw 'Export failed.' }

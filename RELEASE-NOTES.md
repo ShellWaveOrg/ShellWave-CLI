@@ -1,4 +1,16 @@
-# ShellWave CLI 0.5.0 (unsigned release candidate)
+# ShellWave CLI 0.8.0 development preview
+
+This combined preview is available from source. Version 0.5.0 remains the public download.
+
+* Press **w** on Dashboard for onboarding or run `setup` from a script.
+* Delegate work in parallel, request independent reviews and watch task progress. Use `--what-if` before sharing project data.
+* Search retained runs, compare project and agent costs, and set a monthly reported-spend guard.
+* Exchange agent selections with Desktop and inspect the local Connect service. Approved hosts support session listing and stop over WinRM HTTPS.
+* Inspect administrator policy with `policy`. Signed per-user installations can opt into managed updates.
+
+See the [migration notes](docs/ENTERPRISE.md). No new settings, contacts with remote hosts or scheduled tasks are enabled by upgrading alone.
+
+# ShellWave CLI 0.5.0 (unsigned preview)
 
 * OpenCode 2 diagnostics distinguish sign-in problems from unreachable model servers without printing provider logs.
 * Git operations reject inherited repository overrides. Review previews list included paths and diff size. Ask, Compare and Review support `--text-only`.
@@ -19,7 +31,7 @@
 * `help COMMAND` explains one command, and `help --all` prints the complete syntax. A mistyped command suggests the closest one.
 * Press **y** on the Ask page to copy the answer.
 * `shell-init` prints an optional PowerShell script with Tab completion and `explain-last`. ShellWave never edits your profile.
-* Adds a per-user Windows installer (MSI) that upgrades in place and uninstalls from Settings > Apps. It replaces a copy from the PowerShell installer. It is not published yet.
+* Adds a per-user Windows installer (MSI) that upgrades in place and uninstalls from Settings > Apps. It replaces a copy from the PowerShell installer.
 * `shellwave self-update` and `install.ps1` no longer overwrite a copy that the Windows installer manages.
 
 # ShellWave CLI 0.4.1 (unsigned preview)

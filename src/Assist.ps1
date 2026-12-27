@@ -610,6 +610,8 @@ function ConvertTo-SwAnswerText {
 function Start-SwAgentRun {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Callers handle WhatIf before starting an agent.')]
     param([string]$Agent,[string]$Path,[string]$Prompt,[string]$Directory,[ValidateSet('text','read','edit')][string]$Access='read',[int]$TimeoutSeconds=300,[hashtable]$Run=@{})
+    Assert-SwAgentPolicy $Agent $Access
+    Assert-SwRunBudget
     # A caller that may be stopped passes its own Run and cleans it up in finally.
     if ($Access -ne 'text') { Assert-SwGitEnvironment }
     $Run.agent = $Agent

@@ -229,7 +229,8 @@ function Format-SwHomeView {
     }
     $hasSessions = $sessionRows.Count -gt 0
     if (!$hasSessions) {
-        $notes = @('No active sessions.','Choose an agent and press Enter.')
+        $notes = @('No active sessions.','Press w for guided setup.','1  Choose an installed agent.','2  Check access and start a session.')
+        if (!$installed) { $notes = @('No active sessions.','Press w for guided setup.','1  Install an agent CLI.','2  Press f to discover it.') }
         if ($State.Filter) { $notes = @('No matching sessions.') }
         elseif (!$State.SessionsReady) {
             $notes = @('Session list unavailable.')
@@ -267,7 +268,7 @@ function Format-SwHomeView {
         elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $hints += 'Enter','Attach' }
         else { $hints += 'Enter','Open' }
     }
-    return @{ Body=$body; Hints=($hints + @(':','Commands','f','Refresh','/','Filter','Tab','Pages')) }
+    return @{ Body=$body; Hints=($hints + @('w','Setup',':','Commands','f','Refresh','/','Filter','Tab','Pages')) }
 }
 
 function Format-SwSettingRow {
@@ -877,6 +878,39 @@ function Format-SwEditView {
     return @{ Body=$body; Hints=@('Enter','Save','Esc','Cancel') }
 }
 
+function Format-SwSetupView {
+    param($State,$Capabilities,[int]$Width)
+    $wizard = $State.Setup
+    $page = @{ Capabilities=$Capabilities; Width=$Width }
+    if ($wizard.Step -eq 1) {
+        $rows = @(for ($i = 0; $i -lt $State.Agents.Count; $i++) {
+            Format-SwAgentCell -Agent $State.Agents[$i] -Chosen ($i -eq $wizard.Index) @page
+        })
+        $body = @(Format-SwCard -Title @('Welcome to ShellWave','heading') -Status @('1 of 2','accent') -Air -Rows $rows -Footer @('Choose an agent. Discovery checks files only.','dim') @page)
+        return @{ Body=$body; Hints=@('Up/Down','Agent','Enter','Next','Esc','Close','q','Quit') }
+    }
+    $agent = $State.Agents[$wizard.Index]
+    $plan = Get-SwSetupPlan -Agents $State.Agents -Name $agent.agent
+    $title = Get-SwAgentLabel $agent.agent
+    $hints = @()
+    if ($plan.installed) {
+        $notes = @('Open Sessions to finish setup. Nothing starts automatically.',
+            'Press s to check access or l to sign in. Use d to change the folder.',
+            'Press n to start a session. Review the folder before confirming.',
+            'An agent may read project files and use paid services.',
+            'From a terminal:', $plan.next[0], $plan.next[1])
+        $hints = @('Enter','Sessions')
+    } else {
+        $notes = @("Install $title using its official Windows instructions.",
+            'Press f to refresh, or reopen your terminal if PATH changed.',
+            "You can also set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to the full executable path.",
+            "Verify discovery with shellwave setup $($agent.agent).")
+    }
+    if ($agent.agent -eq 'opencode') { $notes += 'For a model on 127.0.0.1:8000, run shellwave setup opencode loopback.' }
+    $body = @(Format-SwNoticeCard -Title @($title,'heading') -Status @('2 of 2','accent') -Text $notes @page)
+    return @{ Body=$body; Hints=($hints + @('Backspace','Back','f','Refresh','Esc','Close','q','Quit')) }
+}
+
 function Format-SwTuiFrame {
     param($State,$Context,[int]$Width,[int]$Height)
     $caps = $Context.Capabilities
@@ -891,8 +925,9 @@ function Format-SwTuiFrame {
     $room = Get-SwTuiRoom -Height $Height
     $top = ($Height - 6 - $room) / 2
     $foot = $Height - 3 - $top
-    $exact = $State.Help -or $State.Edit -or $State.Palette
-    if ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit -Room $room }
+    $exact = $State.Setup -or $State.Help -or $State.Edit -or $State.Palette
+    if ($State.Setup) { $view = Format-SwSetupView -State $State -Capabilities $caps -Width $limit }
+    elseif ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Palette) { $view = Format-SwPaletteView -State $State -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Edit) { $view = Format-SwEditView -State $State -Context $Context -Width $limit }
     elseif ($State.Tab -eq 0) {

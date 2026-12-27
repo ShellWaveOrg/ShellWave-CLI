@@ -1,5 +1,6 @@
 ﻿Describe 'CLI state' {
     BeforeAll {
+        . "$PSScriptRoot\..\src\Enterprise.ps1"
         . "$PSScriptRoot\..\src\State.ps1"
         function New-SwResult {
             [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Pure test result factory.')]

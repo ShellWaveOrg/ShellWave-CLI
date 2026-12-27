@@ -8,3 +8,7 @@
 
 6. Which installed agent versions have passed a live access and protocol check? Simulated agents cannot establish third-party tool isolation.
 7. Which controlled Windows hosts will run the Server Core 2019 and 2022 checks before support is advertised as verified?
+
+8. Will Desktop expose an approved session bridge for the CLI? The shared profile currently carries tool selections only.
+9. Which test domain and approved hosts should validate Kerberos session management? Which Connect API, if any, should replace this optional transport?
+10. Which release service will sign the MSI and PowerShell scripts, supply trusted digests and host the direct ZIP for managed updates?

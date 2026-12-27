@@ -1,0 +1,33 @@
+# Opt-in managed updates
+
+Use this procedure for an existing signed **per-user script installation** that supports `self-update --managed`. The public unsigned 0.5.0 preview is ineligible. Keep MSI installations on their MSI upgrade path. Scoop, machine-wide and portable installations do not use this task.
+
+An administrator configures three string values under `HKLM\SOFTWARE\Policies\ShellWave\CLI` from an independently verified release.
+
+| Value | Required content |
+| --- | --- |
+| `UpdateUrl` | Direct HTTPS ZIP URL without redirects, credentials, query or fragment |
+| `UpdateSha256` | 64 hexadecimal characters for the exact signed ZIP |
+| `PublisherThumbprint` | 40 hexadecimal characters identifying the trusted Authenticode signer |
+
+The approved publisher must be trusted by Windows for non-interactive script execution. Use [release preparation](../packaging/README.md) to prepare signed releases. Advance the policy URL and digest together for each rollout. No automatic feed discovery is involved.
+
+From the verified source checkout, use a **non-elevated** PowerShell session as the intended user. The provisioning script depends on the adjacent source tree and Windows' inbox ScheduledTasks module. Preview reads policy, checks the installed publisher and inspects existing tasks.
+
+```powershell
+.\packaging\Register-ManagedUpdate.ps1 -WhatIf
+.\packaging\Register-ManagedUpdate.ps1
+```
+
+The task is named `ShellWave CLI update <user SID>` in the scheduler root. It runs at local noon with the signed-in user's limited interactive token. Task Scheduler may catch up after a missed start. It stores no credentials. A concurrent invocation is ignored. The action invokes Windows PowerShell with `-NoProfile -NonInteractive -File` and the installed `src\Entry.ps1 self-update --managed --quiet`. Managed mode requires machine policy on every run and ignores environment fallback. Keep the installed directory and the provisioning source protected against tampering. The scheduler runs the installed entry script under the existing Windows execution policy.
+
+Check Last Run Result in Task Scheduler and inspect `%LOCALAPPDATA%\ShellWave\cli\logs`. If creation is denied, ask your administrator about the local task creation policy. Do not elevate this task. Verify a real rollout and rollback on a disposable managed host before wider deployment.
+
+## Stop scheduled updates
+
+```powershell
+.\packaging\Register-ManagedUpdate.ps1 -Unregister -WhatIf
+.\packaging\Register-ManagedUpdate.ps1 -Unregister
+```
+
+Removal works even after the policy or installation has been removed. It leaves the CLI, settings and machine policy in place. A running update may still finish.

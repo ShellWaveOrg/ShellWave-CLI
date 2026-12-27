@@ -14,6 +14,7 @@
         '--whatif' = 'WhatIf'
         '--device-auth' = 'DeviceAuth'
         '--check' = 'Check'
+        '--managed' = 'Managed'
         '--edit' = 'Edit'
         '--text-only' = 'TextOnly'
         '--staged' = 'Staged'
@@ -119,6 +120,7 @@
         }
     }
 
+    if ($options.Managed -and $command -ne 'self-update') { throw '2: Use --managed only with self-update.' }
     if ($spec) {
         if ($duplicateFlag) { throw '2: Duplicate flag.' }
         $operands = @(Assert-SwCommandInput -Command $command -Operands $operands -Options $options)

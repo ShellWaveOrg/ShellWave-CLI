@@ -6,6 +6,13 @@ Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to r
 
 | Command | Behavior |
 | --- | --- |
+| `setup [AGENT [loopback]]` | [Discover agents](QUICKSTART.md) or press **w** on Dashboard for the wizard. Only OpenCode accepts loopback. |
+| `team run TEXT`, `team review`, `team workflow FILE` | [Delegate work](TEAMS.md), review a diff or run a trusted task graph. Preview with `--what-if`. |
+| `tasks list`, `watch [ID]`, `cancel ID`, `retry ID` | Monitor a team from another terminal. Retrying starts a new run. |
+| `analytics report`, `search TEXT`, `export`, `budget` | [Compare local usage and manage spending](ANALYTICS.md). |
+| `workspace show`, `export`, `active`, `start AGENT` | [Use a Desktop profile](WORKSPACE.md) or transfer agent selections. |
+| `connect status`, `sessions [HOST]`, `stop HOST ID --yes` | Check the local Connect service or manage approved WinRM hosts. |
+| `policy`, `self-update --managed` | Read [machine policy](ENTERPRISE.md) or require the signed managed update channel. |
 | `version`, `help [COMMAND]`, `help --all` | Show the CLI version, the list of commands, one command in full or the complete syntax. |
 | `doctor` | Check Windows, shell, console, network, PATH, privileges, providers and components. Review each warning and suggested fix. |
 | `status` | Report installation and health evidence for both MSI families. |

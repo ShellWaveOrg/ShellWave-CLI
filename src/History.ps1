@@ -16,9 +16,11 @@ function Invoke-SwRunFile {
 function Add-SwRunRecord {
     param([string]$Command,$Outcome,[string]$Directory)
     # Never throws. A run that cannot be recorded must not cost the user an answer.
-    if ($env:SHELLWAVE_HISTORY -eq 'off' -or !$Outcome -or !$Command) { return }
+    if (!$Outcome -or !$Command) { return }
     try {
         if (!(Get-SwCommandSpec -Name $Command)) { return }
+        if ([IO.File]::Exists((Get-SwDataPath budget.json))) { Update-SwRunBudget -Outcome $Outcome }
+        if ($env:SHELLWAVE_HISTORY -eq 'off') { return }
         $tokens = $null
         if ($Outcome.tokens) { $tokens = [ordered]@{input=$Outcome.tokens.input;output=$Outcome.tokens.output} }
         $record = [ordered]@{

@@ -1,5 +1,7 @@
 ﻿BeforeAll {
     . "$PSScriptRoot\..\src\Agent.ps1"
+    . "$PSScriptRoot\..\src\Enterprise.ps1"
+    function Assert-SwRunBudget {}
     . "$PSScriptRoot\..\src\Commands.ps1"
     . "$PSScriptRoot\..\src\Core.ps1"
     function Invoke-SwConsoleChild {

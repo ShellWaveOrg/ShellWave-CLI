@@ -1,0 +1,172 @@
+﻿Describe 'Team scheduler and cross-terminal controls' {
+    BeforeAll {
+        . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
+        Enter-SwFixture
+        $project = "$work\project"
+        New-SwTestRepository $project
+        $script:template = "$work\team.json"
+        $script:workflow = '{"tasks":[{"id":"first","agent":"claude","prompt":"Look"},{"id":"second","agent":"codex","prompt":"Check","needs":["first"]}]}'
+    }
+    BeforeEach {
+        [IO.File]::WriteAllText($template,$workflow)
+        Remove-Item "$env:SWFAKE_LOG\*"
+        $env:SWFAKE_MODE = $env:SWFAKE_TEXT = $env:SWFAKE_MODE_CLAUDE = $env:SHELLWAVE_HISTORY = $null
+    }
+    AfterAll { Exit-SwFixture }
+
+    It 'renders a bounded task dashboard without questions or answers' {
+        $caps = @{vt=$false;glyphs='ascii';colorDepth='none';width=80}
+        $items = @(foreach ($i in 1..12) { @{id="task$i";agent='codex';status='running';text='PRIVATE'} })
+        $state = @{id='abcdef012345';tasks=$items}
+        $frame = @(Format-SwTaskFrame -State $state -Capabilities $caps -Width 80 -Height 24)
+        $frame.Count | Should -BeLessThan 24
+        ($frame -join ' ') | Should -Match 'task12'
+        ($frame -join ' ') | Should -Not -Match 'PRIVATE'
+        foreach ($row in $frame) { $row.Length | Should -BeLessThan 80 }
+        (Format-SwTaskFrame -State $state -Capabilities $caps -Width 60 -Height 22) | Should -Match 'Resize'
+    }
+    It 'previews each edit in a distinct worktree without writing to disk' {
+        $r = Invoke-SwTestCommand -Directory $project -Words 'team','run','work','--agents','codex,claude','--edit','--what-if'
+        $r.exitCode | Should -Be 0
+        $r.data.status | Should -Be planned
+        $r.data.tasks[0].worktree | Should -Not -Be $r.data.tasks[1].worktree
+        foreach ($t in $r.data.tasks) { Test-Path "$project.worktrees\$($t.worktree)" | Should -BeFalse }
+        Test-Path (Get-SwDataPath "teams\$($r.data.id).json") | Should -BeFalse
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'runs real simulated child processes in independent Git worktrees' {
+        $env:SWFAKE_MODE = 'edit'
+        $r = Invoke-SwTestCommand -Directory $project -Words 'team','run','private brief','--agents','codex,claude','--edit'
+        $r.exitCode | Should -Be 0
+        $r.data.tasks.Count | Should -Be 2
+        $r.data.head | Should -Match '^[0-9a-f]{40,64}$'
+        foreach ($t in $r.data.tasks) {
+            Test-Path "$project.worktrees\$($t.worktree)\agent-edit.txt" | Should -BeTrue
+            $t.status | Should -Be answered
+        }
+        Test-Path "$project\agent-edit.txt" | Should -BeFalse
+        $result = Invoke-SwTestCommand -Words 'tasks','watch',$r.data.id
+        $result.data.status | Should -Be completed
+        $list = Invoke-SwTestCommand -Words tasks
+        $list.data.teams.id | Should -Contain $r.data.id
+        (ConvertTo-Json $list -Depth 10) | Should -Not -Match 'private brief|Answer from'
+        @(Get-SwRunRecord -Days 1 | Where-Object project -eq $project).Count | Should -BeGreaterOrEqual 2
+    }
+
+    It 'passes dependency output as data and keeps it off disk' {
+        $r = Invoke-SwTestCommand -Words 'team','workflow',$template,'extra brief','--text-only'
+        $r.exitCode | Should -Be 0
+        [IO.File]::ReadAllText("$env:SWFAKE_LOG\codex.prompt.txt") | Should -Match '(?s)Check.*extra brief.*<shellwave-result-first>.*Answer from claude'
+        [IO.File]::ReadAllText((Get-SwDataPath "teams\$($r.data.id).json")) | Should -Not -Match 'extra brief|Answer from'
+    }
+
+    It 'blocks dependent tasks and retries a workflow only when the user supplies the template again' {
+        $env:SWFAKE_MODE_CLAUDE = 'fail'
+        $r = Invoke-SwTestCommand -Words 'team','workflow',$template,'--text-only'
+        $r.exitCode | Should -Be 1
+        $r.data.tasks.status -join ',' | Should -Be 'failed,blocked'
+        Test-Path "$env:SWFAKE_LOG\codex.prompt.txt" | Should -BeFalse
+        (Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id).exitCode | Should -Be 2
+        $env:SWFAKE_MODE_CLAUDE = $null
+        $retry = Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id,'--file',$template
+        $retry.exitCode | Should -Be 0
+        $retry.data.retryOf | Should -Be $r.data.id
+        $retry.data.id | Should -Not -Be $r.data.id
+    }
+
+    It 'requires the user to provide the question again for a failed team run' {
+        $env:SWFAKE_MODE_CLAUDE = 'auth'
+        $r = Invoke-SwTestCommand -Words 'team','run','test','--agents','claude,codex','--text-only'
+        $r.exitCode | Should -Be 4
+        (Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id).exitCode | Should -Be 2
+        $env:SWFAKE_MODE_CLAUDE = $null
+        (Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id,'replacement').exitCode | Should -Be 0
+    }
+
+    It 'rejects unknown dependencies, cycles, duplicate ids, and implicit edit access before starting any child' {
+        foreach ($json in $workflow.Replace('["first"]','["other"]'),$workflow.Replace('["first"]','["second"]'),$workflow.Replace('"second"','"first"'),$workflow.Replace('"Look"','"Look","edit":true')) {
+            [IO.File]::WriteAllText($template,$json)
+            (Invoke-SwTestCommand -Words 'team','workflow',$template,'--text-only').exitCode | Should -Be 2
+        }
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'reviews a filtered diff without project access or disclosure to peer reviewers' {
+        [IO.File]::WriteAllText("$project\readme.md","revision 2")
+        [IO.File]::WriteAllText("$project\.env","PRIVATE_SECRET")
+        $env:SWFAKE_TEXT = "No issues." + [char]10 + 'PASS'
+        $r = Invoke-SwTestCommand -Directory $project -Words 'team','review','--agents','claude,codex'
+        $r.exitCode | Should -Be 0
+        $r.data.consensus | Should -Be PASS
+        $r.data.review.included | Should -Contain readme.md
+        foreach ($name in 'claude','codex') {
+            $prompt = [IO.File]::ReadAllText("$env:SWFAKE_LOG\$name.prompt.txt")
+            $prompt | Should -Match 'revision 2'
+            $prompt | Should -Not -Match 'PRIVATE_SECRET|No issues'
+            [IO.File]::ReadAllText("$env:SWFAKE_LOG\$name.cwd.txt") | Should -Not -Be $project
+        }
+    }
+
+    It 'does not invent consensus on missing or contradictory votes' {
+        $a = @{status='answered';text='PASS'}
+        $b = @{status='answered';text='CHANGES_REQUIRED'}
+        Get-SwTeamVote @($a,$b) | Should -Be split
+        $b.text = 'Unsure'
+        Get-SwTeamVote @($a,$b) | Should -Be incomplete
+    }
+
+    It 'cancels live workers from the progress callback, and respects --what-if' {
+        $env:SWFAKE_MODE = 'slow'
+        $ctx = ConvertFrom-SwArguments -Arguments 'team','run','wait','--agents','claude,codex','--timeout','5','--text-only'
+        $ctx.StartDirectory = $work
+        $ctx.Progress = {
+            param($Message)
+            if ($Message -match '^([a-f0-9]{12}) running .*claude=running') {
+                $id = $Matches[1]
+                $plan = Invoke-SwTestCommand -Words 'tasks','cancel',$id,'--what-if'
+                $plan.changed | Should -BeFalse
+                $cancel = Invoke-SwTestCommand -Words 'tasks','cancel',$id
+                $cancel.changed | Should -BeTrue
+            }
+        }
+        $r = Invoke-SwTeamCommand $ctx
+        $r.data.status | Should -Be cancelled
+        $r.data.tasks.status -join ',' | Should -Be 'cancelled,cancelled'
+    }
+
+    It 'checks spending limits before creating a worktree or starting a task' {
+        Mock Assert-SwRunBudget { throw '3: Budget blocked.' }
+        Mock New-SwWorktree { throw 'Worktree creation must not be attempted' }
+        $r = Invoke-SwTestCommand -Directory $project -Words 'team','run','test','--agents','claude,codex'
+        $r.exitCode | Should -Be 3
+        Should -Invoke New-SwWorktree -Times 0 -Exactly
+        Get-ChildItem $env:SWFAKE_LOG | Should -BeNullOrEmpty
+    }
+
+    It 'keeps worktrees on agent failure and prints cleanup guidance' {
+        $env:SWFAKE_MODE = 'fail'
+        $r = Invoke-SwTestCommand -Directory $project -Words 'team','run','test','--agents','claude,codex'
+        $r.exitCode | Should -Be 1
+        $r.message | Should -Match 'shellwave worktree remove NAME --yes'
+    }
+
+    It 'never renders untrusted answer text inserted into a status snapshot' {
+        $r = Invoke-SwTestCommand -Words 'team','run','test','--text-only','--agents','claude,codex'
+        $file = Get-SwDataPath "teams\$($r.data.id).json"
+        $s = ConvertFrom-Json ([IO.File]::ReadAllText($file))
+        $s.tasks[0] | Add-Member -NotePropertyName text -NotePropertyValue "$([char]27)[2JATTACK"
+        Save-SwTextFile $file (ConvertTo-Json $s -Depth 8)
+        $reply = Invoke-SwTestCommand -Words 'tasks','watch',$r.data.id
+        $reply.exitCode | Should -Be 0
+        (Format-SwTasksSummary $reply @{vt=$false;glyphs='ascii'}) -join ' ' | Should -Not -Match 'ATTACK'
+    }
+
+    It 'refuses invalid task identifiers and does not retain completed teams with history off' {
+        (Invoke-SwTestCommand -Words 'tasks','cancel','..\foo').exitCode | Should -Be 2
+        $env:SHELLWAVE_HISTORY = 'off'
+        $r = Invoke-SwTestCommand -Words 'team','run','test','--text-only','--agents','claude,codex'
+        $r.exitCode | Should -Be 0
+        Test-Path (Get-SwDataPath "teams\$($r.data.id).json") | Should -BeFalse
+    }
+}

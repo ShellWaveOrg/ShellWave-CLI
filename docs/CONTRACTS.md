@@ -1,4 +1,4 @@
-# ShellWave CLI 0.5.0 contracts
+# ShellWave CLI 0.8.0 contracts
 
 ## Terminal updates
 
@@ -31,7 +31,7 @@ src/Commands.ps1 holds one row per command. The parser, dispatcher, help, comple
 * Prompts go through standard input, or a private temporary file for Grok that is deleted after the run. Never put a prompt on a command line, in a log or in an error.
 * A run belongs to a job object that ends the whole process tree on timeout, Esc or exit. Output is bounded. Report agent failures by kind and never show native text.
 * `data` of a run holds agent, status, text, conversation, directory, seconds, tokens, cost and refused. Unknown numbers are null, never zero.
-* src/History.ps1 records metadata only, in runs.jsonl and runs.1.jsonl. SHELLWAVE_HISTORY=off writes nothing.
+* src/History.ps1 records metadata only, in runs.jsonl and runs.1.jsonl. SHELLWAVE_HISTORY=off suppresses run history. A separately enabled budget still records monthly aggregate counts. Active teams need status snapshots until completion.
 * Run Git through Invoke-SwGit. It turns off fsmonitor, pagers, credential prompts, optional locks and downloads. Only the checkout in `worktree add` passes -AllowFetch. Read the state of a work tree with Read-SwGitStatus, which also turns off filters the project defines. Pass `--no-ext-diff` and `--no-textconv` to diffs.
 * Tests use the simulated agents in tests/AssistFixture.ps1. Never start a real agent from a test.
 
@@ -40,7 +40,7 @@ src/Commands.ps1 holds one row per command. The parser, dispatcher, help, comple
 ShellWave.psm1 is the root module. It dot-sources src/*.ps1 into one scope. Internal calls use named parameters as spelled below. No work on import apart from definitions and constants. Module exports Invoke-SwCli -Arguments [string[]] -Root <repoDir> returning one integer, and Invoke-SwCommand -Context <ctx> returning one result (safe in fresh runspaces). No exit outside entry point. src/Core.ps1 provides the following interfaces.
 
 * New-SwResult -Command <str> -ExitCode <int> -Message <str> [-Data <object>] [-Changed <bool>] returns PSCustomObject exactly {schemaVersion:1,command:string,exitCode:int,message:string,changed:bool,data:object}. Default data {}, changed false. This is the single stdout JSON envelope even for errors, export puts the manifest in data. Human messages are plain single-line summaries. No native output leakage. Only the dispatcher writes CLI output. Errors inside modules throw a safe message prefixed "2: " for usage, "3: " prerequisite, "6: " elevation or return a result. Codes 0 OK, 1 failure, 2 usage, 3 missing prerequisite, 4 partial success, 5 reboot, 6 elevation. Successful what-if never reports changed. Never prompt or start elevation. Explicit mutating commands are consent, --yes accepts agreements. Require --yes for live WinGet agreement acceptance and Connect removal. Logging allowed on dry runs.
-* Context is a hashtable with Command (lowercase, empty for no args), Operands (string[]), Options (hashtable, keys Json Quiet Yes NoColor Ascii WhatIf booleans, LogLevel info|debug|warn|error, Manifest path or empty, Provider auto|winget|direct, Scope User|Machine or null for inferred self-update), Root (absolute module dir), Capabilities, Config (resolved hashtable), Provider (selected string), Progress (optional scriptblock, invoke with positional string message and int percent 0..100, suppress output). The dispatcher adds everything after Options and merges defaults, machine, user, environment then explicit options. The dispatcher handles version {version:"0.5.0"}, help {text:string}, dispatch, logging boundaries and provider selection via Resolve-SwWinget plus OS InstallationType. Auto prefers direct on Server Core or absent WinGet, and for MSI-only manifest entries. All component names lowercase desktop|connect.
+* Context is a hashtable with Command (lowercase, empty for no args), Operands (string[]), Options (hashtable, keys Json Quiet Yes NoColor Ascii WhatIf booleans, LogLevel info|debug|warn|error, Manifest path or empty, Provider auto|winget|direct, Scope User|Machine or null for inferred self-update), Root (absolute module dir), Capabilities, Config (resolved hashtable), Provider (selected string), Progress (optional scriptblock, invoke with positional string message and int percent 0..100, suppress output). The dispatcher adds everything after Options and merges defaults, machine, user, environment then explicit options. The dispatcher handles version {version:"0.8.0"}, help {text:string}, dispatch, logging boundaries and provider selection via Resolve-SwWinget plus OS InstallationType. Auto prefers direct on Server Core or absent WinGet, and for MSI-only manifest entries. All component names lowercase desktop|connect.
 
 ## Repository layout and signatures
 
@@ -66,3 +66,19 @@ Manifest JSON example (no trusted distribution coordinates implied)
 Require schemaVersion integer 1 and components array with unique names. Reject unknown keys. Settings optional object with only the four typed config keys. Entry requires name and state present|absent. Optional version numeric dotted 2-4 parts, wingetId nonempty dotted package ID, url HTTPS and sha256 64 hex must occur together with version. No credentials in URL. Optional top-level fields beyond settings unsupported. Absent means uninstall, present ensures at least specified version, missing version means ensure presence. Export never fabricates source coordinates.
 
 Package result fields and recovery semantics are specified in [MANIFEST.md](MANIFEST.md). Agent access modes and limits are specified in [PRIVACY.md](PRIVACY.md).
+
+## Automation compatibility
+
+The [version 1 result schema](result.schema.json) fixes field names and types for CLI automation. Read named data fields, ignore additions, and use exitCode for execution status. Human messages and card layouts can change. Removing fields, changing their types or reassigning exit codes requires a schema version change. The raw Desktop profile and analytics export are exceptions only without --json.
+
+| Command | Data on success |
+| --- | --- |
+| setup | agents, available, selected, installed, next, herdr, loopback |
+| team | id, status, action, access, tasks, consensus for planned or executed teams. An empty review reports status empty. |
+| tasks | teams for lists, one snapshot for an ID or a removal notice. Retry returns a new team. |
+| analytics | action plus report totals, search results, export records or budget state. Unreported costs remain null. |
+| workspace | agents and profile for show, Desktop schema 1 for export or active, session launch data for start |
+| connect | sessions, total, truncated for listings. Local status adds service and desktopProcesses. |
+| policy | disabledAgents, disableEdits, disableSessions, remoteHosts, managedUpdate and publisherThumbprint |
+
+Managed updates require all three release settings. Registry policy overrides environment values. Remote hosts default to an empty allowlist. Agent restrictions apply to one-shot runs and session access. Login/status checks honor disabled agents and logout stays available.

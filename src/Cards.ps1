@@ -859,7 +859,7 @@ function Get-SwHelpTopic {
                     @('session read ID | send ID TEXT | wait ID','Use a Herdr session from a script')
                 options='Cwd','Backend','Worktree','Conversation','RequestId','Lines','Timeout','Notify','Yes','WhatIf'
             }
-            'self-update' = @{ usage=,@('self-update','Update this CLI from a release you pinned'); options='Scope','WhatIf' }
+            'self-update' = @{ usage=,@('self-update [--managed]','Update this CLI from a pinned release'); options='Scope','Managed','WhatIf' }
             'version' = @{ usage=,@('version','Show the version') }
             'help' = @{ usage=,@('help [COMMAND] | help --all','Show the commands, or one command in full') }
         }
@@ -885,6 +885,7 @@ function Get-SwHelpOption {
         Staged=@('--staged','Use staged changes only'); Worktree=@('--worktree NAME','Start in a worktree, created when needed'); Days=@('--days N','Look back this many days, normally 30')
         Lines=@('--lines N','How many lines to read, normally 60'); Notify=@('--notify','Ring the bell when a wait ends'); Yes=@('--yes','Confirm, or accept the agreements')
         WhatIf=@('--what-if','Preview only, change nothing'); Provider=@('--provider NAME','Install with auto, winget or direct'); Manifest=@('--manifest PATH','Trusted installer details')
+        Managed=@('--managed','Require a machine-approved signed release')
         Scope=@('--scope NAME','User for this account, Machine for this PC'); Backend=@('--backend NAME','Run in auto, herdr or foreground'); Conversation=@('--conversation ID','Continue this conversation')
         RequestId=@('--request-id KEY','Return the same session when repeated'); DeviceAuth=@('--device-auth','Sign in with a code on another device'); Check=@('--check','Test Goose. This sends a model request')
     }
@@ -937,7 +938,8 @@ function Format-SwHelpCard {
             @('Agents','auth, prompt, context, history, usage, worktree'),
             @('This PC','status, stats, doctor, install, update, uninstall'),
             @('','config, apply, export, self-update, version'),
-            @('Shell','shell-init'),
+            @('Workspace','setup, team, tasks, analytics, workspace, connect'),
+            @('Shell','shell-init, policy'),
             @('Output','--json, --quiet, --no-color, --ascii'),
             @('Preview','--what-if')
         )) {
@@ -959,7 +961,7 @@ function Format-SwHelpCard {
         @{ title='This PC'; about=''; rows=@('status','Installed components'),@('doctor','Check this PC'),@('install, update','Desktop and Connect'),
             @('uninstall','Remove a component'),@('apply, export','Set up from a file'),@('auth','Sign in to an agent'),@('config','Read or change options') }
         @{ title='Keep and look up'; about=''; rows=@('prompt','Prompts to reuse'),@('worktree','A copy for an agent'),@('context','What an agent loads'),
-            @('history, usage','Past runs and tokens'),@('stats','Local failure reports'),@('shell-init','PowerShell shortcuts'),@('self-update, version','The CLI itself') }
+            @('setup, workspace','Discover agents and projects'),@('team, tasks','Coordinate agents'),@('analytics','Compare usage and costs'),@('connect, policy','Connections and restrictions'),@('history, usage','Past runs and tokens'),@('stats','Local failure reports'),@('shell-init','PowerShell shortcuts'),@('self-update, version','The CLI itself') }
     )
     $options = @('--json','Data for scripts','--cwd PATH','Use another folder'),@('--quiet','Suppress output','--timeout SECONDS','Set a time limit'),
         @('--no-color, --ascii','Plain output','--what-if','Preview only')
@@ -1000,7 +1002,7 @@ function Format-SwResultCard {
     if ($name -eq 'compare' -and $data.runs) { return Format-SwCompareCard -Result $Result @page }
     if ($Result.exitCode -notin 0,4,5) { return Format-SwErrorCard -Result $Result -Arguments $Arguments -Unread:$Unread @page }
     switch ($name) {
-        { $_ -in 'version','export','shell-init' } { return }
+        { $_ -in 'version','export','shell-init','team','tasks','setup','workspace','policy','connect','analytics' } { return }
         { $_ -in 'ask','explain','review','commit-message' } { return Format-SwAnswerCard -Result $Result @page }
         'help' {
             if ($data.topic) { return Format-SwHelpTopicCard -Name $data.topic @page }

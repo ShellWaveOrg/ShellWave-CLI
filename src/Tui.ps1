@@ -50,6 +50,7 @@
         CloseAfterWork = $false
         # An open palette is a hashtable with Items, Filter, Index and Detail.
         Palette = $null
+        Setup = $null
         # Passed to one session start, so an answer can continue there.
         Conversation = ''
         # Questions and answers stay here and are never written anywhere.
@@ -731,6 +732,34 @@ function Move-SwTuiSelection {
     if ($State.Tab -eq 0 -and !$State.Busy) { $State.Message = '' }
 }
 
+function Update-SwSetupKey {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Navigation only. Never starts an agent.')]
+    param($State,$Key)
+    $wizard = $State.Setup
+    $char = [string]$Key.KeyChar
+    $code = [string]$Key.Key
+    if ($code -eq 'Escape') { $State.Setup = $null; return }
+    if ($char -eq 'q') { $State.Quit = $true; return }
+    if ($code -eq 'Backspace') { $wizard.Step = 1; return }
+    if ($wizard.Step -eq 1) {
+        $count = $State.Agents.Count
+        if ($char -eq 'j' -or $code -eq 'DownArrow') { $wizard.Index = ($wizard.Index + 1) % $count }
+        elseif ($char -eq 'k' -or $code -eq 'UpArrow') { $wizard.Index = ($wizard.Index + $count - 1) % $count }
+        elseif ($code -eq 'Enter') { $wizard.Step = 2 }
+        return
+    }
+    $agent = $State.Agents[$wizard.Index]
+    if ($char -eq 'f') {
+        $State.Setup = $null
+        Open-SwTuiPage -State $State -Tab 0
+    } elseif ($code -eq 'Enter' -and $agent.installed) {
+        $State.AgentName = $agent.agent
+        $State.AgentIndex = $wizard.Index
+        $State.Setup = $null
+        Open-SwTuiPage -State $State -Tab 6
+    }
+}
+
 function Update-SwTuiKey {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
     param($State,$Key,[bool]$Pasted)
@@ -740,6 +769,7 @@ function Update-SwTuiKey {
         if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
         return
     }
+    if ($State.Setup) { Update-SwSetupKey -State $State -Key $Key; return }
     if ($State.Palette) { Update-SwTuiPaletteKey -State $State -Key $Key; return }
     if (!$State.Edit -and !$State.Confirm -and !$State.Help) {
         $typing = Test-SwTuiTyping -State $State
@@ -811,6 +841,13 @@ function Update-SwTuiKey {
             $State.Request = if ($State.Action -eq 'login') { 'auth' } else { 'session' }
         }
         $State.Confirm = ''
+        return
+    }
+    if ($State.Tab -eq 0 -and $char -eq 'w') {
+        if (!$State.Agents.Count) { Open-SwTuiPage -State $State -Tab 0; return }
+        $plan = Get-SwSetupPlan -Agents $State.Agents
+        $index = [array]::IndexOf(@($State.Agents | ForEach-Object agent),$plan.selected)
+        $State.Setup = @{ Step=1; Index=[math]::Max(0,$index) }
         return
     }
     $packages = $State.Tab -in 1,2

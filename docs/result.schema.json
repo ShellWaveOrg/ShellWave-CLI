@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShellWave CLI result v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "command",
+    "exitCode",
+    "message",
+    "changed",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "command": {
+      "type": "string"
+    },
+    "exitCode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "message": {
+      "type": "string"
+    },
+    "changed": {
+      "type": "boolean"
+    },
+    "data": {
+      "type": "object"
+    }
+  }
+}
