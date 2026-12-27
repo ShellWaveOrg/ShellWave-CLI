@@ -96,7 +96,7 @@ function Find-SwTuiSession {
 function Clear-SwTuiInventory {
     param($State,[string]$Command,[string]$Reason)
     # Never offer actions against an inventory that could not be verified.
-    if ($Command -eq 'auth') { $State.Agents = @(); $State.AgentIndex = 0 }
+    if ($Command -eq 'auth') { $State.Agents = @(); $State.AgentIndex = 0; $State.Setup = $null }
     $State.Sessions = @()
     $State.SessionsReady = $false
     $State.SessionError = $Reason
@@ -268,6 +268,13 @@ function Receive-SwTuiWork {
                     if ($null -ne $data.savedConnections) { $State.Accounts[$State.Target] = "$($data.savedConnections) saved connections" }
                     if ($null -eq $data.savedConnections -and !$data.providerCheck) { $State.Message = '' }
                     return
+                }
+                if ($State.Setup) {
+                    # Keep the chosen agent across refresh even if discovery reorders the rows.
+                    $chosen = $State.Agents[$State.Setup.Index].agent
+                    $index = [array]::IndexOf(@($data.agents | ForEach-Object agent),$chosen)
+                    if ($index -lt 0) { $State.Setup = $null }
+                    else { $State.Setup.Index = $index }
                 }
                 $State.Agents = @($data.agents)
                 $State.AgentIndex = 0
@@ -468,7 +475,9 @@ function Invoke-SwTuiHomeEntry {
     $next = $null
     if ($items[$State.Index].kind -eq 'agent') {
         if (!$item.installed) {
-            Show-SwTuiMessage -State $State -Text "$(Get-SwAgentLabel $item.agent) is not installed. Install its CLI, then press f."
+            # A filtered dashboard index may differ from the full agent list.
+            $index = [array]::IndexOf(@($State.Agents | ForEach-Object agent),$item.agent)
+            if ($index -ge 0) { $State.Setup = @{Step=2;Index=$index} }
             return
         }
         $State.AgentName = $item.agent
@@ -759,7 +768,11 @@ function Update-SwSetupKey {
     $char = [string]$Key.KeyChar
     $code = [string]$Key.Key
     if ($code -eq 'Escape') { $State.Setup = $null; return }
-    if ($char -eq 'q') { $State.Quit = $true; return }
+    if ($char -eq 'q') {
+        if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
+        return
+    }
+    if ($State.Busy -or $State.Request) { return }
     if ($code -eq 'Backspace') { $wizard.Step = 1; return }
     if ($wizard.Step -eq 1) {
         $count = $State.Agents.Count
@@ -770,7 +783,6 @@ function Update-SwSetupKey {
     }
     $agent = $State.Agents[$wizard.Index]
     if ($char -eq 'f') {
-        $State.Setup = $null
         Open-SwTuiPage -State $State -Tab 0
     } elseif ($code -eq 'Enter' -and $agent.installed) {
         $State.AgentName = $agent.agent

@@ -1,5 +1,6 @@
 ﻿BeforeAll {
     . "$PSScriptRoot/../src/Tui.ps1"
+    . "$PSScriptRoot/../src/Setup.ps1"
     . "$PSScriptRoot/../src/Teams.ps1"
     . "$PSScriptRoot/../src/Cards.ps1"
     . "$PSScriptRoot/../src/Screen.ps1"
@@ -595,14 +596,38 @@ BeforeEach {
         $state.Tab | Should -Be 0
         $state.PendingSessionKey | Should -BeNullOrEmpty
     }
-    It 'explains a missing agent without leaving the dashboard' {
-        $ctx.FixtureAgents = @(@{agent='goose';installed=$false})
+    It 'opens setup for a filtered missing agent and follows it through discovery by name' {
+        $ctx.FixtureAgents = @(@{agent='claude';installed=$false},@{agent='goose';installed=$false})
         foreach ($i in 1..4) { Invoke-TestWorker }
         Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'No supported agent found'
+        $state.Filter = 'goose'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter Setup'
         Send-TestKey Enter
         $state.Tab | Should -Be 0
         $state.Request | Should -Be ''
-        $state.Message | Should -Match 'Goose is not installed'
+        $state.Setup.Index | Should -Be 1
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'SHELLWAVE_AGENT_GOOSE'
+        $ctx.FixtureAgents = @(@{agent='goose';installed=$true},@{agent='claude';installed=$false})
+        Send-TestKey F f
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        $state.Setup.Index | Should -Be 0
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'shellwave session start goose'
+        $state.Confirm | Should -BeNullOrEmpty
+        Send-TestKey Enter
+        $state.AgentName | Should -Be goose
+        $state.Tab | Should -Be 6
+        $state.PendingSessionKey | Should -BeNullOrEmpty
+    }
+    It 'dismisses setup and discards stale actions after a failed discovery' {
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        Send-TestKey W w
+        Send-TestKey Enter
+        Send-TestKey F f
+        $ctx.FailCommand = 'auth'
+        Invoke-TestWorker
+        $state.Setup | Should -BeNullOrEmpty
+        $state.Agents | Should -BeNullOrEmpty
+        $state.SessionError | Should -Match 'Fixture read failed'
     }
     It 'keeps loading the dashboard and clears stale rows when <command> fails' -ForEach @(
         @{ command='auth'; next='session' }, @{ command='session'; next='status' }

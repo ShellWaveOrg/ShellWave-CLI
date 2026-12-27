@@ -137,6 +137,20 @@ Describe 'Guided setup' {
         $state.Action | Should -Be list
         $state.Confirm | Should -BeNullOrEmpty
     }
+    It 'explains account check limits for <name> without starting a request' -ForEach @(
+        @{name='opencode';hint='count saved connections'}
+        @{name='hermes';hint='Account status is unavailable'}
+        @{name='goose';hint='can use quota'}
+    ) {
+        $state.Agents = @(@{agent=$name;installed=$true})
+        Send-SetupKey W w
+        Send-SetupKey Enter
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match $hint
+        $frame | Should -Match "shellwave session start $name"
+        $state.Request | Should -BeNullOrEmpty
+        $state.Confirm | Should -BeNullOrEmpty
+    }
     It 'shows recovery steps for missing tools and keeps navigation reversible' {
         Send-SetupKey W w
         Send-SetupKey UpArrow
@@ -153,6 +167,14 @@ Describe 'Guided setup' {
         Send-SetupKey Enter
         Send-SetupKey F f
         $state.Request | Should -Be auth
+        $state.Setup.Step | Should -Be 2
+        $state.Request = ''
+        $state.Busy = $true
+        Send-SetupKey Enter
+        Send-SetupKey F f
+        $state.Request | Should -Be ''
+        $state.Tab | Should -Be 0
+        Send-SetupKey Escape
         $state.Setup | Should -BeNullOrEmpty
     }
 }

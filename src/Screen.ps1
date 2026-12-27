@@ -262,13 +262,17 @@ function Format-SwHomeView {
     for ($i = 0; $i -lt $high; $i++) { $body.Add($a[$i] + (' ' * $gap) + $b[$i]) }
 
     $hints = @()
+    $setupLabel = 'Setup'
     if ($State.Index -lt $items.Count) {
         $item = $items[$State.Index].value
-        if ($items[$State.Index].kind -eq 'agent') { if ($item.installed) { $hints += 'Enter','Start' } }
+        if ($items[$State.Index].kind -eq 'agent') {
+            if ($item.installed) { $hints += 'Enter','Start' }
+            else { $hints += 'Enter','Setup'; $setupLabel = 'All agents' }
+        }
         elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $hints += 'Enter','Attach' }
         else { $hints += 'Enter','Open' }
     }
-    return @{ Body=$body; Hints=($hints + @('w','Setup','t','Teams','f','Refresh',':','Commands','/','Filter','Tab','Pages')) }
+    return @{ Body=$body; Hints=($hints + @('w',$setupLabel,'t','Teams','f','Refresh',':','Commands','/','Filter','Tab','Pages')) }
 }
 
 function Format-SwSettingRow {
@@ -892,18 +896,29 @@ function Format-SwSetupView {
     $agent = $State.Agents[$wizard.Index]
     $plan = Get-SwSetupPlan -Agents $State.Agents -Name $agent.agent
     $title = Get-SwAgentLabel $agent.agent
+    if ($State.Busy) {
+        $body = @(Format-SwNoticeCard -Title @($title,'heading') -Text @('Refreshing discovery. Your selection will stay here.') @page)
+        return @{ Body=$body; Hints=@('Esc','Close','q','Quit when finished') }
+    }
     $hints = @()
     if ($plan.installed) {
+        $access = switch ($agent.agent) {
+            'opencode' { 'Press s to count saved connections or l to choose a provider. Model access stays unverified.' }
+            'goose' { 'Press l to configure Goose. The optional auth status goose --check sends a model request and can use quota.' }
+            'hermes' { 'Press l to configure the Hermes model. Account status is unavailable.' }
+            default { 'Press s to check account status or l to sign in.' }
+        }
         $notes = @('Open Sessions to finish setup. Nothing starts automatically.',
-            'Press s to check access or l to sign in. Use d to change the folder.',
+            $access,
+            'Use d to change the project folder.',
             'Press n to start a session. Review the folder before confirming.',
             'An agent may read project files and use paid services.',
             'From a terminal:', $plan.next[0], $plan.next[1])
         $hints = @('Enter','Sessions')
     } else {
         $notes = @("Install $title using its official Windows instructions.",
-            'Press f to refresh, or reopen your terminal if PATH changed.',
-            "You can also set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to the full executable path.",
+            'Press f to check again. Discovery uses known installation folders.',
+            "For a trusted portable CLI, set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to its full .exe path and reopen your terminal.",
             "Verify discovery with shellwave setup $($agent.agent).")
     }
     if ($agent.agent -eq 'opencode') { $notes += 'Local model? Run shellwave setup opencode loopback [PORT].' }

@@ -60,17 +60,34 @@ try {
         $terminal.Dispose()
     }
     $esc = [char]27
-    $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
+    # Start with no discoverable agents. Only the new pseudoconsole receives
+    # these overrides. A regular console image appears during setup, never run.
+    $overrides = @{}
+    try {
+        foreach ($name in 'CLAUDE','CODEX','GROK','OPENCODE','HERMES','GOOSE','HERDR') {
+            $key = "SHELLWAVE_AGENT_$name"
+            $overrides[$key] = [Environment]::GetEnvironmentVariable($key)
+            [Environment]::SetEnvironmentVariable($key,"$state\$name.exe")
+        }
+        $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
+    } finally {
+        foreach ($key in $overrides.Keys) { [Environment]::SetEnvironmentVariable($key,$overrides[$key]) }
+    }
     try {
         Wait-SwFrame -Terminal $terminal -Marker 'Welcome to ShellWave'
         $terminal.Send([string][char]13)
         Wait-SwFrame -Terminal $terminal -Marker '2 of 2'
+        Wait-SwFrame -Terminal $terminal -Marker 'SHELLWAVE_AGENT_CLAUDE'
+        Copy-Item -LiteralPath "$env:SystemRoot\System32\where.exe" -Destination "$state\CLAUDE.exe"
+        $offset = $terminal.Read().Length
+        $terminal.Send('f')
+        Wait-SwFrame -Terminal $terminal -Marker 'shellwave session start claude' -Offset $offset
         $offset = $terminal.Read().Length
         $terminal.Send([string]$esc)
         Wait-SwFrame -Terminal $terminal -Marker 'f Refresh' -Offset $offset
         $terminal.Send('q')
         if ($terminal.Finish() -ne 0) { throw 'First launch exit failed.' }
-        'First launch, setup navigation and dismissal passed'
+        'First launch, missing agent, in-place rediscovery and dismissal passed'
     } finally { $terminal.Dispose() }
     $shell = '██▀█▀'
     foreach ($key in 'q',[string][char]3) {
