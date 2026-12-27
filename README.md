@@ -8,7 +8,7 @@ This is an **unsigned preview**. The CLI, TUI, module, installer and tests are o
 
 ## Choose a version
 
-The public installer below installs **0.4.1**. For that version use the [released guide](https://github.com/ShellWaveOrg/ShellWave-CLI/tree/v0.4.1). This branch is the **0.5.0** release candidate. The assistant commands, cards, expanded session tools and eight-page dashboard below require the release candidate. From a trusted checkout run `.\shellwave.cmd version` and `.\shellwave.cmd help` without changing PATH.
+**0.5.0 is available** as a [per-user Windows MSI](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.5.0/ShellWave.CLI-0.5.0-x64.msi) or [portable ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.5.0). The MSI replaces the per-user script installation. Use newer MSIs to upgrade an MSI installation.
 
 Read [what leaves your computer](docs/PRIVACY.md) before using agents. To inspect a Git review without starting an agent, run `.\shellwave.cmd review --text-only --what-if --json`.
 
@@ -16,7 +16,7 @@ Read [what leaves your computer](docs/PRIVACY.md) before using agents. To inspec
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
 
-**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.4.1 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.4.1) against the SHA-256 in the [bootstrap source](get.ps1).
+**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.5.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.5.0) against the SHA-256 in the [bootstrap source](get.ps1).
 
 ```powershell
 irm https://shellwave.org/install.ps1 | iex
@@ -30,7 +30,7 @@ If PowerShell blocks scripts, [allow local scripts](#powershell-blocks-scripts) 
 shellwave version
 ```
 
-You should see `ShellWave CLI 0.4.1`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
+You should see `ShellWave CLI 0.5.0`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
 
 **3. Open the dashboard.**
 
@@ -121,7 +121,7 @@ The shim prefers pwsh and falls back to Windows PowerShell. Set `SHELLWAVE_PS` t
 
 From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`.
 
-The installer bundled in the v0.4.1 ZIP updates the saved PATH and the PowerShell window you run it in. Run `shellwave version`, then `shellwave`. In any other window that was already open, [refresh its PATH](#shellwave-is-not-recognized) or open a new one from Start.
+The installer bundled in the v0.5.0 ZIP updates the saved PATH and the PowerShell window you run it in. Run `shellwave version`, then `shellwave`. In any other window that was already open, [refresh its PATH](#shellwave-is-not-recognized) or open a new one from Start.
 
 ### Managed deployments
 
