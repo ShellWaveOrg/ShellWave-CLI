@@ -97,7 +97,11 @@
             "1..25 | ForEach-Object { Add-SwRunRecord -Command ask -Directory 'C:\x' -Outcome ([pscustomobject]@{agent='codex';status='answered';seconds=1;tokens=`$null;cost=0.0125;conversation=''}) }"
         $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
         $all = @(1..4 | ForEach-Object { Start-Process -FilePath $shell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$code -WindowStyle Hidden -PassThru })
-        foreach ($process in $all) { $process.WaitForExit(60000) | Should -BeTrue }
+        foreach ($process in $all) {
+            $process.WaitForExit(60000) | Should -BeTrue
+            $process.ExitCode | Should -Be 0
+            $process.Dispose()
+        }
         (Get-SwRunBudget).spentUsd | Should -Be 1.25
         [IO.File]::ReadAllLines($file).Count | Should -Be 100
         (Invoke-SwTestCommand -Words 'history').data.total | Should -Be 100

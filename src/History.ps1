@@ -19,7 +19,7 @@ function Add-SwRunRecord {
     if (!$Outcome -or !$Command) { return }
     try {
         if (!(Get-SwCommandSpec -Name $Command)) { return }
-        if ([IO.File]::Exists((Get-SwDataPath budget.json))) { Update-SwRunBudget -Outcome $Outcome }
+        Update-SwRunBudget -Outcome $Outcome
         if ($env:SHELLWAVE_HISTORY -eq 'off') { return }
         $tokens = $null
         if ($Outcome.tokens) { $tokens = [ordered]@{input=$Outcome.tokens.input;output=$Outcome.tokens.output} }

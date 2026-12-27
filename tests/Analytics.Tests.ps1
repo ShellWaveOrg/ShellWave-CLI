@@ -123,6 +123,23 @@
         (Invoke-SwTestCommand -Words 'ask','plan','--what-if').exitCode | Should -Be 0
     }
 
+    It 'rechecks the counter after a concurrent replacement and releases the writer on failure' {
+        $null = Invoke-SwTestCommand -Words 'analytics','budget','10','--yes'
+        [IO.File]::Move($budgetPath,"$budgetPath.pending")
+        Mock Enter-SwSessionLock {
+            if ([IO.File]::Exists("$Registry.pending")) { [IO.File]::Move("$Registry.pending",$Registry) }
+            [IO.File]::Open("$Registry.lock",'OpenOrCreate','Write','None')
+        }
+        Add-TestCharge 0.25
+        (Get-SwRunBudget).spentUsd | Should -Be 0.25
+        $original = [IO.File]::ReadAllText($budgetPath)
+        [IO.File]::WriteAllText($budgetPath,'invalid')
+        { Update-SwRunBudget -LimitUsd 11 } | Should -Throw '*Cannot verify*'
+        [IO.File]::WriteAllText($budgetPath,$original)
+        Add-TestCharge 0.5
+        (Get-SwRunBudget).spentUsd | Should -Be 0.75
+    }
+
     It 'warns immediately on the first unpriced run and on each threshold crossing only' {
         $null = Invoke-SwTestCommand -Words 'analytics','budget','1','50','--yes'
         $errors = [Console]::Error

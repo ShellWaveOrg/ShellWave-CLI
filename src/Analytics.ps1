@@ -72,11 +72,23 @@ function Update-SwRunBudget {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Budget changes are explicitly confirmed by the CLI and support Preview. Accounting runs only for real agent outcomes.')]
     param($Outcome,[decimal]$LimitUsd,[int]$WarningPercent,[switch]$Disable,[switch]$Preview)
     $path = Get-SwDataPath budget.json
-    if ($Outcome -and ![IO.File]::Exists($path)) { return }
-    $lock = $null
+    # A replacing writer owns the persistent lock file. Only skip accounting
+    # when neither a counter nor its coordination file exists.
+    if ($Outcome -and ![IO.File]::Exists($path) -and ![IO.File]::Exists("$path.lock")) { return }
+    $lock = $queue = $null
+    $entered = $false
     try {
         if (!$Preview) {
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+            # Queue local writers in the kernel. Polling the file alone lets a
+            # burst of short writes starve a peer for its entire retry window.
+            # Keep the file lock for other Windows sessions and older clients.
+            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+            try { $sid = $identity.User.Value } finally { $identity.Dispose() }
+            $queue = [Threading.Mutex]::new($false,"Local\ShellWave.CLI.Budget.$sid")
+            try { $entered = $queue.WaitOne(15000) }
+            catch [Threading.AbandonedMutexException] { $entered = $true }
+            if (!$entered) { throw 'Budget writer busy.' }
             $lock = Enter-SwSessionLock -Registry $path
         }
         if ($Disable) {
@@ -111,7 +123,11 @@ function Update-SwRunBudget {
         }
         if ($_.Exception.Message -like '3: Cannot verify*') { throw }
         throw '3: Cannot update budget.json. Check local write permissions, then retry.'
-    } finally { if ($lock) { $lock.Dispose() } }
+    } finally {
+        if ($lock) { $lock.Dispose() }
+        if ($entered) { $queue.ReleaseMutex() }
+        if ($queue) { $queue.Dispose() }
+    }
     # Only a successfully persisted charge reaches here. Notify after unlocking
     # so a slow stderr consumer cannot block another coordinator's accounting.
     $after = Get-SwBudgetStatus $state
