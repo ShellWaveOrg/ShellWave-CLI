@@ -57,6 +57,31 @@
             foreach ($path in $first,$second) { [IO.File]::Delete($path); [IO.File]::Delete("$path.lock") }
         }
     }
+    It 'prefers an active team even when fifty newer teams have finished' {
+        $folder = [IO.Directory]::CreateDirectory((Get-SwDataPath teams)).FullName
+        $live = "$folder\000000000003.json"
+        $lease = [IO.File]::Open("$live.lock",'CreateNew','Write','None')
+        $json = '{"id":"000000000003","action":"run","access":"text","status":"running","tasks":[{"id":"alpha","agent":"codex","status":"running"}]}'
+        $ids = @(1..50 | ForEach-Object { 'f{0:d11}' -f $_ })
+        try {
+            [IO.File]::WriteAllText($live,$json)
+            [IO.File]::SetLastWriteTimeUtc($live,[datetime]::UtcNow.AddHours(-1))
+            foreach ($id in $ids) {
+                [IO.File]::WriteAllText("$folder\$id.json",$json.Replace('000000000003',$id).Replace('running','failed'))
+            }
+            $recent = Invoke-SwTestCommand -Words tasks,list
+            $recent.data.teams.Count | Should -Be 50
+            $recent.data.teams.id | Should -Not -Contain '000000000003'
+            $watch = Invoke-SwTestCommand -Words 'tasks','watch','--what-if'
+            $watch.data.id | Should -Be '000000000003'
+            $watch.data.status | Should -Be running
+        } finally {
+            $lease.Dispose()
+            foreach ($id in $ids) { [IO.File]::Delete("$folder\$id.json") }
+            [IO.File]::Delete($live)
+            [IO.File]::Delete("$live.lock")
+        }
+    }
     It 'pages active tasks within an 80 by 24 terminal' {
         $caps = @{vt=$false;glyphs='ascii';colorDepth='none';width=80}
         $items = @(foreach ($i in 1..12) { @{id="task$i";agent='opencode';status='waiting'} })
@@ -118,6 +143,26 @@
         $retry.exitCode | Should -Be 0
         $retry.data.retryOf | Should -Be $r.data.id
         $retry.data.id | Should -Not -Be $r.data.id
+    }
+
+    It 'prevents a retry from silently changing workflow recipients or forwarding paths' {
+        $env:SWFAKE_MODE_CLAUDE = 'fail'
+        $r = Invoke-SwTestCommand -Words 'team','workflow',$template,'--text-only'
+        $r.exitCode | Should -Be 1
+        $env:SWFAKE_MODE_CLAUDE = $null
+        foreach ($changed in @(
+            $workflow.Replace('codex','grok')
+            $workflow.Replace('["first"]','[]')
+            $workflow.Replace('second','third')
+            $workflow.Replace('},{"id":"second"','},{"id":"extra","agent":"claude","prompt":"extra"},{"id":"second"')
+        )) {
+            [IO.File]::WriteAllText($template,$changed)
+            $retry = Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id,'--file',$template,'--what-if'
+            $retry.exitCode | Should -Be 2
+            $retry.message | Should -Match 'team workflow'
+        }
+        [IO.File]::WriteAllText($template,$workflow.Replace('Look','Recheck'))
+        (Invoke-SwTestCommand -Words 'tasks','retry',$r.data.id,'--file',$template,'--what-if').exitCode | Should -Be 0
     }
 
     It 'reuses Desktop tools in order and retries with the original recipients after the profile changes' {
@@ -274,11 +319,16 @@
         $r = Invoke-SwTestCommand -Words 'team','run','test','--text-only','--agents','claude,codex'
         $file = Get-SwDataPath "teams\$($r.data.id).json"
         $s = ConvertFrom-Json ([IO.File]::ReadAllText($file))
+        $s | Add-Member -NotePropertyName prompt -NotePropertyValue 'PRIVATE'
         $s.tasks[0] | Add-Member -NotePropertyName text -NotePropertyValue "$([char]27)[2JATTACK"
         Save-SwTextFile $file (ConvertTo-Json $s -Depth 8)
         $reply = Invoke-SwTestCommand -Words 'tasks','watch',$r.data.id
         $reply.exitCode | Should -Be 0
+        (ConvertTo-Json $reply -Depth 8) | Should -Not -Match 'PRIVATE|ATTACK'
         (Format-SwTasksSummary $reply @{vt=$false;glyphs='ascii'}) -join ' ' | Should -Not -Match 'ATTACK'
+        $s.directory = @{prompt='PRIVATE'}
+        Save-SwTextFile $file (ConvertTo-Json $s -Depth 8)
+        (Invoke-SwTestCommand -Words 'tasks','watch',$r.data.id).exitCode | Should -Be 2
     }
 
     It 'refuses invalid task identifiers and does not retain completed teams with history off' {

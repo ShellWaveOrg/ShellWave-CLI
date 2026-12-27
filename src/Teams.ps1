@@ -71,16 +71,31 @@ function Read-SwTeamSnapshot {
             try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
         } finally { $stream.Dispose() }
         $row = ConvertFrom-Json -InputObject $json -ErrorAction Stop
-        if ($row.id -cne $Id -or $row.tasks -isnot [array] -or !$row.tasks.Count -or $row.tasks.Count -gt 12) { throw 'Invalid record' }
-        if ($row.action -notin 'workflow','review','run' -or $row.access -notin 'edit','text','read' -or
-            $row.status -notin 'completed','running','cancelled','failed') { throw 'Unknown state' }
+        if ($row -isnot [pscustomobject] -or $row.id -isnot [string] -or $row.id -cne $Id -or $row.tasks -isnot [array] -or !$row.tasks.Count -or $row.tasks.Count -gt 12) { throw 'Invalid record' }
+        if ($row.action -isnot [string] -or $row.action -cnotin 'workflow','review','run' -or
+            $row.access -isnot [string] -or $row.access -cnotin 'edit','text','read' -or
+            $row.status -isnot [string] -or $row.status -cnotin 'completed','running','cancelled','failed') { throw 'Unknown state' }
+        foreach ($field in 'directory','head','consensus','retryOf','base') {
+            if ($null -ne $row.$field -and $row.$field -isnot [string]) { throw 'Invalid team metadata' }
+        }
+        if (($null -ne $row.staged -and $row.staged -isnot [bool]) -or
+            ($null -ne $row.started -and $row.started -isnot [string] -and $row.started -isnot [datetime])) { throw 'Invalid team metadata' }
+        $seen = @{}
         foreach ($item in $row.tasks) {
             if ($item.id -isnot [string] -or $item.id -cnotmatch '\A[a-z][a-z0-9_-]{0,23}\z' -or
                 $item.agent -isnot [string] -or $item.agent -cnotin $script:SwRunAgents -or
-                $item.status -isnot [string] -or $item.status -notin 'answered','timeout','blocked','waiting','running','failed','cancelled' -or
+                $item.status -isnot [string] -or $item.status -cnotin 'answered','timeout','blocked','waiting','running','failed','cancelled' -or
+                ($null -ne $item.worktree -and $item.worktree -isnot [string]) -or
                 ($item.worktree -and $item.worktree -cne "team-$Id-$($item.id)")) { throw 'Invalid task' }
+            if ($seen.ContainsKey($item.id) -or ($null -ne $item.needs -and $item.needs -isnot [array]) -or
+                ($null -ne $item.seconds -and $null -eq (Get-SwRunNumber $item.seconds))) { throw 'Invalid task metadata' }
+            foreach ($dep in $item.needs) {
+                if ($dep -isnot [string] -or $dep -cnotin $seen.Keys) { throw 'Invalid dependency' }
+            }
+            $seen[$item.id] = $true
         }
         # Don't render arbitrary properties inserted into a local snapshot.
+        $row = $row | Select-Object id,status,action,directory,head,access,started,tasks,consensus,retryOf,staged,base
         $row.tasks = @($row.tasks | Select-Object id,agent,status,needs,worktree,seconds)
     } catch { throw '2: Cannot read this team. Run shellwave tasks list to check the ID.' }
     if ($row.status -eq 'running' -and !$active) {
@@ -228,6 +243,19 @@ function Invoke-SwTeamCommand {
     if ($action -eq 'workflow') {
         if ($options.Agents -or !$words[1]) { throw '2: Use team workflow FILE [TEXT]. The file names the agents.' }
         $definitions = @(Read-SwTeamTemplate -Path $words[1] -Directory $Context.StartDirectory)
+        # Compare the parsed definitions we will execute. Reopening a file after
+        # checking it would allow the recipients to change during a retry.
+        if ($Context.RetryOf) {
+            $original = $Context.RetryTasks
+            $mismatch = '2: Workflow tasks, agents or dependencies changed. Inspect the file and use shellwave team workflow FILE --what-if to preview a new run.'
+            if ($original.Count -ne $definitions.Count) { throw $mismatch }
+            for ($i = 0; $i -lt $definitions.Count; $i++) {
+                $prior = $original[$i]
+                $next = $definitions[$i]
+                if ($prior.id -cne $next.id -or $prior.agent -cne $next.agent -or
+                    ($prior.needs -join ',') -cne ($next.needs -join ',')) { throw $mismatch }
+            }
+        }
         $brief = ($words | Select-Object -Skip 2) -join ' '
     } else {
         $names = $options.Agents
@@ -334,6 +362,7 @@ function Invoke-SwTeamRetry {
     $retry.Options = $options
     $retry.Operands = $words + @($Context.Operands | Select-Object -Skip 2)
     $retry.RetryOf = $State.id
+    $retry.RetryTasks = $State.tasks
     return Invoke-SwTeamCommand $retry
 }
 
@@ -528,6 +557,17 @@ function Invoke-SwTasksCommand {
         if (!$activity.running) { return New-SwResult tasks 0 'No teams running. Use shellwave team run TEXT to start one.' $activity }
         if ($options.WhatIf) { return New-SwResult tasks 0 "Would watch $($activity.running) teams." $activity }
         return Invoke-SwTaskDashboard -State $activity -Context $Context -TimeoutSeconds (Get-SwRunTimeout $options) -All
+    }
+    if (!$id -and $action -eq 'watch') {
+        # A slow team can fall outside the fifty most recent snapshots.
+        # Check live leases first, then fall back to recent history.
+        $live = (Get-SwTeamActivity).teams
+        if ($live.Count) {
+            $latest = $live | Sort-Object {
+                [IO.File]::GetLastWriteTimeUtc((Get-SwDataPath "teams\$($_.id).json"))
+            } -Descending | Select-Object -First 1
+            $id = $latest.id
+        }
     }
     if (!$id) {
         $dir = Get-SwDataPath teams
