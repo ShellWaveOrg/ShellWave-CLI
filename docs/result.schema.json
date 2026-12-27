@@ -2,36 +2,376 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ShellWave CLI result v1",
   "type": "object",
-  "required": [
-    "schemaVersion",
-    "command",
-    "exitCode",
-    "message",
-    "changed",
-    "data"
-  ],
+  "required": ["schemaVersion", "command", "exitCode", "message", "changed", "data"],
   "additionalProperties": false,
   "properties": {
-    "schemaVersion": {
-      "type": "integer",
-      "const": 1
+    "schemaVersion": {"type": "integer", "const": 1},
+    "command": {"type": "string"},
+    "exitCode": {"type": "integer", "minimum": 0, "maximum": 6},
+    "message": {"type": "string"},
+    "changed": {"type": "boolean"},
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"command": {"const": "setup"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/setup"}}}
     },
-    "command": {
-      "type": "string"
+    {
+      "if": {"properties": {"command": {"const": "team"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/team"}}}
     },
-    "exitCode": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 6
+    {
+      "if": {"properties": {"command": {"const": "tasks"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tasks"}}}
     },
-    "message": {
-      "type": "string"
+    {
+      "if": {"properties": {"command": {"const": "analytics"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/analytics"}}}
     },
-    "changed": {
-      "type": "boolean"
+    {
+      "if": {"properties": {"command": {"const": "workspace"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/workspace"}}}
     },
-    "data": {
-      "type": "object"
+    {
+      "if": {"properties": {"command": {"const": "connect"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/connect"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "policy"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/policy"}}}
+    }
+  ],
+  "$defs": {
+    "task": {
+      "type": "object",
+      "required": ["id", "agent", "status"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"},
+        "agent": {"type": "string"},
+        "status": {
+          "enum": ["waiting", "running", "answered", "blocked", "failed", "timeout", "cancelled", "interrupted"]
+        },
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "seconds": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["id", "status", "tasks"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "status": {
+          "enum": [
+            "planned",
+            "running",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted",
+            "unavailable",
+            "removed"
+          ]
+        },
+        "tasks": {"type": "array", "items": {"$ref": "#/$defs/task"}}
+      }
+    },
+    "team": {
+      "anyOf": [
+        {
+          "allOf": [
+            {"$ref": "#/$defs/snapshot"},
+            {
+              "type": "object",
+              "required": ["action", "access", "consensus"],
+              "properties": {
+                "action": {"enum": ["run", "review", "workflow"]},
+                "access": {"enum": ["text", "read", "edit"]},
+                "consensus": {"type": "string"}
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "required": ["status", "review"],
+          "properties": {"status": {"const": "empty"}, "review": {"type": "object"}}
+        }
+      ]
+    },
+    "tasks": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["teams"],
+          "properties": {
+            "teams": {"type": "array", "items": {"$ref": "#/$defs/snapshot"}},
+            "running": {"type": "integer", "minimum": 0}
+          }
+        },
+        {"$ref": "#/$defs/snapshot"},
+        {
+          "type": "object",
+          "required": ["id", "status"],
+          "properties": {"id": {"type": "string", "pattern": "^[0-9a-f]{12}$"}, "status": {"const": "removed"}}
+        },
+        {
+          "type": "object",
+          "required": ["status", "review"],
+          "properties": {"status": {"const": "empty"}}
+        }
+      ]
+    },
+    "setup": {
+      "type": "object",
+      "required": ["agents", "available", "selected", "installed", "next", "herdr", "loopback"],
+      "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["agent", "installed"],
+            "properties": {"agent": {"type": "string"}, "installed": {"type": "boolean"}}
+          }
+        },
+        "available": {"type": "array", "items": {"type": "string"}},
+        "selected": {"type": "string"},
+        "installed": {"type": "boolean"},
+        "next": {"type": "array", "items": {"type": "string"}},
+        "herdr": {"type": "boolean"},
+        "loopback": {"enum": ["reachable", "unreachable", "not-checked"]},
+        "loopbackPort": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["month", "limitUsd", "warningPercent", "spentUsd", "unpricedRuns", "status"],
+      "properties": {
+        "month": {"type": "string"},
+        "limitUsd": {"type": ["number", "null"], "minimum": 0},
+        "warningPercent": {"type": "integer", "minimum": 1, "maximum": 100},
+        "spentUsd": {"type": "number", "minimum": 0},
+        "unpricedRuns": {"type": "integer", "minimum": 0},
+        "status": {"enum": ["off", "ok", "warning", "blocked"]}
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "runs",
+        "answered",
+        "failed",
+        "medianSeconds",
+        "tokens",
+        "cost",
+        "runsWithoutTokens",
+        "runsWithoutCost"
+      ],
+      "properties": {
+        "runs": {"type": "integer", "minimum": 0},
+        "answered": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "medianSeconds": {"type": ["number", "null"], "minimum": 0},
+        "tokens": {
+          "type": "object",
+          "required": ["input", "output"],
+          "properties": {
+            "input": {"type": ["number", "null"], "minimum": 0},
+            "output": {"type": ["number", "null"], "minimum": 0}
+          }
+        },
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "runsWithoutTokens": {"type": "integer", "minimum": 0},
+        "runsWithoutCost": {"type": "integer", "minimum": 0}
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["id", "time", "agent", "command", "status", "project", "seconds", "cost", "tokens"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "time": {"type": "string"},
+        "agent": {"type": "string"},
+        "command": {"type": "string"},
+        "status": {"type": "string"},
+        "project": {"type": "string"},
+        "seconds": {"type": ["number", "null"], "minimum": 0},
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "tokens": {"type": ["object", "null"]},
+        "teamId": {"anyOf": [{"type": "string", "pattern": "^[0-9a-f]{12}$"}, {"type": "null"}]},
+        "taskId": {"anyOf": [{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}, {"type": "null"}]}
+      }
+    },
+    "analytics": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["action"],
+          "properties": {"action": {"const": "budget"}, "budget": {"$ref": "#/$defs/budget"}}
+        },
+        {
+          "type": "object",
+          "required": ["action", "total", "runs", "days", "recording", "truncated"],
+          "properties": {
+            "action": {"const": "search"},
+            "total": {"type": "integer", "minimum": 0},
+            "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+            "days": {"type": "integer", "minimum": 0},
+            "recording": {"type": "boolean"},
+            "truncated": {"type": "boolean"}
+          }
+        },
+        {
+          "allOf": [
+            {
+              "type": "object",
+              "required": ["action", "total", "days", "recording", "agents", "projects", "budget"],
+              "properties": {
+                "action": {"enum": ["report", "team", "export"]},
+                "total": {"$ref": "#/$defs/usage"},
+                "days": {"type": "integer", "minimum": 0},
+                "recording": {"type": "boolean"},
+                "agents": {"type": "array", "items": {"$ref": "#/$defs/usage"}},
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["project", "total"],
+                    "properties": {"project": {"type": "string"}, "total": {"$ref": "#/$defs/usage"}}
+                  }
+                },
+                "budget": {"$ref": "#/$defs/budget"},
+                "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+                "teamId": {"type": "string", "pattern": "^[0-9a-f]{12}$"}
+              }
+            },
+            {
+              "if": {"properties": {"action": {"enum": ["team", "export"]}}},
+              "then": {"required": ["runs"]}
+            },
+            {
+              "if": {"properties": {"action": {"const": "team"}}},
+              "then": {
+                "required": ["teamId"],
+                "properties": {
+                  "runs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["teamId", "taskId"],
+                      "properties": {
+                        "teamId": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+                        "taskId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "policy": {
+      "type": "object",
+      "required": [
+        "disabledAgents",
+        "disableEdits",
+        "disableSessions",
+        "remoteHosts",
+        "managedUpdate",
+        "publisherThumbprint"
+      ],
+      "properties": {
+        "disabledAgents": {"type": "array", "items": {"type": "string"}},
+        "disableEdits": {"type": "boolean"},
+        "disableSessions": {"type": "boolean"},
+        "remoteHosts": {"type": "array", "items": {"type": "string"}},
+        "managedUpdate": {"type": "boolean"},
+        "publisherThumbprint": {"type": "string"}
+      }
+    },
+    "connect": {
+      "anyOf": [
+        {"maxProperties": 0},
+        {
+          "type": "object",
+          "required": ["sessions", "total", "truncated"],
+          "properties": {
+            "sessions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "agent", "state", "activity", "backend"],
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+                  "agent": {"type": "string"},
+                  "state": {"type": "string"},
+                  "activity": {"type": "string"},
+                  "backend": {"type": "string"}
+                }
+              }
+            },
+            "total": {"type": "integer", "minimum": 0},
+            "truncated": {"type": "boolean"},
+            "service": {"type": "string"},
+            "desktopProcesses": {"type": "array", "items": {"type": "object"}}
+          }
+        }
+      ]
+    },
+    "workspace": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["profile", "agents", "otherTools", "preferredAgent"],
+          "properties": {
+            "profile": {"type": "boolean"},
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["agent", "tool", "available"],
+                "properties": {
+                  "agent": {"type": "string"},
+                  "tool": {"type": "string"},
+                  "available": {"type": "boolean"}
+                }
+              }
+            },
+            "otherTools": {"type": "array", "items": {"type": "string"}},
+            "preferredAgent": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["Schema", "Tools", "Models", "Servers", "Skills"],
+          "properties": {
+            "Schema": {"const": 1},
+            "Tools": {"type": "array", "items": {"type": "string"}},
+            "Models": {"type": "array", "items": {"type": "string"}},
+            "Servers": {"type": "array", "items": {"type": "string"}},
+            "Skills": {"type": "array", "items": {"type": "string"}},
+            "Client": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["agent", "cwd", "backend", "installed", "herdr"],
+          "properties": {
+            "agent": {"type": "string"},
+            "cwd": {"type": "string"},
+            "backend": {"type": "string"},
+            "installed": {"type": "boolean"},
+            "herdr": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id"],
+          "properties": {"id": {"type": "string", "pattern": "^[0-9a-f]{12}$"}}
+        }
+      ]
     }
   }
 }

@@ -64,6 +64,11 @@ jobs:
           $env:PSModulePath = "$PWD\.tools\modules;$env:PSModulePath"
           & $env:TEST_HOST -NoProfile -NonInteractive -Command 'Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop; Invoke-Pester ./tests -CI'
           exit $LASTEXITCODE
+      - name: Validate JSON results from the selected launcher against the v1 schema
+        shell: pwsh
+        run: |
+          ./.tools/pwsh/pwsh.exe -NoProfile -NonInteractive -File ./verification/Test-ResultSchema.ps1 -LauncherHost $env:TEST_HOST
+          exit $LASTEXITCODE
       - name: Smoke test the release archive
         shell: powershell
         run: |

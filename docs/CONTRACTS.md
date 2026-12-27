@@ -71,6 +71,15 @@ Package result fields and recovery semantics are specified in [MANIFEST.md](MANI
 
 The [version 1 result schema](result.schema.json) fixes field names and types for CLI automation. Read named data fields, ignore additions, and use exitCode for execution status. Human messages and card layouts can change. Removing fields, changing their types or reassigning exit codes requires a schema version change. The raw Desktop profile and analytics export are exceptions only without --json.
 
+The schema validates the envelope for every command. For the commands below it also checks successful payloads (exit 0). Error and partial-result data can differ by failure point. A remote Connect preview or stop can return an empty object. The schema allows additional data fields so clients can adopt new versions incrementally.
+
+CI runs the actual launcher with simulated agents on Windows PowerShell 5.1 and PowerShell 7.4. PowerShell 7.4 validates the captured JSON and rejects a deliberately malformed example for each command below. The verifier uses the local schema without fetching external references. Run it from the checkout with the following commands.
+
+```powershell
+./.tools/pwsh/pwsh.exe -NoProfile -File ./verification/Test-ResultSchema.ps1 -LauncherHost powershell.exe
+./.tools/pwsh/pwsh.exe -NoProfile -File ./verification/Test-ResultSchema.ps1 -LauncherHost ./.tools/pwsh/pwsh.exe
+```
+
 | Command | Data on success |
 | --- | --- |
 | setup | agents, available, selected, installed, next, herdr, loopback and optional loopbackPort (integer when a probe is requested) |
