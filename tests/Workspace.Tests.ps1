@@ -99,7 +99,7 @@
     }
     It 'projects only session state and stops only the chosen ID' {
         Mock Invoke-SwRemoteSession {
-            @{changed=($Action -eq 'stop');sessions=@(@{agent='codex';id='aaaaaaaaaaaa';backend='herdr';state='live';activity='working';note='secret'})}
+            @{changed=($Action -eq 'stop');total=1;sessions=@(@{agent='codex';id='aaaaaaaaaaaa';backend='herdr';state='live';activity='working';note='secret'})}
         }
         $r = Invoke-SwTestCommand -Words connect,sessions,node.example.org
         $r.data.sessions.agent | Should -Be 'codex'
@@ -108,8 +108,54 @@
         Should -Invoke Invoke-SwRemoteSession -Times 1 -ParameterFilter { $Id -eq 'aaaaaaaaaaaa' -and $Action -eq 'stop' }
     }
     It 'rejects a collection masquerading as a remote scalar' {
-        Mock Invoke-SwRemoteSession { @{changed=$false;sessions=@(@{id=@('abc123456789');agent='claude';state='live';activity='unknown';backend='herdr'})} }
+        Mock Invoke-SwRemoteSession { @{changed=$false;total=1;sessions=@(@{id=@('abc123456789');agent='claude';state='live';activity='unknown';backend='herdr'})} }
         (Invoke-SwTestCommand -Words connect,sessions,node.example.org).exitCode | Should -Be 3
+    }
+    It 'fails closed on missing, inconsistent, duplicate or oversized session pages' {
+        Mock Invoke-SwRemoteSession { $script:page }
+        $row = @{agent='codex';id='aaaaaaaaaaaa';backend='herdr';state='live';activity='working'}
+        foreach ($invalid in @(
+            @{changed=$false},
+            @{changed=$false;total=0;sessions=$null},
+            @{changed=$false;total='0';sessions=@()},
+            @{changed=$false;total=1;sessions=@()},
+            @{changed=$false;total=2;sessions=@($row,$row)},
+            @{changed=$false;total=201;sessions=(@($row)*201)}
+        )) {
+            $script:page = $invalid
+            (Invoke-SwTestCommand -Words connect,sessions,node.example.org).exitCode | Should -Be 3
+        }
+    }
+    It 'runs the endpoint in a separate PowerShell process and preserves the page boundary through remoting serialization' {
+        $folder = [IO.Directory]::CreateDirectory("$env:LOCALAPPDATA\ShellWave\cli")
+        $path = "$($folder.FullName)\sessions.json"
+        $items = @(foreach ($n in 1..201) {
+            @{id=$n.ToString('x12');agent='codex';cwd='C:\private';backend='foreground';server='';terminal='';conversation='';requested='';owner=$null;note='secret'}
+        })
+        $db = @{version=1;server=$null;sessions=$items}
+        [IO.File]::WriteAllText($path,(ConvertTo-Json $db -Depth 5))
+        # Only substitute the machine install location, keeping the endpoint and module intact.
+        $source = (Get-SwSessionEndpoint).ToString().Replace("[Environment]::GetFolderPath('ProgramFiles')",'$env:SW_TEST_ROOT').Replace('ShellWaveCLI\ShellWave.psd1','ShellWave.psd1')
+        $source | Should -Not -Match 'GetFolderPath|ShellWaveCLI'
+        $env:SW_TEST_ROOT = $root
+        $job = $null
+        try {
+            $job = Start-Job -ScriptBlock ([scriptblock]::Create($source)) -ArgumentList 'sessions',''
+            $null = Wait-Job $job -Timeout 45
+            $job.State | Should -Be Completed
+            $job.ChildJobs[0].Output.Count | Should -Be 1
+            $script:page = $job.ChildJobs[0].Output[0]
+            ($script:page.sessions | ConvertTo-Json -Depth 4) | Should -Not -Match 'private|secret|conversation'
+            Mock Invoke-SwRemoteSession { $script:page }
+            $r = Invoke-SwTestCommand -Words connect,sessions,node.example.org
+            $r.exitCode | Should -Be 0
+            $r.data.total | Should -Be 201
+            $r.data.sessions.Count | Should -Be 200
+            $r.data.truncated | Should -BeTrue
+        } finally {
+            if ($job) { Remove-Job $job -Force }
+            [IO.File]::Delete($path)
+        }
     }
     It 'reports service state without reading device grants' {
         Mock Get-SwConnectState { 'Running' }

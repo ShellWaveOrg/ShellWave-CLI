@@ -52,6 +52,9 @@ try {
         $plan = Read-SwSample -Words 'team','run','fixture','--workspace','saved team.json','--text-only','--what-if'
         if (($plan.data.tasks.agent -join ',') -cne 'codex,claude') { throw 'Unexpected workspace recipients.' }
         $connect = Read-SwSample -Words connect,status
+        $connect.data.sessions = @(@{id='abcdef012345';agent='codex';backend='herdr';state='live';activity='invalid'})
+        Assert-SwInvalidSample $connect
+        $connect.data.sessions = @()
         $connect.data.total = -1
         Assert-SwInvalidSample $connect
         $team = Read-SwSample -Words 'team','run','fixture','--agents','claude,codex','--text-only'
@@ -71,7 +74,7 @@ try {
         if ($report.data.runs.Count -ne 2) { throw 'Expected two recorded fixture runs.' }
         $report.data.runs[0].cost = 'unknown'
         Assert-SwInvalidSample $report
-        "Result schema passed for $engine including seven invalid payloads rejected."
+        "Result schema passed for $engine including eight invalid payloads rejected."
     } finally { Pop-Location }
 } finally {
     Exit-SwFixture

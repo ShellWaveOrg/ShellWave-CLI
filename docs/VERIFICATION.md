@@ -10,7 +10,7 @@ WiX built and validated an unsigned MSI and checked its payload against the ZIP.
 
 The offline Desktop integration check passed on both editions against the local Desktop Core assembly (SHA-256 `1F8913EE119A61899019E6B7988ABAB7F72F58761F80B6F877C6DE0DB2F9058E`). The real Desktop parser accepted all six CLI agent IDs and the Claude Code preference. The CLI read the Desktop React template, including the Codex CLI preference. Reproduce with `verification/Test-DesktopProfile.ps1 -DesktopCore PATH` and a .NET 10 SDK. The helper is test-only. The CLI still has no SDK requirement.
 
-OpenCode loopback port 8000 did not accept a connection. Remote sessions were exercised with fixtures only. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
+OpenCode loopback port 8000 did not accept a connection. An isolated child process on each PowerShell edition ran the remote session endpoint against 201 simulated sessions. The serialized response contained 200 projected rows, reported the full count and omitted private notes and directories. The test substituted the module install path and used local process remoting. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
 
 # Windows installer verification (unreleased)
 

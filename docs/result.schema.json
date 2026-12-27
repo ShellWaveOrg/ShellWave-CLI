@@ -305,10 +305,10 @@
                 "required": ["id", "agent", "state", "activity", "backend"],
                 "properties": {
                   "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
-                  "agent": {"type": "string"},
-                  "state": {"type": "string"},
-                  "activity": {"type": "string"},
-                  "backend": {"type": "string"}
+                  "agent": {"enum": ["claude", "codex", "grok", "opencode", "hermes", "goose"]},
+                  "state": {"enum": ["live", "stopped", "unknown"]},
+                  "activity": {"enum": ["unknown", "idle", "working", "blocked", "done"]},
+                  "backend": {"enum": ["foreground", "herdr"]}
                 }
               }
             },

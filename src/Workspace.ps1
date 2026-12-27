@@ -151,11 +151,10 @@ function Get-SwConnectState {
     return [string]$service.Status
 }
 
-function Invoke-SwRemoteSession {
-    param([string]$Computer,[string]$Action,[string]$Id)
+function Get-SwSessionEndpoint {
     # The remote end runs only a machine-installed module under the caller's
     # Windows identity. Kerberos and HTTPS are both mandatory, no delegation.
-    $remote = {
+    return {
         param($Verb,$Target)
         $ErrorActionPreference = 'Stop'
         $manifest = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ShellWaveCLI\ShellWave.psd1'
@@ -170,6 +169,11 @@ function Invoke-SwRemoteSession {
         [pscustomobject]@{changed=$reply.changed; total=$reply.data.sessions.Count; sessions=@($reply.data.sessions | Where-Object { $_ } |
             Select-Object -First 200 -Property id,agent,state,activity,backend)}
     }
+}
+
+function Invoke-SwRemoteSession {
+    param([string]$Computer,[string]$Action,[string]$Id)
+    $remote = Get-SwSessionEndpoint
     $settings = New-PSSessionOption -OpenTimeout 10000 -OperationTimeout 30000
     Invoke-Command -ComputerName $Computer -UseSSL -Authentication Kerberos -SessionOption $settings -ScriptBlock $remote -ArgumentList $Action,$Id -ErrorAction Stop
 }
@@ -192,8 +196,13 @@ function Invoke-SwConnectCommand {
         if ($preview) { return New-SwResult connect 0 "Would request $action on $computer over WinRM HTTPS." }
         try {
             $reply = Invoke-SwRemoteSession -Computer $computer -Action $action -Id $id
-            if (!$reply -or $reply.changed -isnot [bool]) { throw 'Invalid response.' }
+            if (!$reply -or $reply -is [array] -or $reply.changed -isnot [bool]) { throw 'Invalid response.' }
             if ($action -eq 'stop') { return New-SwResult connect 0 "Stop request completed for $id." @{} $reply.changed }
+            # PS remoting deserializes arrays as ArrayList. An absent collection
+            # or an incomplete page must never look like an idle host.
+            if ($reply.changed -or $reply.total -isnot [int] -or $reply.total -lt 0 -or
+                $reply.sessions -isnot [Collections.IList] -or
+                $reply.sessions.Count -ne [Math]::Min(200,$reply.total)) { throw 'Incomplete response.' }
         } catch { throw '3: Remote operation unconfirmed. Check Kerberos, WinRM HTTPS, the machine CLI and session ownership before retrying.' }
     } else {
         $request = $Context.Clone()
@@ -204,17 +213,19 @@ function Invoke-SwConnectCommand {
         if ($local.exitCode) { throw '3: Local sessions unavailable. Run shellwave session list.' }
         $reply = $local.data
     }
+    $seen = @{}
     $rows = @(foreach ($row in $reply.sessions) {
         foreach ($field in 'id','agent','state','activity','backend') {
             if ($row.$field -isnot [string]) { throw '3: Invalid session field.' }
         }
-        if ($row.id -cnotmatch '\A[a-f0-9]{12}\z' -or $row.agent -notin (Get-SwWorkspaceMap).Keys -or
-            $row.state -notin 'live','stopped','unknown' -or $row.activity -notin 'unknown','idle','working','blocked','done' -or
-            $row.backend -notin 'foreground','herdr') { throw '3: Unrecognized session response.' }
+        if ($row.id -cnotmatch '\A[a-f0-9]{12}\z' -or $seen[$row.id] -or $row.agent -cnotin (Get-SwWorkspaceMap).Keys -or
+            $row.state -cnotin 'live','stopped','unknown' -or $row.activity -cnotin 'unknown','idle','working','blocked','done' -or
+            $row.backend -cnotin 'foreground','herdr') { throw '3: Unrecognized session response.' }
+        $seen[$row.id] = $true
         [pscustomobject]@{id=$row.id;agent=$row.agent;state=$row.state;activity=$row.activity;backend=$row.backend}
     })
     $total = $rows.Count
-    if ($computer -and $reply.total -is [int] -and $reply.total -gt $total) { $total = $reply.total }
+    if ($computer) { $total = $reply.total }
     $data = @{sessions=$rows;total=$total;truncated=($total -gt $rows.Count)}
     if ($action -eq 'status') {
         $data.service = Get-SwConnectState
