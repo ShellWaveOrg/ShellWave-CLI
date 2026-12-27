@@ -39,6 +39,7 @@ function Assert-SwSignedSource {
 
 function Assert-SwInstallerPayload {
     param([string]$Installer,[string]$Stage,[string]$WixPath,[string]$Work)
+    $Work = [IO.Path]::GetFullPath($Work).TrimEnd([IO.Path]::DirectorySeparatorChar)
     $ids = @{}
     foreach ($group in @{ include='root'; folder=$Stage },@{ include='source'; folder="$Stage\src" }) {
         foreach ($file in Get-ChildItem -LiteralPath $group.folder -File -Force) {

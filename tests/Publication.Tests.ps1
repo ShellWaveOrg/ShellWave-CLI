@@ -52,7 +52,7 @@
         [IO.File]::WriteAllText("$stage\src\Entry.ps1",'release')
         $file = "$work\check\File\source_Entry.ps1"
         [IO.File]::WriteAllText($file,'release')
-        { Assert-SwInstallerPayload -Installer fixture -Stage $stage -WixPath fixture -Work $work } | Should -Not -Throw
+        { Assert-SwInstallerPayload -Installer fixture -Stage $stage -WixPath fixture -Work ($work.Replace([char]92,[char]47) + '/') } | Should -Not -Throw
         [IO.File]::WriteAllText($file,'changed')
         { Assert-SwInstallerPayload -Installer fixture -Stage $stage -WixPath fixture -Work $work } | Should -Throw '*installer changed*'
         [IO.File]::WriteAllText("$work\check\File\source_Other.ps1",'extra')

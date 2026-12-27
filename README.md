@@ -6,9 +6,9 @@ Use the same command to start an installed coding agent in your terminal or mana
 
 This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
 
-## Try the development build
+## Try the 0.8.0 preview
 
-This checkout combines the roadmap features in an **unreleased 0.8.0 preview**. The public installer still provides 0.5.0. Use the checkout launcher to try the new commands.
+Run these examples from the extracted ZIP or a checkout. After installation, use `shellwave` from any project.
 
 ```powershell
 .\shellwave.cmd setup
@@ -24,7 +24,7 @@ Start with the [guided demo](docs/QUICKSTART.md). For details, see [teams](docs/
 
 ## Choose a version
 
-**0.5.0 is available** as a [per-user Windows MSI](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.5.0/ShellWave.CLI-0.5.0-x64.msi) or [portable ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.5.0). The MSI replaces the per-user script installation. Use newer MSIs to upgrade an MSI installation.
+**0.8.0 is available** as a [per-user Windows MSI](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.8.0/ShellWave.CLI-0.8.0-x64.msi) or [portable ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.8.0). The MSI replaces the per-user script installation. Use newer MSIs to upgrade an MSI installation.
 
 Read [what leaves your computer](docs/PRIVACY.md) before using agents. To inspect a Git review without starting an agent, run `.\shellwave.cmd review --text-only --what-if --json`.
 
@@ -32,10 +32,10 @@ Read [what leaves your computer](docs/PRIVACY.md) before using agents. To inspec
 
 Use x64 Windows build 17763 or newer, including Server Core, with Windows PowerShell 5.1 and .NET Framework 4.8 or PowerShell 7.4. No runtime modules are required. Scripts must be permitted by your organization's execution policy and run in FullLanguage mode.
 
-**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [installer from shellwave.org](https://shellwave.org/install.ps1), which verifies the [v0.5.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.5.0) against the SHA-256 in the [bootstrap source](get.ps1).
+**1. Install for your Windows account.** To upgrade a per-user install, quit ShellWave and run the same command. No administrator rights are required. This command runs the [versioned installer](https://raw.githubusercontent.com/ShellWaveOrg/ShellWave-CLI/v0.8.0/get.ps1), which verifies the [v0.8.0 ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.8.0) against the SHA-256 in the [bootstrap source](get.ps1).
 
 ```powershell
-irm https://shellwave.org/install.ps1 | iex
+irm https://raw.githubusercontent.com/ShellWaveOrg/ShellWave-CLI/v0.8.0/get.ps1 | iex
 ```
 
 If PowerShell blocks scripts, [allow local scripts](#powershell-blocks-scripts) and run the install command again.
@@ -46,7 +46,7 @@ If PowerShell blocks scripts, [allow local scripts](#powershell-blocks-scripts) 
 shellwave version
 ```
 
-You should see `ShellWave CLI 0.5.0`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
+You should see `ShellWave CLI 0.8.0`. If PowerShell says **“The term 'shellwave' is not recognized”**, [refresh this window's PATH](#shellwave-is-not-recognized).
 
 **3. Open the dashboard.**
 
@@ -137,7 +137,7 @@ The shim prefers pwsh and falls back to Windows PowerShell. Set `SHELLWAVE_PS` t
 
 From a trusted checkout or verified, extracted ZIP, preview the destination and PATH update with `.\install.ps1 -SourcePath $PWD -WhatIf`. Run it again without `-WhatIf` to install under `%LOCALAPPDATA%\Programs\ShellWaveCLI`. For all users, run from an elevated shell with `-Scope Machine` to target `%ProgramFiles%\ShellWaveCLI`.
 
-The installer bundled in the v0.5.0 ZIP updates the saved PATH and the PowerShell window you run it in. Run `shellwave version`, then `shellwave`. In any other window that was already open, [refresh its PATH](#shellwave-is-not-recognized) or open a new one from Start.
+The installer bundled in the v0.8.0 ZIP updates the saved PATH and the PowerShell window you run it in. Run `shellwave version`, then `shellwave`. In any other window that was already open, [refresh its PATH](#shellwave-is-not-recognized) or open a new one from Start.
 
 ### Managed deployments
 
@@ -172,6 +172,8 @@ shellwave session list
 ```
 
 With optional Herdr installed, start returns an ID. Use `shellwave session attach ID` to enter that terminal and Ctrl+B followed by q to detach. Without Herdr the agent runs in the foreground. The Sessions screen also supports Claude Code, Grok Build, OpenCode, Hermes and Goose. See [sessions and authentication](docs/SESSIONS.md) for device login, profile selection, recovery and stopped sessions.
+
+See the [preview audit and production release gates](docs/PRODUCTION.md).
 
 ## Verify a checkout
 

@@ -1,6 +1,6 @@
-# ShellWave CLI 0.8.0 development preview
+# ShellWave CLI 0.8.0 (unsigned preview)
 
-This combined preview is available from source. Version 0.5.0 remains the public download.
+Choose the per-user x64 MSI for installation or extract the ZIP to try the CLI without changing PATH. Both packages are unsigned. Use the MSI to upgrade an existing MSI installation.
 
 * Press **w** on Dashboard for onboarding or run `setup` from a script.
 * Delegate work in parallel, request independent reviews and watch task progress. Use `--what-if` before sharing project data.

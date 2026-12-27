@@ -1,6 +1,6 @@
 # Your first session
 
-The setup wizard and the `setup` command require this development checkout. The published 0.5.0 preview already supports `auth list` and `session start`.
+The setup wizard and `setup` command are included in the [0.8.0 preview](../README.md#choose-a-version). The sample demo below requires the source checkout.
 
 ## Try it without an account
 
