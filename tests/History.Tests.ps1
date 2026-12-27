@@ -31,7 +31,7 @@
     AfterAll { Exit-SwFixture }
     BeforeEach {
         $env:SHELLWAVE_HISTORY = $null
-        foreach ($path in $file,$old) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }
+        foreach ($path in $file,$old,(Get-SwDataPath budget.json)) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }
     }
 
     It 'records only numbers, names and the folder of a real command' {
@@ -90,13 +90,15 @@
         (Invoke-SwTestCommand -Words 'history').data.total | Should -Be 1
     }
 
-    It 'keeps every record from several processes writing at once' {
+    It 'keeps every record and charge from several processes writing at once' {
+        (Invoke-SwTestCommand -Words 'analytics','budget','10','--yes').exitCode | Should -Be 0
         $shell = (Get-Process -Id $PID).Path
-        $body = "foreach (`$p in 'Commands','Assist','History') { . '$root\src\`$p.ps1'.Replace('`$p',`$p) }; " +
-            "1..25 | ForEach-Object { Add-SwRunRecord -Command ask -Directory 'C:\x' -Outcome ([pscustomobject]@{agent='codex';status='answered';seconds=1;tokens=`$null;cost=`$null;conversation=''}) }"
+        $body = "foreach (`$p in 'Commands','Assist','History','Sessions','Analytics') { . '$root\src\`$p.ps1'.Replace('`$p',`$p) }; " +
+            "1..25 | ForEach-Object { Add-SwRunRecord -Command ask -Directory 'C:\x' -Outcome ([pscustomobject]@{agent='codex';status='answered';seconds=1;tokens=`$null;cost=0.0125;conversation=''}) }"
         $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
         $all = @(1..4 | ForEach-Object { Start-Process -FilePath $shell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$code -WindowStyle Hidden -PassThru })
         foreach ($process in $all) { $process.WaitForExit(60000) | Should -BeTrue }
+        (Get-SwRunBudget).spentUsd | Should -Be 1.25
         [IO.File]::ReadAllLines($file).Count | Should -Be 100
         (Invoke-SwTestCommand -Words 'history').data.total | Should -Be 100
     }

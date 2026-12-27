@@ -87,6 +87,7 @@ function Update-SwRunBudget {
         $state = Get-SwRunBudget
         if ($Outcome) {
             if ($null -eq $state.limitUsd) { return }
+            $before = Get-SwBudgetStatus $state
             $cost = Get-SwRunNumber $Outcome.cost
             if ($null -eq $cost) { $state.unpricedRuns++ }
             else { $state.spentUsd += [decimal]$cost }
@@ -111,6 +112,16 @@ function Update-SwRunBudget {
         if ($_.Exception.Message -like '3: Cannot verify*') { throw }
         throw '3: Cannot update budget.json. Check local write permissions, then retry.'
     } finally { if ($lock) { $lock.Dispose() } }
+    # Only a successfully persisted charge reaches here. Notify after unlocking
+    # so a slow stderr consumer cannot block another coordinator's accounting.
+    $after = Get-SwBudgetStatus $state
+    if ($before.status -ne $after.status -or (!$before.unpricedRuns -and $after.unpricedRuns)) {
+        $message = Format-SwBudgetStatus $after
+        try {
+            [Console]::Error.WriteLine($message)
+            $script:SwLastBudgetWarning = $message
+        } catch { Write-Verbose 'Budget updated but the warning stream was unavailable.' }
+    }
 }
 
 function Invoke-SwBudgetCommand {
@@ -140,8 +151,15 @@ function Invoke-SwAnalyticsCommand {
     $options = $Context.Options
     $action = if ($Context.Operands.Count) { $Context.Operands[0].ToLowerInvariant() } else { 'report' }
     if ($action -eq 'budget') { return Invoke-SwBudgetCommand $Context }
-    if ($action -notin 'report','search','export' -or ($action -ne 'search' -and $Context.Operands.Count -gt 1)) {
-        throw '2: Use analytics report, search TEXT, export or budget.'
+    $teamId = ''
+    if ($action -eq 'team') {
+        if ($Context.Operands.Count -ne 2 -or $Context.Operands[1] -cnotmatch '\A[a-f0-9]{12}\z') {
+            throw '2: Use analytics team ID with the 12-character ID from shellwave tasks list.'
+        }
+        $teamId = $Context.Operands[1]
+    }
+    if ($action -notin 'report','search','export','team' -or ($action -notin 'search','team' -and $Context.Operands.Count -gt 1)) {
+        throw '2: Use analytics report, team ID, search TEXT, export or budget.'
     }
     $term = (@($Context.Operands | Select-Object -Skip 1) -join ' ').Trim()
     if ($action -eq 'search' -and !$term) { throw '2: Give analytics search a project, agent, command, status or run ID.' }
@@ -151,9 +169,10 @@ function Invoke-SwAnalyticsCommand {
     $rows = @(foreach ($row in Get-SwRunRecord -Days $days) {
         if ($options.Agent -and $row.agent -ne $options.Agent) { continue }
         if ($folder -and $row.project -ne $folder) { continue }
-        if ($term) {
+        if ($teamId -and $row.teamId -cne $teamId) { continue }
+        if ($action -eq 'search') {
             $match = $false
-            foreach ($field in $row.project,$row.command,$row.status,$row.agent,$row.id) {
+            foreach ($field in $row.project,$row.command,$row.status,$row.agent,$row.id,([string]$row.teamId),([string]$row.taskId)) {
                 if ($field.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -ge 0) { $match = $true; break }
             }
             if (!$match) { continue }
@@ -179,9 +198,13 @@ function Invoke-SwAnalyticsCommand {
     })
     $data.budget = Get-SwBudgetStatus (Get-SwRunBudget)
     $data.note = 'Costs are reported USD estimates. Median times include answered runs only. Interactive sessions are excluded.'
-    if ($action -eq 'export') {
+    if ($teamId) {
+        $data.teamId = $teamId
+        $message = "Team $teamId. $message"
+    }
+    if ($action -in 'export','team') {
         # Leave provider conversation handles out of a portable report.
-        $data.runs = @($rows | Select-Object time,id,project,agent,command,status,seconds,tokens,cost)
+        $data.runs = @($rows | Select-Object time,id,project,agent,command,status,seconds,tokens,cost,teamId,taskId)
     }
     New-SwResult analytics 0 $message ([pscustomobject]$data)
 }
@@ -201,6 +224,13 @@ function Format-SwAnalyticsSummary {
         Format-SwText -Text (Format-SwBudgetStatus $data.budget) -Token $token -Capabilities $Capabilities
     }
     if (!$data.total.runs) { return 'No matching runs. Check filters or run shellwave history.' }
+    if ($data.action -eq 'team') {
+        foreach ($row in $data.runs) {
+            $price = 'cost unreported'
+            if ($null -ne $row.cost) { $price = 'USD ' + $row.cost.ToString('0.00####',[cultureinfo]::InvariantCulture) }
+            Format-SwText -Text "  $($row.taskId)  $($row.agent)  $($row.status)  $price" -Token text -Capabilities $Capabilities
+        }
+    }
     foreach ($item in $data.agents) { Format-SwUsageBlock -Title (Get-SwAgentLabel $item.agent) -Item $item -Capabilities $Capabilities }
     foreach ($project in $data.projects) {
         $name = if ($project.project) { $project.project } else { 'No project' }

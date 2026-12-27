@@ -180,6 +180,28 @@
         $r.data.tasks.status -join ',' | Should -Be 'cancelled,cancelled'
     }
 
+    It 'blocks a dependent task when its parent consumes the limit and attributes only completed work' {
+        try {
+            $null = Invoke-SwTestCommand -Words 'analytics','budget','0.01','--yes'
+            $r = Invoke-SwTestCommand -Words 'team','workflow',$template,'--text-only'
+            $r.exitCode | Should -Be 4
+            $r.data.tasks[1].reason | Should -Match 'budget blocked'
+            Test-Path "$env:SWFAKE_LOG\codex.prompt.txt" | Should -BeFalse
+            $report = Invoke-SwTestCommand -Words 'analytics','team',$r.data.id
+            $report.data.total.runs | Should -Be 1
+            $report.data.total.cost | Should -Be 0.0125
+            $report.data.budget.spentUsd | Should -Be 0.0125
+            $report.data.runs[0].taskId | Should -Be first
+            $report.data.runs[0].teamId | Should -Be $r.data.id
+            $plain = @{interactive=$false;vt=$false;glyphs='ascii';width=80}
+            (Format-SwAnalyticsSummary $report $plain) -join ' ' | Should -Match 'first +claude +answered +USD 0.0125'
+            $search = Invoke-SwTestCommand -Words 'analytics','search',$r.data.id
+            $search.data.total | Should -Be 1
+            (Format-SwAnalyticsSummary $search $plain) -join ' ' | Should -Match 'Task first'
+            (Invoke-SwTestCommand -Words 'analytics','team',$r.data.id,'--agent','codex').data.total.runs | Should -Be 0
+        } finally { $null = Invoke-SwTestCommand -Words 'analytics','budget','off','--yes' }
+    }
+
     It 'checks spending limits before creating a worktree or starting a task' {
         Mock Assert-SwRunBudget { throw '3: Budget blocked.' }
         Mock New-SwWorktree { throw 'Worktree creation must not be attempted' }

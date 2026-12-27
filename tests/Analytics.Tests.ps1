@@ -123,6 +123,46 @@
         (Invoke-SwTestCommand -Words 'ask','plan','--what-if').exitCode | Should -Be 0
     }
 
+    It 'warns immediately on the first unpriced run and on each threshold crossing only' {
+        $null = Invoke-SwTestCommand -Words 'analytics','budget','1','50','--yes'
+        $errors = [Console]::Error
+        $writer = [IO.StringWriter]::new()
+        try {
+            [Console]::SetError($writer)
+            Add-TestCharge $null
+            Add-TestCharge $null
+            Add-TestCharge 0.5
+            Assert-SwRunBudget
+            Add-TestCharge 0.1
+            Add-TestCharge 0.4
+            Add-TestCharge 0.1
+        } finally { [Console]::SetError($errors) }
+        $lines = @($writer.ToString().Trim() -split '\r?\n')
+        $lines.Count | Should -Be 3
+        $lines[0] | Should -Match 'Missing costs for 1 run'
+        $lines[1] | Should -Match 'budget warning'
+        $lines[2] | Should -Match 'budget blocked'
+        (Get-SwRunBudget).spentUsd | Should -Be 1.1
+    }
+
+    It 'isolates team usage, exports labels and ignores malformed identifiers in older records' {
+        $charge = @{agent='claude';status='answered';seconds=1;cost=0.1;conversation='private'}
+        foreach ($id in '123456789abc','123456789def') {
+            Add-SwRunRecord -Command team -Directory $work -Outcome $charge -TeamId $id -TaskId 'lint'
+        }
+        Add-SwRunRecord -Command team -Directory $work -Outcome $charge
+        $file = Get-SwDataPath runs.jsonl
+        [IO.File]::WriteAllText($file,[IO.File]::ReadAllText($file).Replace('123456789def','bad identifier'))
+        (Invoke-SwTestCommand -Words 'analytics','team','123456789abc').data.total.runs | Should -Be 1
+        (Invoke-SwTestCommand -Words 'analytics','search','lint').data.total | Should -Be 1
+        (Invoke-SwTestCommand -Words 'analytics','team','bad').exitCode | Should -Be 2
+        $export = Invoke-SwTestCommand -Words 'analytics','export'
+        $export.data.total.runs | Should -Be 3
+        $json = Format-SwAnalyticsSummary $export $plain
+        $json | Should -Match '123456789abc'
+        $json | Should -Not -Match 'private|bad identifier'
+    }
+
     It 'resets on UTC month change and refuses damaged settings until explicitly cleared' {
         $null = Invoke-SwTestCommand -Words 'analytics','budget','2','--yes'
         Add-TestCharge 2

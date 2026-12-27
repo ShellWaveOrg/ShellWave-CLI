@@ -78,7 +78,7 @@ function Get-SwCommandSpec {
             'analytics' = @{
                 words='text'; options='Agent','Cwd','Days','Yes'
                 run='Invoke-SwAnalyticsCommand'; format='Format-SwAnalyticsSummary'
-                usage=,@('analytics [report | search TEXT | export | budget [USD [PERCENT] | off] --yes]','Compare usage, search history or set a monthly USD limit')
+                usage=,@('analytics [report | team ID | search TEXT | export | budget [USD [PERCENT] | off] --yes]','Compare usage, search history or set a monthly USD limit')
             }
             'workspace' = @{
                 words=2; options='Cwd','File','Agent'

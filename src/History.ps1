@@ -14,7 +14,7 @@ function Invoke-SwRunFile {
 }
 
 function Add-SwRunRecord {
-    param([string]$Command,$Outcome,[string]$Directory)
+    param([string]$Command,$Outcome,[string]$Directory,[string]$TeamId,[string]$TaskId)
     # Never throws. A run that cannot be recorded must not cost the user an answer.
     if (!$Outcome -or !$Command) { return }
     try {
@@ -27,6 +27,10 @@ function Add-SwRunRecord {
             time=[datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ',[cultureinfo]::InvariantCulture)
             id=[guid]::NewGuid().ToString('N').Substring(0,12); command=$Command; agent=[string]$Outcome.agent; status=[string]$Outcome.status
             seconds=$Outcome.seconds; tokens=$tokens; cost=$Outcome.cost; project=$Directory; conversation=[string]$Outcome.conversation
+        }
+        if ($Command -eq 'team' -and $TeamId -cmatch '\A[a-f0-9]{12}\z' -and $TaskId -cmatch '\A[a-z][a-z0-9_-]{0,23}\z') {
+            $record.teamId = $TeamId
+            $record.taskId = $TaskId
         }
         $line = [Text.UTF8Encoding]::new($false).GetBytes((ConvertTo-Json -InputObject $record -Compress) + "`n")
         $path = Get-SwDataPath runs.jsonl
@@ -73,12 +77,18 @@ function ConvertFrom-SwRunRecord {
         }
         $conversation = [string]$entry.conversation
         if ($conversation -cnotmatch '\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}\z') { $conversation = '' }
-        return [pscustomobject][ordered]@{
+        $record = [ordered]@{
             time=$time.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ',[cultureinfo]::InvariantCulture); id=$entry.id
             command=$entry.command; agent=$entry.agent; status=$(if ($entry.status -cin 'answered','timeout') { $entry.status } else { 'failed' })
             seconds=(Get-SwRunNumber $entry.seconds); tokens=$tokens; cost=(Get-SwRunNumber $entry.cost)
             project=[string]$entry.project; conversation=$conversation
         }
+        if ($entry.command -eq 'team' -and $entry.teamId -is [string] -and $entry.taskId -is [string] -and
+            $entry.teamId -cmatch '\A[a-f0-9]{12}\z' -and $entry.taskId -cmatch '\A[a-z][a-z0-9_-]{0,23}\z') {
+            $record.teamId = $entry.teamId
+            $record.taskId = $entry.taskId
+        }
+        return [pscustomobject]$record
     } catch { return }
 }
 
@@ -123,7 +133,7 @@ function Format-SwRunCount {
 
 function Get-SwRunEmptyHint {
     if ($env:SHELLWAVE_HISTORY -eq 'off') { return 'Recording is off because SHELLWAVE_HISTORY is set to off.' }
-    return 'A run appears here after you use ask, explain, compare, review or commit-message.'
+    return 'A run appears here after you use ask, explain, compare, review, team or commit-message.'
 }
 
 function Get-SwRunContinuation {
@@ -195,7 +205,7 @@ function Format-SwHistorySummary {
             if ($row.seconds -ge 60) { $length = '{0} min {1:00} s' -f [Math]::Floor($row.seconds / 60),[Math]::Floor($row.seconds % 60) }
         }
         $local = [DateTimeOffset]::Parse($row.time,[cultureinfo]::InvariantCulture).LocalDateTime
-        ,@($local.ToString('yyyy-MM-dd HH:mm',[cultureinfo]::InvariantCulture),$row.command,$row.agent,$row.status,$length,$row.project)
+        ,@($local.ToString('yyyy-MM-dd HH:mm',[cultureinfo]::InvariantCulture),$row.command,$row.agent,$row.status,$length,$row.project,$row.teamId,$row.taskId)
     })
     $header = 'When','Command','Agent','Result','Time','Project'
     $sizes = foreach ($i in 0..4) {
@@ -217,6 +227,7 @@ function Format-SwHistorySummary {
         # Every line after the header shows its result in color.
         if ($token -eq 'text') { $cells[3][2] = @{answered='ok';timeout='warn';failed='error'}[$line[3]] }
         (Format-SwRow -Cells $cells -Width $width -Capabilities $Capabilities).TrimEnd()
+        if ($line[6]) { Format-SwText -Text "  Team $($line[6])  Task $($line[7])" -Token dim -Capabilities $Capabilities }
         $token = 'text'
     }
     if ($data.continue) {

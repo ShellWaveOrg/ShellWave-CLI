@@ -76,7 +76,7 @@ The [version 1 result schema](result.schema.json) fixes field names and types fo
 | setup | agents, available, selected, installed, next, herdr, loopback and optional loopbackPort (integer when a probe is requested) |
 | team | id, status, action, access, tasks, consensus for planned or executed teams. An empty review reports status empty. |
 | tasks | teams for lists, teams and running (integer) for watch all, one snapshot for an ID or a removal notice. Retry returns a new team. |
-| analytics | action plus report totals, search results, export records or budget state. Unreported costs remain null. |
+| analytics | action plus report totals, search results, export records or budget state. Team reports include teamId and runs with taskId. Older records may lack both identifiers. Unreported costs remain null. |
 | workspace | agents, profile, otherTools and preferredAgent for show, Desktop schema 1 with optional Client for export or active, session launch data for start |
 | connect | sessions, total, truncated for listings. Local status adds service and desktopProcesses. |
 | policy | disabledAgents, disableEdits, disableSessions, remoteHosts, managedUpdate and publisherThumbprint |

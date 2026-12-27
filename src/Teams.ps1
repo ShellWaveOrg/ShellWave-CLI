@@ -178,7 +178,7 @@ function Invoke-SwTeamSchedule {
                 $active.Remove($key)
                 $changed = $true
                 foreach ($field in 'status','seconds','reason','text','tokens','cost') { $task.$field = $outcome.$field }
-                Add-SwRunRecord -Command team -Outcome $outcome -Directory $State.directory
+                Add-SwRunRecord -Command team -Outcome $outcome -Directory $State.directory -TeamId $State.id -TaskId $key
             }
             if ([IO.File]::Exists("$path.cancel")) { break }
             if ($changed) {
