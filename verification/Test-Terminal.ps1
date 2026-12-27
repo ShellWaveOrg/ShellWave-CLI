@@ -10,11 +10,17 @@ if (!('ShellWave.Verification.TestConsole' -as [type])) {
 }
 
 function Wait-SwFrame {
-    param($Terminal, [string]$Marker, [int]$Offset = 0)
+    param($Terminal, [string]$Marker, [int]$Offset = 0, [string]$After)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
         $frame = $Terminal.Read().Substring($Offset) -replace '\x1b\[[0-9;:]*m',''
-        if ($frame.Contains($Marker)) { return }
+        $start = 0
+        if ($After) {
+            $at = $frame.IndexOf($After,[StringComparison]::Ordinal)
+            if ($at -lt 0) { Start-Sleep -Milliseconds 25; continue }
+            $start = $at + $After.Length
+        }
+        if ($frame.IndexOf($Marker,$start,[StringComparison]::Ordinal) -ge 0) { return }
         Start-Sleep -Milliseconds 25
     } while ($watch.ElapsedMilliseconds -lt 15000)
     throw "Timed out waiting for terminal text '$Marker'."
@@ -74,7 +80,13 @@ try {
         try {
             # Refresh appears in the footer once every dashboard read is done.
             Wait-SwFrame -Terminal $terminal -Marker 'f Refresh'
-            Start-Sleep -Milliseconds 2200
+            # Slow hosts cap animation progress per frame. Wait for the closed
+            # eye and its subsequent reopening, even if both arrived in one read.
+            if ($key -eq 'q') {
+                Wait-SwFrame -Terminal $terminal -After '████▀██▀█▄█▀' -Marker '████ ██ █▄█▀'
+            }
+            # Let ConPTY drain the remainder of the last rendered row.
+            Start-Sleep -Milliseconds 100
             $opening = $terminal.Read()
             if ($opening.Contains('Welcome to ShellWave')) { throw 'Setup reopened on repeat launch.' }
             $offset = $opening.Length
