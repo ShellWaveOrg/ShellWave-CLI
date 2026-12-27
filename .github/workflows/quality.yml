@@ -1,5 +1,9 @@
 name: Quality
 on: [push, pull_request]
+# Test the branch and PR merge separately. Keep every main, release and tag run.
+concurrency:
+  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || (startsWith(github.ref, 'refs/heads/feature/') && github.ref) || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

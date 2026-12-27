@@ -8,7 +8,7 @@ This combined preview is available from source. Version 0.5.0 remains the public
 * Exchange agent selections with Desktop and inspect the local Connect service. Approved hosts support session listing and stop over WinRM HTTPS.
 * Inspect administrator policy with `policy`. Signed per-user installations can opt into managed updates.
 
-See the [migration notes](docs/ENTERPRISE.md). No new settings, contacts with remote hosts or scheduled tasks are enabled by upgrading alone.
+See the [migration notes](docs/MIGRATION.md) and [enterprise controls](docs/ENTERPRISE.md). No new settings, contacts with remote hosts or scheduled tasks are enabled by upgrading alone.
 
 # ShellWave CLI 0.5.0 (unsigned preview)
 
