@@ -88,6 +88,9 @@ function Invoke-SwWorkspaceCommand {
         ($action -ne 'start' -and $words.Count -gt 1) -or ($action -in 'export','active' -and $options.File)) {
         throw '2: Use workspace show [--file PATH], workspace start AGENT or workspace export.'
     }
+    if ($options.Agents -and $action -ne 'export') {
+        throw '2: Use --agents only with workspace export.'
+    }
     if ($options.Agent -and $action -notin 'export','active') {
         throw '2: Use --agent only with workspace export or workspace active.'
     }
@@ -100,6 +103,12 @@ function Invoke-SwWorkspaceCommand {
             $local = Invoke-SwConnectCommand -Context @{Operands=@('sessions');Options=@{};Capabilities=$Context.Capabilities}
             $live = @($local.data.sessions | Where-Object state -eq 'live' | ForEach-Object agent)
             $ids = @(foreach ($name in $map.Keys) { if ($name -in $live) { $map[$name] } })
+        } elseif ($options.Agents) {
+            # Preserve the requested order and never silently narrow an explicit team.
+            $ids = @(foreach ($name in $options.Agents) {
+                if (!$available[$name]) { throw "3: Cannot export a team without $name. Run shellwave setup $name." }
+                $map[$name]
+            })
         } else {
             $ids = @(foreach ($name in $map.Keys) { if ($available[$name]) { $map[$name] } })
         }

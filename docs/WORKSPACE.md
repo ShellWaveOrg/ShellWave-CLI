@@ -16,6 +16,10 @@ To reuse a selection across tasks, preview `shellwave team run "Check the tests"
 
 To send the detected selection to Desktop, run `shellwave workspace export` and copy its JSON to **Paste profile** in Desktop. To send just the tools behind live CLI sessions, use `shellwave workspace active`. Either command returns exit 3 when there is no selection. Use the plain output for Desktop. With `--json` the profile is inside the CLI result's `data` field.
 
+To export a specific team, use `shellwave workspace export --agents codex,claude --agent claude`. The plural `--agents` selects two to four different installed agents from Claude, Codex, Grok and OpenCode, in the order given. The optional singular `--agent` picks a preferred Desktop client from that selection. A missing agent stops the entire export with exit code 3. Only `workspace export` accepts `--agents`.
+
+Without `--agents`, export includes every detected agent, including Hermes and Goose if installed. Those two support interactive sessions only. Use an explicit team selection when [saving a profile for team runs and reviews](TEAMS.md#reuse-a-team).
+
 | CLI agent | Desktop tool |
 | --- | --- |
 | claude | claude-code |

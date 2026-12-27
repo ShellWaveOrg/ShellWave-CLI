@@ -13,7 +13,14 @@ Without `--agents` or `--workspace`, run and review use all installed supported 
 
 ## Reuse a team
 
-Save a trusted [Desktop workspace profile](WORKSPACE.md) once, then use it with different questions and reviews. For example, save this as `reviewers.json` outside the repository.
+Save a trusted [Desktop workspace profile](WORKSPACE.md) once, then use it with different questions and reviews. To create a profile from installed agents in PowerShell, choose a new file outside the repository.
+
+```powershell
+$reviewers = shellwave workspace export --agents codex,claude
+if ($LASTEXITCODE -eq 0) { $reviewers | Set-Content -LiteralPath ..\reviewers.json -Encoding UTF8 }
+```
+
+The profile contains the two selected agents in order. You can also save this JSON directly.
 
 ```json
 {"Schema":1,"Tools":["codex-cli","claude-code"],"Models":[],"Servers":[],"Skills":[]}

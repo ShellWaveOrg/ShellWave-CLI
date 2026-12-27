@@ -70,6 +70,32 @@ Describe 'Desktop profiles, Connect and enterprise controls' {
         $read.data.agents.agent | Should -Be 'codex'
         $read.data.agents.available | Should -BeTrue
     }
+    It 'exports just the ordered team and preserves the order in a team preview' {
+        Mock Resolve-SwAgent { 'fixture.exe' } -ParameterFilter { $Agent -in 'claude','goose','opencode' }
+        (Invoke-SwTestCommand -Words workspace,export).data.Tools | Should -Contain 'goose'
+        $team = Invoke-SwTestCommand -Words 'workspace','export','--agents','codex,claude','--agent','claude'
+        $team.exitCode | Should -Be 0
+        ($team.data.Tools -join ',') | Should -BeExactly 'codex-cli,claude-code'
+        $team.data.Client | Should -BeExactly 'Claude Code'
+        [IO.File]::WriteAllText($sourceFile,(Format-SwWorkspaceSummary $team @{}))
+        $preview = Invoke-SwTestCommand -Words 'team','run','fixture','--workspace',$sourceFile,'--text-only','--what-if'
+        $preview.exitCode | Should -Be 0
+        ($preview.data.tasks.agent -join ',') | Should -BeExactly 'codex,claude'
+        (Invoke-SwTestCommand -Words 'workspace','export','--agents','codex,claude','--agent','opencode').exitCode | Should -Be 2
+    }
+    It 'rejects incomplete teams, session-only agents and --agents outside export' {
+        $missing = Invoke-SwTestCommand -Words 'workspace','export','--agents','codex,claude'
+        $missing.exitCode | Should -Be 3
+        $missing.message | Should -Match 'shellwave setup claude'
+        foreach ($names in 'codex','codex,codex','codex,goose','hermes,claude') {
+            (Invoke-SwTestCommand -Words 'workspace','export','--agents',$names).exitCode | Should -Be 2
+        }
+        foreach ($action in 'show','active') {
+            (Invoke-SwTestCommand -Words 'workspace',$action,'--agents','codex,claude').exitCode | Should -Be 2
+        }
+        (Invoke-SwTestCommand -Words 'workspace','start','codex','--agents','codex,claude').exitCode | Should -Be 2
+        (Invoke-SwTestCommand -Words 'workspace','--agents','codex,claude').exitCode | Should -Be 2
+    }
     It 'round trips a preferred Desktop client without changing the global default' {
         $before = $env:SHELLWAVE_DEFAULT_AGENT
         $r = Invoke-SwTestCommand -Words 'workspace','export','--agent','codex'
