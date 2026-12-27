@@ -1,8 +1,8 @@
-﻿# Preview three dashboard frames with synthetic data. No live discovery or agent calls.
+﻿# Preview four dashboard frames with synthetic data. No live discovery or agent calls.
 [CmdletBinding()]
-param([ValidateSet('Home','Choose','Access','All')][string]$Step='All')
+param([ValidateSet('Home','Choose','Access','Teams','All')][string]$Step='All')
 $ErrorActionPreference = 'Stop'
-foreach ($part in 'Setup','Tui','Render','Theme','Cards','Screen') {
+foreach ($part in 'Setup','Tui','Render','Theme','Cards','Screen','Teams') {
     . "$PSScriptRoot/../src/$part.ps1"
 }
 $caps = Get-SwCapabilities -Options @{}
@@ -18,9 +18,23 @@ $state.Agents = @(foreach ($name in 'claude','codex','grok','opencode','hermes',
 $state.Components = @(@{name='desktop';installed=$false},@{name='connect';installed=$false})
 $state.SessionsReady = $true
 $state.Index = 1
-foreach ($frame in 'Home','Choose','Access') {
+foreach ($frame in 'Home','Choose','Access','Teams') {
     if ($frame -eq 'Choose') { Update-SwTuiKey $state @{Key='W';KeyChar='w'} }
     if ($frame -eq 'Access') { Update-SwTuiKey $state @{Key='Enter';KeyChar=[char]13} }
+    if ($frame -eq 'Teams') {
+        $state.Setup = $null
+        Update-SwTuiKey $state @{Key='T';KeyChar='t'}
+        $state.TeamView.Activity = @{running=2;teams=@(
+            @{id='2d9c820314ad';status='running';tasks=@(
+                @{id='tests';agent='codex';status='answered'}
+                @{id='review';agent='claude';status='running'}
+                @{id='summary';agent='codex';status='waiting'}
+            )}
+            @{id='8f402eb9dd1a';status='running';tasks=@(
+                @{id='docs';agent='opencode';status='running'}
+            )}
+        )}
+    }
     if ($Step -eq 'All' -or $Step -eq $frame) {
         Format-SwTuiFrame $state $ctx $width 24
     }

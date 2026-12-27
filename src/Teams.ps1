@@ -393,6 +393,13 @@ function Get-SwTeamActivity {
     return @{teams=$teams;running=$running}
 }
 
+function Get-SwLastActivityPage {
+    param($Activity,[int]$Height)
+    $count = 0
+    foreach ($team in $Activity.teams) { if ($team.status -eq 'running') { $count += $team.tasks.Count } }
+    return [int][Math]::Floor([Math]::Max(0,$count-1) / [Math]::Max(1,$Height-8))
+}
+
 function Format-SwActivityFrame {
     param($Activity,$Capabilities,[int]$Width,[int]$Height,[int]$PageIndex)
     if ($Width -lt 80 -or $Height -lt 24) {
@@ -415,7 +422,17 @@ function Format-SwActivityFrame {
         elseif ($item.status -eq 'waiting') { $token = 'dim' }
         Format-SwCardRow -Cells @(@('',2,''),@($tasks[$i].team,15,'dim'),@($item.id,26,'heading'),@($item.agent,12,'text'),@($item.status,0,$token)) @page
     })
+    if ($tasks.Count) {
+        $heading = Format-SwCardRow -Cells @(@('',2,''),@('Team',15,'dim'),@('Task',26,'dim'),@('Agent',12,'dim'),@('Status',0,'dim')) @page
+        $rows = @($heading) + $rows
+    } else {
+        $note = 'No active teams. Start a team in another terminal to see it here.'
+        if (!$Activity) { $note = 'Reading team activity...' }
+        elseif ($Activity.failed) { $note = 'Could not read team activity. Retrying...' }
+        $rows = @(Format-SwCardRow -Cells @(@('',2,''),@($note,0,'dim')) @page)
+    }
     $label = "$($Activity.running) active teams"
+    if (!$Activity -or $Activity.failed) { $label = '' }
     if ($Activity.running -eq 1) { $label = '1 active team' }
     Format-SwCard -Title @('Agent activity','heading') -Rows $rows -Status @($label,'accent') @page
     Format-SwText -Text "  Page $($number+1)/$pages  Left/Right pages  Q or Esc closes this view." -Token dim -Capabilities $Capabilities
@@ -450,9 +467,7 @@ function Invoke-SwTaskDashboard {
                     $page = 0
                 }
                 if ($All) {
-                    $count = 0
-                    foreach ($team in $State.teams) { if ($team.status -eq 'running') { $count += $team.tasks.Count } }
-                    $page = [Math]::Min($page,[int][Math]::Floor(($count-1) / [Math]::Max(1,$h-8)))
+                    $page = [Math]::Min($page,(Get-SwLastActivityPage $State $h))
                     $frame = @(Format-SwActivityFrame -Activity $State -Capabilities $caps -Width $w -Height $h -PageIndex $page)
                 } else { $frame = @(Format-SwTaskFrame -State $State -Capabilities $caps -Width $w -Height $h) }
                 if ($last.Count -gt $frame.Count) { $frame += @('') * ($last.Count-$frame.Count) }

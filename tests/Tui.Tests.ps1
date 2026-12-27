@@ -1,5 +1,6 @@
 ﻿BeforeAll {
     . "$PSScriptRoot/../src/Tui.ps1"
+    . "$PSScriptRoot/../src/Teams.ps1"
     . "$PSScriptRoot/../src/Cards.ps1"
     . "$PSScriptRoot/../src/Screen.ps1"
     . "$PSScriptRoot/../src/Theme.ps1"
@@ -108,6 +109,33 @@ BeforeEach {
     }
     $script:state = New-SwTuiState -Context $ctx
 }
+
+    It 'opens Teams from home, handles an idle coordinator and pages without changing tabs' {
+        $state.Request = ''
+        Send-TestKey T t
+        (Format-SwTuiFrame $state $ctx 80 24) | Should -Match 'Reading team activity'
+        $state.TeamView.Activity = @{running=0;teams=@()}
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'No active teams'
+        $frame | Should -Match 'Q or Esc'
+        $tasks = @(foreach ($n in 1..17) { @{id="step$n";agent='codex';status='running';text='secret'} })
+        $state.TeamView.Activity = @{running=1;teams=@(@{id='aaaaaaaaaaaa';status='running';tasks=$tasks})}
+        Send-TestKey RightArrow
+        Send-TestKey PageDown
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Page 2/2'
+        $frame | Should -Match 'step17'
+        $frame | Should -Not -Match 'secret'
+        Send-TestKey LeftArrow
+        $state.TeamView.Page | Should -Be 0
+        Send-TestKey Escape
+        $state.TeamView | Should -BeNullOrEmpty
+        $state.Tab | Should -Be 0
+        Send-TestKey T t
+        Send-TestKey Q q
+        $state.Quit | Should -BeFalse
+        $state.TeamView | Should -BeNullOrEmpty
+    }
 
     It 'rejects redirected input before touching the console' {
         $ctx.Capabilities.isRedirected=$true

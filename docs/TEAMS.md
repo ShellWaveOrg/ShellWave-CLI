@@ -72,6 +72,8 @@ The optional text supplements each task. A workflow may contain 1–12 tasks, wi
 
 ## Track and retry
 
+Press **t** on Dashboard to see all active local teams. Each row shows the team ID, task, agent and status. The view refreshes about once a second, including when no teams are running. Use Left and Right or Page Up and Page Down to change pages. **q** or **Esc** returns to Dashboard and leaves the teams running. Completed teams leave the view. Use `shellwave tasks list` to find retained results.
+
 ```powershell
 shellwave tasks list
 shellwave tasks watch

@@ -10,7 +10,7 @@ From the repository root in Windows PowerShell 5.1 or PowerShell 7.4, run the fo
 .\docs\demo.ps1
 ```
 
-This prints three dashboard frames with sample data. Add `-Step Home`, `-Step Choose` or `-Step Access` to see just one. It never probes your installed agents, logs in or sends a prompt. The captures below use the same renderer at 92 columns with sample data and the version hidden.
+This prints four dashboard frames with sample data. Add `-Step Home`, `-Step Choose`, `-Step Access` or `-Step Teams` to see just one. It never probes your installed agents, logs in or sends a prompt. The captures below use the same renderer at 92 columns with sample data and the version hidden.
 
 ![Dashboard with a sample project and one installed agent](demo-home.png)
 
@@ -23,6 +23,10 @@ This prints three dashboard frames with sample data. Add `-Step Home`, `-Step Ch
 5. Press **Esc** to leave setup, **Backspace** to go back one step, or **q** to quit. Setup is always available from Dashboard. An empty file at %LOCALAPPDATA%\ShellWave\cli\welcome.seen remembers that setup opened. It contains no wizard choices. If you navigate before discovery finishes or local storage is unavailable, use **w** to open setup manually.
 
 ![Setup showing detected and missing agents](demo-setup.png)
+
+## Watch a running team
+
+Press **t** on Dashboard to follow [teams](TEAMS.md#track-and-retry) started in other terminals. Leave this view open to catch new work. Use the left and right arrows to change pages and **Esc** to return. Try `.\docs\demo.ps1 -Step Teams` for a sample without launching agents.
 
 ## If a different command opens
 

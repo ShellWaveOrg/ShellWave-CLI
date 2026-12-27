@@ -51,6 +51,7 @@
         # An open palette is a hashtable with Items, Filter, Index and Detail.
         Palette = $null
         Setup = $null
+        TeamView = $null
         # Passed to one session start, so an answer can continue there.
         Conversation = ''
         # Questions and answers stay here and are never written anywhere.
@@ -788,6 +789,16 @@ function Update-SwTuiKey {
         if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
         return
     }
+    if ($State.TeamView) {
+        $view = $State.TeamView
+        if ($code -eq 'Escape' -or $char -in 'q','t') {
+            if ($view.Worker) { $view.Worker.Dispose() }
+            $State.TeamView = $null
+        } elseif ($code -in 'RightArrow','PageDown') {
+            $view.Page = [Math]::Min($view.Page+1,(Get-SwLastActivityPage $view.Activity $State.Capabilities.height))
+        } elseif ($code -in 'LeftArrow','PageUp') { $view.Page = [Math]::Max(0,$view.Page-1) }
+        return
+    }
     if ($State.Setup) { Update-SwSetupKey -State $State -Key $Key; return }
     if ($State.Palette) { Update-SwTuiPaletteKey -State $State -Key $Key; return }
     if (!$State.Edit -and !$State.Confirm -and !$State.Help) {
@@ -860,6 +871,10 @@ function Update-SwTuiKey {
             $State.Request = if ($State.Action -eq 'login') { 'auth' } else { 'session' }
         }
         $State.Confirm = ''
+        return
+    }
+    if ($State.Tab -eq 0 -and $char -eq 't') {
+        $State.TeamView = @{Page=0;Clock=[Diagnostics.Stopwatch]::new()}
         return
     }
     if ($State.Tab -eq 0 -and $char -eq 'w') {
@@ -956,6 +971,40 @@ function Invoke-SwTuiHandoff {
     }
 }
 
+function Update-SwTeamView {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Read-only team observer.')]
+    param($View,[string]$Root,[int]$Height)
+    # Keep one private runspace while the view is open. Read only active
+    # leases, without accumulating completed teams during long sessions.
+    if (!$View.Worker) {
+        $View.Worker = [powershell]::Create()
+        $null = $View.Worker.AddScript({
+            param($manifest)
+            $ErrorActionPreference = 'Stop'
+            if (!$observerModule) { $observerModule = Import-Module -Name $manifest -PassThru }
+            & $observerModule { Get-SwTeamActivity }
+        }).AddArgument((Join-Path $Root 'ShellWave.psd1'))
+    }
+    if ($View.Handle) {
+        if (!$View.Handle.IsCompleted) { return $false }
+        try {
+            $result = $View.Worker.EndInvoke($View.Handle)
+            $View.Activity = $result[0]
+        } catch {
+            $View.Activity = @{failed=$true;teams=@()}
+            $View.Worker.Streams.Error.Clear()
+        }
+        $View.Handle = $null
+        $View.Clock.Restart()
+        $View.Page = [Math]::Min($View.Page,(Get-SwLastActivityPage $View.Activity $Height))
+        return $true
+    }
+    if (!$View.Clock.IsRunning -or $View.Clock.ElapsedMilliseconds -ge 1000) {
+        $View.Handle = $View.Worker.BeginInvoke()
+    }
+    return $false
+}
+
 function Start-SwTui {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
     param($Context)
@@ -986,6 +1035,7 @@ function Start-SwTui {
             $height = [Console]::WindowHeight
             if ($width -ne $caps.width -or $height -ne $caps.height) {
                 $state.Swim = -1
+                if ($state.TeamView) { $state.TeamView.Page = 0 }
                 $caps.width = $width
                 $caps.height = $height
                 $previousRows = $null
@@ -1031,6 +1081,7 @@ function Start-SwTui {
                     if ($state.CloseAfterWork) { break }
                 }
             }
+            if ($state.TeamView -and (Update-SwTeamView -View $state.TeamView -Root $Context.Root -Height $height)) { $dirty = $true }
             # A chained query owns the next frame. The current result is not ready for input.
             if ($state.Request) { continue }
             if ($dirty) {
@@ -1079,6 +1130,7 @@ function Start-SwTui {
         return 0
     } finally {
         try {
+            if ($state.TeamView.Worker) { $state.TeamView.Worker.Dispose() }
             if ($job) { $job.Worker.Dispose() }
         } finally { Write-SwTuiMode -Capabilities $caps -Active $false -Previous $previous }
     }

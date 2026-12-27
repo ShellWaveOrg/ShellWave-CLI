@@ -2,7 +2,7 @@
 
 Run `shellwave help` for the list of commands, `shellwave help ask` for one command in full and `shellwave help --all` for the complete syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. The first interactive launch offers guided setup after discovery. Press **Esc** to skip it or **w** on Dashboard to reopen it. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
 
-Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
+Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **t** opens the live Teams view and **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 
 | Command | Behavior |
 | --- | --- |

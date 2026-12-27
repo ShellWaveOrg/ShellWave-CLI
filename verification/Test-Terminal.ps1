@@ -139,6 +139,25 @@ try {
     $lease = [IO.File]::Open("$path.lock",'CreateNew','Write','None')
     try {
         [IO.File]::WriteAllText($path,'{"id":"abcdef123456","action":"run","access":"text","status":"running","tasks":[{"id":"sample","agent":"codex","status":"running"}]}')
+        $panel = [ShellWave.Verification.TestConsole]::new($Root,$false)
+        try {
+            Wait-SwFrame -Terminal $panel -Marker 't Teams'
+            $panel.Send('t')
+            Wait-SwFrame -Terminal $panel -Marker 'Agent activity'
+            Wait-SwFrame -Terminal $panel -Marker 'sample'
+            $offset = $panel.Read().Length
+            $changed = [IO.File]::ReadAllText($path).Replace('sample','updatedtask')
+            [IO.File]::WriteAllText("$path.tmp",$changed)
+            [IO.File]::Replace("$path.tmp",$path,[NullString]::Value)
+            Wait-SwFrame -Terminal $panel -Marker 'updatedtask' -Offset $offset
+            $offset = $panel.Read().Length
+            $panel.Send([string]$esc)
+            Wait-SwFrame -Terminal $panel -Marker 'Coding agents' -Offset $offset
+            $panel.Send('q')
+            if ($panel.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel")) { throw 'Teams view interrupted the coordinator.' }
+            [IO.File]::WriteAllText($path,$changed.Replace('updatedtask','sample'))
+            'Dashboard Teams shortcut, background refresh and return passed'
+        } finally { $panel.Dispose() }
         $watcher = [ShellWave.Verification.TestConsole]::new($Root,$false,$false,$true)
         try {
             Wait-SwFrame -Terminal $watcher -Marker 'Team abcdef123456'

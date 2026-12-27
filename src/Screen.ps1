@@ -268,7 +268,7 @@ function Format-SwHomeView {
         elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $hints += 'Enter','Attach' }
         else { $hints += 'Enter','Open' }
     }
-    return @{ Body=$body; Hints=($hints + @('w','Setup',':','Commands','f','Refresh','/','Filter','Tab','Pages')) }
+    return @{ Body=$body; Hints=($hints + @('w','Setup','t','Teams','f','Refresh',':','Commands','/','Filter','Tab','Pages')) }
 }
 
 function Format-SwSettingRow {
@@ -917,6 +917,12 @@ function Format-SwTuiFrame {
     $screen = [string[]]::new([Math]::Max(1,$Height))
     if ($Width -lt 80 -or $Height -lt 24) {
         $screen[0] = Format-SwText 'Resize to at least 80x24. Press q to quit.' warn $caps -Limit ([Math]::Max(0,$Width - 1))
+        return $screen -join [Environment]::NewLine
+    }
+    if ($State.TeamView) {
+        $view = $State.TeamView
+        $lines = @(Format-SwActivityFrame -Activity $view.Activity -Capabilities $caps -Width $Width -Height $Height -PageIndex $view.Page)
+        for ($i=0; $i -lt $lines.Count; $i++) { $screen[$i] = $lines[$i] }
         return $screen -join [Environment]::NewLine
     }
     $limit = Get-SwTuiWidth -Width $Width
