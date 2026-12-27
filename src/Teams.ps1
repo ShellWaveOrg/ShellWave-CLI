@@ -53,8 +53,24 @@ function Read-SwTeamSnapshot {
     if ($Id -cnotmatch '\A[a-f0-9]{12}\z') { throw '2: Expected a 12-character team ID from shellwave tasks list.' }
     $path = Get-SwDataPath "teams\$Id.json"
     try {
-        if ([IO.FileInfo]::new($path).Length -gt 64KB) { throw 'Invalid record' }
-        $row = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path)) -ErrorAction Stop
+        # Check the lease first. Reading an older running snapshot before the
+        # owner's final replace and unlock could falsely report an interruption.
+        # The owner holds an exclusive lease. A crash releases it, even if
+        # Windows reuses the process ID before the next watch command.
+        $active = $false
+        if ([IO.File]::Exists("$path.lock")) {
+            try { [IO.File]::Open("$path.lock",'Open','Read','ReadWrite').Dispose() }
+            catch [IO.IOException] { $active = $true }
+        }
+        # Allow the scheduler to atomically replace or remove a snapshot while
+        # this reader holds the old version open.
+        $stream = [IO.File]::Open($path,'Open','Read',[IO.FileShare]::Read -bor [IO.FileShare]::Delete)
+        try {
+            if ($stream.Length -gt 64KB) { throw 'Invalid record' }
+            $reader = [IO.StreamReader]::new($stream)
+            try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+        $row = ConvertFrom-Json -InputObject $json -ErrorAction Stop
         if ($row.id -cne $Id -or $row.tasks -isnot [array] -or !$row.tasks.Count -or $row.tasks.Count -gt 12) { throw 'Invalid record' }
         if ($row.action -notin 'workflow','review','run' -or $row.access -notin 'edit','text','read' -or
             $row.status -notin 'completed','running','cancelled','failed') { throw 'Unknown state' }
@@ -67,18 +83,9 @@ function Read-SwTeamSnapshot {
         # Don't render arbitrary properties inserted into a local snapshot.
         $row.tasks = @($row.tasks | Select-Object id,agent,status,needs,worktree,seconds)
     } catch { throw '2: Cannot read this team. Run shellwave tasks list to check the ID.' }
-    if ($row.status -eq 'running') {
-        # The owner holds an exclusive lease. A crash releases it, even if
-        # Windows reuses the process ID before the next watch command.
-        $active = $false
-        if ([IO.File]::Exists("$path.lock")) {
-            try { [IO.File]::Open("$path.lock",'Open','Read','ReadWrite').Dispose() }
-            catch [IO.IOException] { $active = $true }
-        }
-        if (!$active) {
-            $row.status = 'interrupted'
-            foreach ($task in $row.tasks) { if ($task.status -in 'waiting','running') { $task.status = 'interrupted' } }
-        }
+    if ($row.status -eq 'running' -and !$active) {
+        $row.status = 'interrupted'
+        foreach ($task in $row.tasks) { if ($task.status -in 'waiting','running') { $task.status = 'interrupted' } }
     }
     return $row
 }
@@ -342,45 +349,144 @@ function Format-SwTaskFrame {
     Format-SwText -Text '  Q or Esc closes this view. The team keeps running.' -Token dim -Capabilities $Capabilities
 }
 
+function Get-SwTeamActivity {
+    param($Previous)
+    # Enumerate coordinator leases, never the full history. Recheck each previously
+    # running team once after its lease disappears to capture the final result.
+    $dir = Get-SwDataPath teams
+    $ids = @{}
+    if ([IO.Directory]::Exists($dir)) {
+        foreach ($path in [IO.Directory]::EnumerateFiles($dir,'*.json.lock')) {
+            if ([IO.Path]::GetFileName($path) -cmatch '\A([0-9a-f]{12})\.json\.lock\z') { $ids[$Matches[1]] = $true }
+        }
+    }
+    $rows = @{}
+    foreach ($team in $Previous.teams) {
+        $rows[$team.id] = $team
+        if ($team.status -eq 'running') { $ids[$team.id] = $true }
+    }
+    foreach ($id in $ids.Keys) {
+        try { $team = Read-SwTeamSnapshot $id }
+        catch {
+            if ($rows.ContainsKey($id)) {
+                $status = 'unavailable'
+                if (![IO.File]::Exists((Get-SwDataPath "teams\$id.json"))) { $status = 'removed' }
+                $rows[$id] = @{id=$id;status=$status;tasks=@()}
+            }
+            continue
+        }
+        if ($team.status -ne 'running' -and !$rows.ContainsKey($id)) { continue }
+        $rows[$id] = [pscustomobject]@{
+            id=$id;status=$team.status;action=$team.action
+            tasks=@($team.tasks | Select-Object id,agent,status)
+        }
+    }
+    $teams = @($rows.Values | Sort-Object id)
+    $running = @($teams | Where-Object status -eq 'running').Count
+    return @{teams=$teams;running=$running}
+}
+
+function Format-SwActivityFrame {
+    param($Activity,$Capabilities,[int]$Width,[int]$Height,[int]$PageIndex)
+    if ($Width -lt 80 -or $Height -lt 24) {
+        return Format-SwTaskFrame -Capabilities $Capabilities -Width $Width -Height $Height
+    }
+    $page = @{Width=[Math]::Min(100,$Width-1);Capabilities=$Capabilities}
+    $size = $Height - 8
+    $tasks = @(foreach ($team in $Activity.teams) {
+        if ($team.status -eq 'running') {
+            foreach ($item in $team.tasks) { @{team=$team.id;task=$item} }
+        }
+    })
+    $pages = [Math]::Max(1,[int][Math]::Ceiling($tasks.Count / $size))
+    $number = [Math]::Min($PageIndex,$pages-1)
+    $rows = @(for ($i=$number*$size; $i -lt [Math]::Min($tasks.Count,($number+1)*$size); $i++) {
+        $item = $tasks[$i].task
+        $token = 'warn'
+        if ($item.status -eq 'answered') { $token = 'ok' }
+        elseif ($item.status -eq 'running') { $token = 'accent' }
+        elseif ($item.status -eq 'waiting') { $token = 'dim' }
+        Format-SwCardRow -Cells @(@('',2,''),@($tasks[$i].team,15,'dim'),@($item.id,26,'heading'),@($item.agent,12,'text'),@($item.status,0,$token)) @page
+    })
+    $label = "$($Activity.running) active teams"
+    if ($Activity.running -eq 1) { $label = '1 active team' }
+    Format-SwCard -Title @('Agent activity','heading') -Rows $rows -Status @($label,'accent') @page
+    Format-SwText -Text "  Page $($number+1)/$pages  Left/Right pages  Q or Esc closes this view." -Token dim -Capabilities $Capabilities
+}
+
 function Invoke-SwTaskDashboard {
-    param($State,$Capabilities,[int]$TimeoutSeconds)
-    $previous = [Console]::TreatControlCAsInput
+    param($State,$Context,[int]$TimeoutSeconds,[switch]$All)
+    $caps = $Context.Capabilities
+    $interactive = $caps.interactive -and $caps.vt -and !$Context.Options.Json -and !$Context.Options.Quiet -and
+        (Test-SwTuiConsole -Capabilities $caps)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $last = $null
     $id = $State.id
+    $page = 0
+    $seen = @{}
+    $code = 0
+    $message = ''
+    if ($interactive) { $previous = [Console]::TreatControlCAsInput }
     try {
-        Write-SwTuiMode -Capabilities $Capabilities -Active $true -Previous $previous
-        while ($State.status -eq 'running') {
-            $w = [Console]::WindowWidth
-            $h = [Console]::WindowHeight
-            if ($w -ne $Capabilities.width -or $h -ne $Capabilities.height) {
-                if ($last -and $h -gt 0) {
-                    Write-SwScreen -Rows ([string[]]@('') * [Math]::Min($h,$last.Count)) -Previous $null -Capabilities $Capabilities
+        if ($interactive) { Write-SwTuiMode -Capabilities $caps -Active $true -Previous $previous }
+        while (($All -and $State.running) -or (!$All -and $State.status -eq 'running')) {
+            if ($interactive) {
+                $w = [Console]::WindowWidth
+                $h = [Console]::WindowHeight
+                if ($w -ne $caps.width -or $h -ne $caps.height) {
+                    if ($last -and $h -gt 0) {
+                        Write-SwScreen -Rows ([string[]]@('') * [Math]::Min($h,$last.Count)) -Previous $null -Capabilities $caps
+                    }
+                    $last = $null
+                    $caps.width = $w
+                    $caps.height = $h
+                    $page = 0
                 }
-                $last = $null
-                $Capabilities.width = $w
-                $Capabilities.height = $h
-            }
-            $frame = @(Format-SwTaskFrame -State $State -Capabilities $Capabilities -Width $w -Height $h)
-            Write-SwScreen -Rows $frame -Previous $last -Capabilities $Capabilities
-            $last = $frame
-            if ([Console]::KeyAvailable) {
-                $key = [Console]::ReadKey($true)
-                if ($key.Key -in 'Q','Escape' -or $key.KeyChar -eq [char]3) {
-                    return New-SwResult tasks 0 "Stopped watching $id. The team keeps running." $State
+                if ($All) {
+                    $count = 0
+                    foreach ($team in $State.teams) { if ($team.status -eq 'running') { $count += $team.tasks.Count } }
+                    $page = [Math]::Min($page,[int][Math]::Floor(($count-1) / [Math]::Max(1,$h-8)))
+                    $frame = @(Format-SwActivityFrame -Activity $State -Capabilities $caps -Width $w -Height $h -PageIndex $page)
+                } else { $frame = @(Format-SwTaskFrame -State $State -Capabilities $caps -Width $w -Height $h) }
+                if ($last.Count -gt $frame.Count) { $frame += @('') * ($last.Count-$frame.Count) }
+                Write-SwScreen -Rows $frame -Previous $last -Capabilities $caps
+                $last = $frame
+                if ([Console]::KeyAvailable) {
+                    $key = [Console]::ReadKey($true)
+                    if ($key.Key -in 'Q','Escape' -or $key.KeyChar -eq [char]3) {
+                        $message = 'Stopped watching. Work continues.'
+                        break
+                    }
+                    if ($key.Key -in 'RightArrow','PageDown') { $page++ }
+                    if ($key.Key -in 'LeftArrow','PageUp') { $page = [Math]::Max(0,$page-1) }
+                }
+            } elseif (!$Context.Options.Json -and !$Context.Options.Quiet) {
+                $teams = @($State)
+                if ($All) { $teams = $State.teams }
+                foreach ($team in $teams) {
+                    $line = Format-SwTeamLine $team
+                    if ($line -ne $seen[$team.id]) { Write-SwRunNotice $Context $line; $seen[$team.id] = $line }
                 }
             }
             if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
-                return New-SwResult tasks 1 "Stopped watching after $TimeoutSeconds seconds. Team $id is still running." $State
+                $message = "Stopped watching after $TimeoutSeconds seconds. Work continues."
+                $code = 1
+                break
             }
-            Start-Sleep -Milliseconds 200
-            if (![IO.File]::Exists((Get-SwDataPath "teams\$id.json"))) {
+            Start-Sleep -Milliseconds 250
+            if ($All) { $State = Get-SwTeamActivity $State }
+            elseif (![IO.File]::Exists((Get-SwDataPath "teams\$id.json"))) {
                 return New-SwResult tasks 0 "Team $id stopped reporting. Its snapshot was removed." @{status='removed';id=$id}
-            }
-            $State = Read-SwTeamSnapshot $id
+            } else { $State = Read-SwTeamSnapshot $id }
         }
-        return New-SwResult tasks 0 (Format-SwTeamLine $State) $State
-    } finally { Write-SwTuiMode -Capabilities $Capabilities -Active $false -Previous $previous }
+    } finally {
+        if ($interactive) { Write-SwTuiMode -Capabilities $caps -Active $false -Previous $previous }
+    }
+    if (!$message) {
+        if ($All) { $message = "Finished watching $($State.teams.Count) teams." }
+        else { $message = Format-SwTeamLine $State }
+    }
+    New-SwResult tasks $code $message $State
 }
 
 function Invoke-SwTasksCommand {
@@ -393,7 +499,13 @@ function Invoke-SwTasksCommand {
     if ($action -notin 'list','watch','cancel','retry' -or ($action -eq 'list' -and $id) -or
         ($action -ne 'retry' -and ($words.Count -gt 2 -or $options.Edit -or $options.File)) -or
         ($action -in 'cancel','retry' -and !$id) -or ($options.Timeout -and $action -notin 'watch','retry')) {
-        throw '2: Use tasks list, watch [ID], cancel ID or retry ID [TEXT].'
+        throw '2: Use tasks list, watch [ID | all], cancel ID or retry ID [TEXT].'
+    }
+    if ($action -eq 'watch' -and $id -eq 'all') {
+        $activity = Get-SwTeamActivity
+        if (!$activity.running) { return New-SwResult tasks 0 'No teams running. Use shellwave team run TEXT to start one.' $activity }
+        if ($options.WhatIf) { return New-SwResult tasks 0 "Would watch $($activity.running) teams." $activity }
+        return Invoke-SwTaskDashboard -State $activity -Context $Context -TimeoutSeconds (Get-SwRunTimeout $options) -All
     }
     if (!$id) {
         $dir = Get-SwDataPath teams
@@ -419,24 +531,8 @@ function Invoke-SwTasksCommand {
         Save-SwTextFile -Path (Get-SwDataPath "teams\$id.json.cancel") -Text 'cancel'
         return New-SwResult tasks 0 "Cancellation requested for $id. Check shellwave tasks watch $id." $state $true
     }
-    if ($action -eq 'watch' -and !$options.WhatIf) {
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        $timeout = Get-SwRunTimeout $options
-        if ($Context.Capabilities.interactive -and $Context.Capabilities.vt -and !$options.Json -and !$options.Quiet -and
-            $state.status -eq 'running' -and (Test-SwTuiConsole -Capabilities $Context.Capabilities)) {
-            return Invoke-SwTaskDashboard -State $state -Capabilities $Context.Capabilities -TimeoutSeconds $timeout
-        }
-        $last = ''
-        while ($state.status -eq 'running' -and $timer.Elapsed.TotalSeconds -lt $timeout) {
-            $line = Format-SwTeamLine $state
-            if ($line -ne $last) { Write-SwRunNotice $Context $line; $last = $line }
-            Start-Sleep -Milliseconds 300
-            if (![IO.File]::Exists((Get-SwDataPath "teams\$id.json"))) {
-                return New-SwResult tasks 0 "Team $id stopped reporting. Its snapshot was removed." @{status='removed';id=$id}
-            }
-            $state = Read-SwTeamSnapshot $id
-        }
-        if ($state.status -eq 'running') { return New-SwResult tasks 1 "Stopped watching after $timeout seconds. Team $id is still running." $state }
+    if ($action -eq 'watch' -and !$options.WhatIf -and $state.status -eq 'running') {
+        return Invoke-SwTaskDashboard -State $state -Context $Context -TimeoutSeconds (Get-SwRunTimeout $options)
     }
     New-SwResult tasks 0 (Format-SwTeamLine $state) $state
 }

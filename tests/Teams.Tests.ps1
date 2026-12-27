@@ -25,6 +25,51 @@
         foreach ($row in $frame) { $row.Length | Should -BeLessThan 80 }
         (Format-SwTaskFrame -State $state -Capabilities $caps -Width 60 -Height 22) | Should -Match 'Resize'
     }
+    It 'observes all live leases, late arrivals and interrupted or removed teams without exposing answers' {
+        $folder = [IO.Directory]::CreateDirectory((Get-SwDataPath teams))
+        $first = "$($folder.FullName)\000000000001.json"
+        $second = "$($folder.FullName)\000000000002.json"
+        $one = [IO.File]::Open("$first.lock",'CreateNew','Write','None')
+        $two = $null
+        try {
+            $json = '{"id":"000000000001","action":"run","access":"text","status":"running","text":"PRIVATE","tasks":[{"id":"alpha","agent":"codex","status":"running","text":"PRIVATE"}]}'
+            [IO.File]::WriteAllText($first,$json)
+            $result = Invoke-SwTestCommand -Words 'tasks','watch','all','--what-if'
+            $result.exitCode | Should -Be 0
+            $result.data.running | Should -Be 1
+            $two = [IO.File]::Open("$second.lock",'CreateNew','Write','None')
+            [IO.File]::WriteAllText($second,$json.Replace('000000000001','000000000002'))
+            $activity = Get-SwTeamActivity $result.data
+            $activity.running | Should -Be 2
+            (ConvertTo-Json $activity -Depth 8) | Should -Not -Match 'PRIVATE'
+            $one.Dispose()
+            [IO.File]::Delete("$first.lock")
+            [IO.File]::Delete($second)
+            $activity = Get-SwTeamActivity $activity
+            $activity.running | Should -Be 0
+            $activity.teams[0].status | Should -Be interrupted
+            $activity.teams[1].status | Should -Be removed
+            (Invoke-SwTestCommand -Words 'tasks','watch','all').data.teams.Count | Should -Be 0
+            (Invoke-SwTestCommand -Words 'tasks','cancel','all').exitCode | Should -Be 2
+        } finally {
+            $one.Dispose()
+            if ($two) { $two.Dispose() }
+            foreach ($path in $first,$second) { [IO.File]::Delete($path); [IO.File]::Delete("$path.lock") }
+        }
+    }
+    It 'pages active tasks within an 80 by 24 terminal' {
+        $caps = @{vt=$false;glyphs='ascii';colorDepth='none';width=80}
+        $items = @(foreach ($i in 1..12) { @{id="task$i";agent='opencode';status='waiting'} })
+        $teams = @(foreach ($id in 'aaaaaaaaaaaa','bbbbbbbbbbbb') { @{id=$id;tasks=$items;status='running'} })
+        $activity = @{teams=$teams;running=2}
+        $first = @(Format-SwActivityFrame $activity $caps 80 24 0)
+        $last = @(Format-SwActivityFrame $activity $caps 80 24 1)
+        ($first -join ' ') | Should -Match 'Page 1/2'
+        ($last -join ' ') | Should -Match 'Page 2/2'
+        ($last -join ' ') | Should -Match 'bbbbbbbbbbbb +task12 +opencode +waiting'
+        $first.Count | Should -BeLessThan 24
+        foreach ($row in $first+$last) { $row.Length | Should -BeLessThan 80 }
+    }
     It 'previews each edit in a distinct worktree without writing to disk' {
         $r = Invoke-SwTestCommand -Directory $project -Words 'team','run','work','--agents','codex,claude','--edit','--what-if'
         $r.exitCode | Should -Be 0

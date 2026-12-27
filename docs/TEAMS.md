@@ -58,11 +58,16 @@ The optional text supplements each task. A workflow may contain 1–12 tasks, wi
 ```powershell
 shellwave tasks list
 shellwave tasks watch
+shellwave tasks watch all
 shellwave tasks watch 012345abcdef --timeout 60
 shellwave tasks cancel 012345abcdef
 shellwave tasks retry 012345abcdef "Audit the error paths"
 shellwave tasks retry 012345abcdef --file audit.json "Focus on config writes"
 ```
+
+Use `shellwave tasks watch all` to follow active teams across projects on this PC. The dashboard shows team ID, task, agent and status. Use Left/Right or Page Up/Down to change pages. New teams appear while the observer is running. Finished teams leave the live view. The observer exits when no teams remain active. It never cancels work. Use a specific team ID for cancellation.
+
+With `--json`, the command returns one document with a running team count and the last observed state for each team in data.teams. It omits prompts, answers and working directories. A removed snapshot reports removed, an unreadable one reports unavailable, and a crashed owner reports interrupted. Use `--what-if` for an immediate snapshot. This is a live view, so teams that start and finish between refreshes can be missed. Use tasks list to inspect recent history.
 
 Use the 12-character ID printed by the original command. Watch follows one team, preferring the most recently updated active team when no ID is given. Interactive VT terminals show one row per task. Press Q or Esc to leave the dashboard without stopping the team. Other terminals print status changes. With `--json`, only the final snapshot is printed. The default watch limit and per-agent timeout are 300 seconds. Use `--timeout` with 5–3600 seconds. Timing out a watch leaves the team running. Cancellation is cooperative. The owner stops agent processes at the next scheduling check, which can be delayed by a Git checkout. Ctrl+C in the original terminal also runs cleanup.
 

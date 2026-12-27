@@ -137,6 +137,29 @@ try {
             if ($watcher.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel")) { throw 'Watching cancelled the fixture.' }
             'Team dashboard, resize and observer exit passed'
         } finally { $watcher.Dispose() }
+        $watcher = [ShellWave.Verification.TestConsole]::new($Root,$false,$false,$true,$true)
+        $other = "$($folder.FullName)\fedcba654321.json"
+        $second = $null
+        try {
+            Wait-SwFrame -Terminal $watcher -Marker 'Agent activity'
+            Wait-SwFrame -Terminal $watcher -Marker 'sample'
+            $second = [IO.File]::Open("$other.lock",'CreateNew','Write','None')
+            $json = [IO.File]::ReadAllText($path).Replace('abcdef123456','fedcba654321').Replace('sample','secondtask')
+            [IO.File]::WriteAllText($other,$json)
+            Wait-SwFrame -Terminal $watcher -Marker 'secondtask'
+            $offset = $watcher.Read().Length
+            [IO.File]::WriteAllText("$other.tmp",$json.Replace('"running"','"completed"').Replace('"codex","status":"completed"','"codex","status":"answered"'))
+            [IO.File]::Replace("$other.tmp",$other,[NullString]::Value)
+            $second.Dispose()
+            [IO.File]::Delete("$other.lock")
+            Wait-SwFrame -Terminal $watcher -Marker '1 active' -Offset $offset
+            $watcher.Send('q')
+            if ($watcher.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel") -or [IO.File]::Exists("$other.cancel")) { throw 'Unified observer exit failed.' }
+            'Unified dashboard, late arrival, completion and observer exit passed'
+        } finally {
+            if ($second) { $second.Dispose() }
+            $watcher.Dispose()
+        }
     } finally { $lease.Dispose() }
     $env:SHELLWAVE_ASCII = 'true'
     $env:SHELLWAVE_NO_COLOR = 'true'

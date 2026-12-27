@@ -73,7 +73,7 @@ function Get-SwCommandSpec {
             'tasks' = @{
                 words='text'; answer=$true; options='Timeout','File','Edit'
                 run='Invoke-SwTasksCommand'; format='Format-SwTasksSummary'
-                usage=,@('tasks [list | watch [ID] | cancel ID | retry ID [TEXT]]','Watch team progress, cancel or retry work')
+                usage=,@('tasks [list | watch [ID | all] | cancel ID | retry ID [TEXT]]','Watch team progress, cancel or retry work')
             }
             'analytics' = @{
                 words='text'; options='Agent','Cwd','Days','Yes'
