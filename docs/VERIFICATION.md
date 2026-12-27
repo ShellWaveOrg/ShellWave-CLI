@@ -6,6 +6,8 @@ The independent code review identified six issues. The fixes require the complet
 
 WiX built and validated an unsigned MSI and checked its payload against the ZIP. Local WinGet validation passed for the draft manifest. The signed release gate rejected an unsigned MSI. The managed scheduler tests used mock tasks and signatures. No signing key or real scheduled task was used.
 
+The offline Desktop integration check passed on both editions against the local Desktop Core assembly (SHA-256 `1F8913EE119A61899019E6B7988ABAB7F72F58761F80B6F877C6DE0DB2F9058E`). The real Desktop parser accepted all six CLI agent IDs and the Claude Code preference. The CLI read the Desktop React template, including the Codex CLI preference. Reproduce with `verification/Test-DesktopProfile.ps1 -DesktopCore PATH` and a .NET 10 SDK. The helper is test-only. The CLI still has no SDK requirement.
+
 OpenCode loopback port 8000 did not accept a connection. Remote sessions were exercised with fixtures only. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
 
 # Windows installer verification (unreleased)

@@ -21,6 +21,28 @@
         $read.data.agents.agent | Should -Be 'codex'
         $read.data.agents.available | Should -BeTrue
     }
+    It 'round trips a preferred Desktop client without changing the global default' {
+        $before = $env:SHELLWAVE_DEFAULT_AGENT
+        $r = Invoke-SwTestCommand -Words 'workspace','export','--agent','codex'
+        $r.data.Client | Should -BeExactly 'Codex CLI'
+        [IO.File]::WriteAllText($sourceFile,(Format-SwWorkspaceSummary $r @{}))
+        (Invoke-SwTestCommand -Words 'workspace','show','--file',$sourceFile).data.preferredAgent | Should -BeExactly 'codex'
+        Mock Invoke-SwSession { New-SwResult session 0 'preview' @{agent=$Context.Operands[1]} }
+        $start = Invoke-SwTestCommand -Words 'workspace','start','preferred','--file',$sourceFile,'--what-if'
+        $start.data.agent | Should -BeExactly 'codex'
+        $env:SHELLWAVE_DEFAULT_AGENT | Should -Be $before
+    }
+    It 'requires an explicit trusted selection before launching a preferred client' {
+        Mock Invoke-SwSession { throw 'Unexpected session' }
+        (Invoke-SwTestCommand -Words 'workspace','start','preferred').exitCode | Should -Be 2
+        (Invoke-SwTestCommand -Words 'workspace','export','--agent','claude').exitCode | Should -Be 2
+        foreach ($client in 'Claude Code','unrecognized') {
+            $doc = @{Schema=1;Tools=@('codex-cli');Models=@();Servers=@();Skills=@();Client=$client}
+            [IO.File]::WriteAllText($sourceFile,($doc | ConvertTo-Json))
+            (Invoke-SwTestCommand -Words 'workspace','start','preferred','--file',$sourceFile).exitCode | Should -Be 2
+        }
+        Should -Invoke Invoke-SwSession -Times 0
+    }
     It 'does not start agents outside a profile' {
         [IO.File]::WriteAllText($sourceFile,'{"Schema":1,"Tools":["codex-cli"],"Models":[],"Servers":[],"Skills":[]}')
         Mock Invoke-SwSession { throw 'Unexpected session launch' }

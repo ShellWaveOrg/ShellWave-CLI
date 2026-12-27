@@ -4,7 +4,12 @@ function Get-SwWorkspaceMap {
     [ordered]@{claude='claude-code';codex='codex-cli';grok='grok-build';opencode='opencode';hermes='hermes';goose='goose'}
 }
 
-function Read-SwWorkspaceTool {
+function Get-SwWorkspaceClient {
+    # Desktop WorkspaceCatalog.Clients is a subset of the supported CLI agents.
+    @{codex='Codex CLI';claude='Claude Code';opencode='OpenCode'}
+}
+
+function Read-SwWorkspaceSelection {
     param([string]$Path,[string]$Directory)
     $json = Read-SwTextFile -Path $Path -Base $Directory -Limit 64KB
     try {
@@ -26,7 +31,15 @@ function Read-SwWorkspaceTool {
             if ($tool -isnot [string] -or $tool -cnotmatch '\A[a-z0-9][a-z0-9._-]{0,199}\z' -or $seen[$tool]) { throw 'Tool' }
             $seen[$tool] = $true
         }
-        return $document.Tools
+        $preferred = ''
+        if ($null -ne $document.Client) {
+            $clients = Get-SwWorkspaceClient
+            if ($document.Client -isnot [string] -or $document.Client -cnotin $clients.Values) { throw 'Client' }
+            foreach ($name in $clients.Keys) {
+                if ($clients[$name] -ceq $document.Client) { $preferred = $name }
+            }
+        }
+        return @{tools=$document.Tools;preferred=$preferred}
     } catch { throw '2: Expected a ShellWave Desktop schema 1 workspace profile. See shellwave help workspace.' }
 }
 
@@ -38,6 +51,9 @@ function Invoke-SwWorkspaceCommand {
     if ($action -notin 'show','start','export','active' -or ($action -eq 'start' -and $words.Count -ne 2) -or
         ($action -ne 'start' -and $words.Count -gt 1) -or ($action -in 'export','active' -and $options.File)) {
         throw '2: Use workspace show [--file PATH], workspace start AGENT or workspace export.'
+    }
+    if ($options.Agent -and $action -notin 'export','active') {
+        throw '2: Use --agent only with workspace export or workspace active.'
     }
     $directory = Get-SwSessionDirectory $options.Cwd $Context.StartDirectory
     $map = Get-SwWorkspaceMap
@@ -52,9 +68,15 @@ function Invoke-SwWorkspaceCommand {
             $ids = @(foreach ($name in $map.Keys) { if ($available[$name]) { $map[$name] } })
         }
         if (!$ids.Count) { throw '3: No matching agents to export. Run shellwave setup or shellwave session list.' }
-        return New-SwResult workspace 0 'Desktop workspace profile.' ([ordered]@{
-            Schema=1; Tools=$ids; Models=@(); Servers=@(); Skills=@()
-        })
+        $selection = [ordered]@{Schema=1; Tools=$ids; Models=@(); Servers=@(); Skills=@()}
+        if ($options.Agent) {
+            $client = (Get-SwWorkspaceClient)[$options.Agent]
+            if (!$client -or $map[$options.Agent] -notin $ids) {
+                throw '2: Select a client present in this export with --agent codex, claude or opencode.'
+            }
+            $selection.Client = $client
+        }
+        return New-SwResult workspace 0 'Desktop workspace profile.' $selection
     }
     $file = $options.File
     if (!$file) {
@@ -69,7 +91,12 @@ function Invoke-SwWorkspaceCommand {
         }
     }
     $ids = @()
-    if ($file) { $ids = @(Read-SwWorkspaceTool $file $directory) }
+    $preferred = ''
+    if ($file) {
+        $selection = Read-SwWorkspaceSelection -Path $file -Directory $directory
+        $ids = $selection.tools
+        $preferred = $selection.preferred
+    }
     $rows = @(foreach ($name in $map.Keys) {
         if (!$file -or $map[$name] -cin $ids) {
             [pscustomobject]@{agent=$name; tool=$map[$name]; available=$available[$name]}
@@ -77,6 +104,12 @@ function Invoke-SwWorkspaceCommand {
     })
     if ($action -eq 'start') {
         $agent = $words[1].ToLowerInvariant()
+        if ($agent -eq 'preferred') {
+            if (!$options.File -or !$preferred) {
+                throw '2: Use workspace start preferred --file PATH with an explicit Desktop client selection.'
+            }
+            $agent = $preferred
+        }
         if (!$file -or $agent -notin $rows.agent) { throw '2: Choose an agent listed in the project workspace profile.' }
         $request = $Context.Clone()
         $request.Command = 'session'
@@ -89,7 +122,7 @@ function Invoke-SwWorkspaceCommand {
     }
     $ignored = @($ids | Where-Object { $_ -cnotin $map.Values })
     New-SwResult workspace 0 'Workspace agents. Other Desktop resources remain in Desktop.' @{
-        agents=$rows; profile=[bool]$file; otherTools=$ignored
+        agents=$rows; profile=[bool]$file; otherTools=$ignored; preferredAgent=$preferred
     }
 }
 
@@ -183,6 +216,7 @@ function Format-SwWorkspaceSummary {
         foreach ($key in $data.Keys) { "$key = $($data[$key] -join ', ')" }
     }
     if ($data.service) { "Connect service $($data.service). Desktop processes in this Windows session $($data.desktopProcesses.Count)." }
+    if ($data.preferredAgent) { "Desktop client  $($data.preferredAgent)" }
     foreach ($row in $data.agents) {
         if ($row.available) { "Ready  $($row.agent)" } else { "Missing  $($row.agent)  Run shellwave setup $($row.agent)" }
     }

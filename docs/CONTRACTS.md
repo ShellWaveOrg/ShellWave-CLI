@@ -77,7 +77,7 @@ The [version 1 result schema](result.schema.json) fixes field names and types fo
 | team | id, status, action, access, tasks, consensus for planned or executed teams. An empty review reports status empty. |
 | tasks | teams for lists, one snapshot for an ID or a removal notice. Retry returns a new team. |
 | analytics | action plus report totals, search results, export records or budget state. Unreported costs remain null. |
-| workspace | agents and profile for show, Desktop schema 1 for export or active, session launch data for start |
+| workspace | agents, profile, otherTools and preferredAgent for show, Desktop schema 1 with optional Client for export or active, session launch data for start |
 | connect | sessions, total, truncated for listings. Local status adds service and desktopProcesses. |
 | policy | disabledAgents, disableEdits, disableSessions, remoteHosts, managedUpdate and publisherThumbprint |
 

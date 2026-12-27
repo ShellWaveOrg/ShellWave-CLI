@@ -151,7 +151,7 @@ function Get-SwCompletionTable {
         session='list start attach resume stop forget rename note find read send wait';'session start'=$agents
         'prompt show'='<prompts>';'prompt remove'='<prompts>'
         setup=$agents; 'setup opencode'='loopback';team='run review workflow';tasks='list watch cancel retry'
-        analytics='report search export budget';workspace='show export active start';'workspace start'=$agents
+        analytics='report search export budget';workspace='show export active start';'workspace start'="$agents preferred"
         connect='status sessions stop'
         help=(Get-SwHelpTopic) -join ' '
     }

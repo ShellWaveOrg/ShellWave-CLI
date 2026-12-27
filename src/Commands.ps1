@@ -81,9 +81,9 @@ function Get-SwCommandSpec {
                 usage=,@('analytics [report | search TEXT | export | budget [USD [PERCENT] | off] --yes]','Compare usage, search history or set a monthly USD limit')
             }
             'workspace' = @{
-                words=2; options='Cwd','File'
+                words=2; options='Cwd','File','Agent'
                 run='Invoke-SwWorkspaceCommand'; format='Format-SwWorkspaceSummary'
-                usage=,@('workspace [show | export | active | start AGENT] [--file PATH]','Read Desktop workspace profiles or export detected agents')
+                usage=,@('workspace [show | export | active | start AGENT] [--file PATH] [--agent AGENT]','Read Desktop workspace profiles or export detected agents')
             }
             'connect' = @{
                 words=3; options=@('Yes')
