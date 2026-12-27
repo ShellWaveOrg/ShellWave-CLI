@@ -38,7 +38,10 @@ try {
     if (Compare-Object -ReferenceObject @($expected | ForEach-Object { "$_.ps1" }) -DifferenceObject $actual -CaseSensitive) {
         throw 'Unexpected module payload.'
     }
-    Assert-SwReleaseSigner -Directory $folder -Thumbprint $PublisherThumbprint -RequireTimestamp
+    Assert-SwReleaseSigner -Directory $folder -Thumbprint $PublisherThumbprint
+    foreach ($name in @('install.ps1','ShellWave.psm1','ShellWave.psd1') + @($actual | ForEach-Object { "src\$_" })) {
+        Assert-SwSignedSource -Reference "$root\$name" -Candidate "$folder\$name"
+    }
     if ((Import-PowerShellDataFile -LiteralPath "$folder\ShellWave.psd1").ModuleVersion -ne $version) { throw 'ZIP version mismatch.' }
     foreach ($name in 'shellwave.cmd','LICENSE','NOTICE') {
         if ((Get-FileHash -LiteralPath "$folder\$name").Hash -ne (Get-FileHash -LiteralPath "$root\$name").Hash) {
@@ -46,7 +49,7 @@ try {
         }
     }
     Assert-SwInstallerPayload -Installer $msi -Stage $folder -WixPath $WixPath -Work $work
-    "Verified $version ZIP and MSI publisher, timestamps, release digests and matching payloads."
+    "Verified $version ZIP and MSI publisher, timestamps, release digests, reviewed source and matching payloads."
 } finally {
     if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work,$true) }
 }

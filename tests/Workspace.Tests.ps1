@@ -85,7 +85,7 @@
     It 'checks the signer of every staged PowerShell file' {
         $stage = New-Item "$TestDrive\signed" -ItemType Directory
         Set-Content "$stage\test.psd1" '@{}'
-        Mock Get-AuthenticodeSignature { @{Status='Valid';SignerCertificate=@{Thumbprint='a'*40}} }
+        Mock Get-AuthenticodeSignature { @{Status='Valid';SignerCertificate=@{Thumbprint='a'*40};TimeStamperCertificate=@{Subject='fixture'}} }
         { Assert-SwReleaseSigner $stage.FullName ('a'*40) } | Should -Not -Throw
         { Assert-SwReleaseSigner $stage.FullName ('b'*40) } | Should -Throw
     }

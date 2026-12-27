@@ -260,7 +260,7 @@ function Invoke-SwCliUpdate {
         $stage = 'archive validation'
         Expand-SwCliRelease -Archive $archive -Destination $source
         $stage = 'publisher verification'
-        Assert-SwReleaseSigner -Directory $source -Thumbprint $policy.PublisherThumbprint
+        if ($policy.UpdateUrl) { Assert-SwReleaseSigner -Directory $source -Thumbprint $policy.PublisherThumbprint }
         $target = [version](Import-PowerShellDataFile -LiteralPath (Join-Path $source 'ShellWave.psd1') -ErrorAction Stop).ModuleVersion
         if ($target -lt $current) {
             return New-SwResult -Command self-update -ExitCode 1 -Message 'Refusing CLI downgrade.' -Data $data

@@ -10,7 +10,7 @@ An administrator configures three string values under `HKLM\SOFTWARE\Policies\Sh
 | `UpdateSha256` | 64 hexadecimal characters for the exact signed ZIP |
 | `PublisherThumbprint` | 40 hexadecimal characters identifying the trusted Authenticode signer |
 
-The approved publisher must be trusted by Windows for non-interactive script execution. Use [release preparation](../packaging/README.md) to prepare signed releases. Advance the policy URL and digest together for each rollout. No automatic feed discovery is involved.
+Provisioning and policy-controlled updates require a valid timestamped Authenticode signature from the pinned publisher on every installed or incoming PowerShell file, respectively. The approved publisher must be trusted by Windows for non-interactive script execution. Use [release preparation](../packaging/README.md) to prepare signed releases. Advance the policy URL and digest together for each rollout. No automatic feed discovery is involved.
 
 From the verified source checkout, use a **non-elevated** PowerShell session as the intended user. The provisioning script depends on the adjacent source tree and Windows' inbox ScheduledTasks module. Preview reads policy, checks the installed publisher and inspects existing tasks.
 

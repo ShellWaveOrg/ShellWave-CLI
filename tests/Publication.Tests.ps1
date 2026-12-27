@@ -9,9 +9,26 @@
         $folder = New-Item "$TestDrive\signing" -ItemType Directory
         [IO.File]::WriteAllText("$folder\Entry.ps1",'# fixture')
         Mock Get-AuthenticodeSignature { @{Status='Valid';SignerCertificate=@{Thumbprint='a'*40}} }
-        { Assert-SwReleaseSigner $folder.FullName ('a'*40) -RequireTimestamp } | Should -Throw '*timestamp*'
+        { Assert-SwReleaseSigner $folder.FullName ('a'*40) } | Should -Throw '*timestamp*'
         Mock Get-AuthenticodeSignature { @{Status='Valid';SignerCertificate=@{Thumbprint='a'*40};TimeStamperCertificate=@{Subject='fixture'}} }
-        { Assert-SwReleaseSigner $folder.FullName ('a'*40) -RequireTimestamp } | Should -Not -Throw
+        { Assert-SwReleaseSigner $folder.FullName ('a'*40) } | Should -Not -Throw
+    }
+    It 'accepts only an appended signature block on the reviewed UTF-8 source' {
+        $reference = "$TestDrive\original.ps1"
+        $candidate = "$TestDrive\candidate.ps1"
+        $source = "'reviewed'`r`n"
+        $block = "`r`n# SIG # Begin signature block`r`n# YWJjZA==`r`n# SIG # End signature block`r`n"
+        $bom = [Text.UTF8Encoding]::new($true)
+        [IO.File]::WriteAllText($reference,$source,$bom)
+        [IO.File]::WriteAllText($candidate,$source+$block,$bom)
+        { Assert-SwSignedSource $reference $candidate } | Should -Not -Throw
+        foreach ($text in @($source,($source.ToUpperInvariant()+$block),($source+"'extra'"+$block),
+            ($source+$block+"'extra'"),($source+$block+$block),($source+$block.Replace('# YWJjZA==',"'extra'")))) {
+            [IO.File]::WriteAllText($candidate,$text,$bom)
+            { Assert-SwSignedSource $reference $candidate } | Should -Throw
+        }
+        [IO.File]::WriteAllText($candidate,$source+$block,[Text.UTF8Encoding]::new($false))
+        { Assert-SwSignedSource $reference $candidate } | Should -Throw '*differs*'
     }
     It 'requires the final artifact digests and a timestamped MSI before decompiling' {
         $inputs = @{

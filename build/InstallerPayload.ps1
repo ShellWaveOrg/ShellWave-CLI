@@ -14,6 +14,29 @@ function Invoke-SwWix {
     if ("$output" -match ': warning ') { throw "WiX reported a warning.`n$($output -join "`n")" }
 }
 
+function Assert-SwSignedSource {
+    param([string]$Reference,[string]$Candidate)
+    # Windows verifies trust separately. Here only an appended Authenticode
+    # comment block may differ from the reviewed, unsigned UTF-8 source.
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    $original = $utf8.GetString([IO.File]::ReadAllBytes($Reference))
+    $signed = $utf8.GetString([IO.File]::ReadAllBytes($Candidate))
+    $marker = '# SIG # Begin signature block'
+    if ($original[0] -ne [char]0xFEFF -or $original.Contains($marker)) {
+        throw "Expected unsigned UTF-8 BOM reference $Reference."
+    }
+    if (!$signed.StartsWith($original,[StringComparison]::Ordinal)) {
+        throw "Signed script differs from reviewed source $Reference."
+    }
+    $suffix = $signed.Substring($original.Length)
+    if (!$original.EndsWith([string][char]10,[StringComparison]::Ordinal) -and !$suffix.StartsWith("`r`n")) {
+        throw "Missing signature line break for $Reference."
+    }
+    if ($suffix -cnotmatch '\A(?:\r?\n)?# SIG # Begin signature block\r?\n(?:# [A-Za-z0-9+/=]+\r?\n)+# SIG # End signature block(?:\r?\n)?\z') {
+        throw "Unexpected content after reviewed source $Reference."
+    }
+}
+
 function Assert-SwInstallerPayload {
     param([string]$Installer,[string]$Stage,[string]$WixPath,[string]$Work)
     $ids = @{}

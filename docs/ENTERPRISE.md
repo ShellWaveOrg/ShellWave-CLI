@@ -12,7 +12,7 @@ The CLI reads the 64-bit registry view at `HKLM\SOFTWARE\Policies\ShellWave\CLI`
 | UpdateSha256 | REG_SZ | Approved 64-character SHA-256 digest of the entire ZIP. |
 | PublisherThumbprint | REG_SZ | Approved 40-character Windows signer thumbprint. |
 
-Set the three release values together. The ZIP pin covers the entire package including the command shim. Windows must validate every PowerShell file against the selected signer before ShellWave loads the update. Invalid settings fail closed for operations that require policy. The policy command omits the update URL. For signed installations see [daily updates](MANAGED-UPDATES.md).
+Set the three release values together. The ZIP pin covers the entire package including the command shim. ShellWave requires Windows to validate every PowerShell signature against the selected signer and checks that each signature has a timestamp certificate before loading the update. Invalid settings fail closed for operations that require policy. The policy command omits the update URL. For signed installations see [daily updates](MANAGED-UPDATES.md).
 
 These are client controls. Users who can change the CLI or run an agent directly can bypass client restrictions. Use OS permissions and execution controls separately. Do not use read-only tool requests as a sandbox. A local monthly budget is a usage warning and launch guard, not a provider billing limit.
 
