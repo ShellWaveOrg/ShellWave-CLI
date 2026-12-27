@@ -95,7 +95,7 @@ CI runs the actual launcher with simulated agents on Windows PowerShell 5.1 and 
 | tasks | teams for lists, teams and running (integer) for watch all, one snapshot for an ID or a removal notice. Retry returns a new team. |
 | analytics | action plus report totals, search results, export records or budget state. Team reports include teamId and runs with taskId. Older records may lack both identifiers. Unreported costs remain null. |
 | workspace | agents, profile, otherTools and preferredAgent for show, Desktop schema 1 with optional Client for export or active, session launch data for start |
-| connect | sessions, total, truncated for listings. Local status adds service and desktopProcesses. |
+| connect | sessions, total, truncated for listings. Local status adds service, desktopProcesses, installedVersion and upgradeIssue. The last two are nullable strings. |
 | policy | disabledAgents, disableEdits, disableSessions, allowConnectInstall, remoteHosts, managedUpdate and publisherThumbprint |
 
 Managed updates require all three release settings. Registry policy overrides environment values. Remote hosts default to an empty allowlist. Agent restrictions apply to one-shot runs and session access. Login/status checks honor disabled agents and logout stays available.

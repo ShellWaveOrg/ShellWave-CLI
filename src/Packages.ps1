@@ -91,6 +91,14 @@ function Get-SwPackagePlan {
         } elseif ($Context.Command -ne 'update') { return $plan }
         $result.action = 'upgrade'
     }
+    if ($name -eq 'connect' -and $result.action -eq 'upgrade') {
+        $issue = Get-SwConnectUpgradeIssue $current
+        if ($issue) {
+            $result.exitCode = 3
+            $result.message = $issue
+            return $plan
+        }
+    }
     if ($name -eq 'connect' -and !$remove -and !(Test-SwConnectInstallAllowed)) {
         $result.exitCode = 3
         $result.message = 'Machine policy blocks Connect installation or upgrade. Check AllowConnectInstall with your administrator.'
@@ -188,9 +196,13 @@ function Invoke-SwPackages {
                             $op.changed = Set-SwConfig @argsConfig -DryRun $false
                             $op.message = 'Setting applied.'
                         } else {
-                            if ($op.name -eq 'connect' -and $op.action -in 'install','upgrade' -and !(Test-SwConnectInstallAllowed)) {
+                            if ($op.name -eq 'connect' -and $op.action -in 'install','upgrade') {
+                                # Recheck after earlier operations and before either provider can mutate.
                                 $blocked = $true
-                                throw '3: Machine policy no longer permits Connect installation or upgrade.'
+                                if (!(Test-SwConnectInstallAllowed)) { throw '3: Machine policy no longer permits Connect installation or upgrade.' }
+                                $issue = Get-SwConnectUpgradeIssue (Get-SwComponent -Name connect)
+                                if ($issue) { throw "3: $issue" }
+                                $blocked = $false
                             }
                             $request = @{ Operation = [cultureinfo]::InvariantCulture.TextInfo.ToTitleCase($op.action); Component = $plan.Entry; Context = $Context }
                             if ($plan.Provider -eq 'direct') { $reply = Invoke-SwDirectProvider @request }

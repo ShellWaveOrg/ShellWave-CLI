@@ -61,6 +61,35 @@ function Get-SwComponent {
     $result
 }
 
+function Get-SwConnectFileVersion {
+    param([string]$Path)
+    try {
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+        return [version]::new($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart)
+    } catch { return $null }
+}
+
+function Get-SwConnectRetentionFloor {
+    # Desktop ConnectAgent.Retained is the first shared MSI component layout.
+    return [version]'0.27.0'
+}
+
+function Get-SwConnectUpgradeIssue {
+    param($Current)
+    if (!$Current.installed) { return $null }
+    # Check registration and the service executable without opening any grants.
+    $floor = Get-SwConnectRetentionFloor
+    $registered = $null
+    $unknown = 'Cannot verify the installed Connect version. Run shellwave doctor and check Installed apps before upgrading.'
+    if (![version]::TryParse([string]$Current.version,[ref]$registered)) { return $unknown }
+    $old = "Connect versions before $floor cannot be upgraded in place without risking device approvals. Review approvals in Desktop first. Uninstalling removes them."
+    if ($registered -lt $floor) { return $old }
+    $binary = Get-SwConnectFileVersion $Current.path
+    if (!$binary) { return $unknown }
+    if ($binary -lt $floor) { return $old }
+    return $null
+}
+
 function Get-SwReportCount {
     param([string]$Root = $env:LOCALAPPDATA)
     $directory = "$Root\ShellWave\Logs"

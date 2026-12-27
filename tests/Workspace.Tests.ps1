@@ -50,6 +50,7 @@
 Describe 'Desktop profiles, Connect and enterprise controls' {
     BeforeAll {
         . "$PSScriptRoot\AssistFixture.ps1" -Root (Split-Path $PSScriptRoot -Parent) -Work "$TestDrive"
+        . "$PSScriptRoot/../src/Inspect.ps1"
         Enter-SwFixture
         $script:sourceFile = "$work\selection.json"
     }
@@ -252,6 +253,15 @@ Describe 'Desktop profiles, Connect and enterprise controls' {
     }
     It 'reports service state without reading device grants' {
         Mock Get-SwConnectState { 'Running' }
-        (Invoke-SwTestCommand -Words connect,status).data.service | Should -Be 'Running'
+        Mock Get-SwComponent { [pscustomobject]@{installed=$true;version='0.26.99'} }
+        $r = Invoke-SwTestCommand -Words connect,status
+        $r.data.service | Should -Be 'Running'
+        $r.data.installedVersion | Should -Be '0.26.99'
+        $r.data.upgradeIssue | Should -Match 'approvals'
+        Mock Get-SwComponent { throw 'private MSI error' }
+        $r = Invoke-SwTestCommand -Words connect,status
+        $r.exitCode | Should -Be 0
+        $r.data.upgradeIssue | Should -Match 'doctor'
+        ($r | ConvertTo-Json -Depth 6) | Should -Not -Match 'private MSI error'
     }
 }

@@ -88,6 +88,9 @@ try {
         $plan = Read-SwSample -Words 'team','run','fixture','--workspace','saved team.json','--text-only','--what-if'
         if (($plan.data.tasks.agent -join ',') -cne 'codex,claude') { throw 'Unexpected workspace recipients.' }
         $connect = Read-SwSample -Words connect,status
+        $connect.data.upgradeIssue = $false
+        Assert-SwInvalidSample $connect
+        $connect.data.upgradeIssue = $null
         $connect.data.sessions = @(@{id='abcdef012345';agent='codex';backend='herdr';state='live';activity='invalid'})
         Assert-SwInvalidSample $connect
         $connect.data.sessions = @()

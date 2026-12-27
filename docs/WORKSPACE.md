@@ -47,6 +47,10 @@ shellwave session list
 
 Use `shellwave policy --json` to check [Desktop permission to install or upgrade Connect](ENTERPRISE.md#shared-desktop-policy-for-connect). Status reads the Windows service named ShellWaveConnect, checks for the standard per-user Desktop process in the current Windows session and reports the local CLI session list. Unavailable can mean missing or inaccessible. Portable and Store processes may be absent. The CLI has no supported interface for live Desktop conversation history. The active profile is a one-way selection snapshot. It cannot resume conversations in another product.
 
+The local status response includes the registered Connect MSI version in `data.installedVersion` and a warning in `data.upgradeIssue` when the CLI cannot verify an in-place upgrade. Both fields are null on a clean machine. The CLI checks the installed MSI and service executable against Desktop's 0.27.0 minimum for preserving device approvals. It never reads the approvals. This check cannot guarantee that a third-party installer preserves them.
+
+If the installed build is too old, review approvals in Desktop before deciding whether to uninstall and reinstall. Removal deletes those approvals. If a version is unreadable, check `shellwave doctor` and Windows Installed apps first. An upgrade issue does not prevent an explicitly confirmed removal.
+
 ## Monitor a managed host
 
 ShellWave Connect serves approved device data. Its peer protocol does not provide remote CLI controls. The optional commands below use Windows PowerShell remoting over HTTPS with Kerberos and the current identity. They neither change Connect grants nor start a server. The machine administrator must approve each destination in [CLI policy](ENTERPRISE.md). Use a domain-joined host with a valid WinRM HTTPS listener, a matching DNS name, appropriate Windows permissions and this CLI installed machine-wide at `%ProgramFiles%\ShellWaveCLI`. No password prompt or credential forwarding is supported.

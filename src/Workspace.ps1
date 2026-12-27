@@ -255,6 +255,14 @@ function Invoke-SwConnectCommand {
     $data = @{sessions=$rows;total=$total;truncated=($total -gt $rows.Count)}
     if ($action -eq 'status') {
         $data.service = Get-SwConnectState
+        $data.installedVersion = $null
+        try {
+            $current = Get-SwComponent -Name connect
+            $data.installedVersion = $current.version
+            $data.upgradeIssue = Get-SwConnectUpgradeIssue $current
+        } catch {
+            $data.upgradeIssue = 'Cannot verify Connect registration. Run shellwave doctor.'
+        }
         $data.desktopProcesses = @(Get-Process -Name ShellWave -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -eq "$env:LOCALAPPDATA\Programs\ShellWave\ShellWave.exe" } |
             Where-Object { $_.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId } |
@@ -272,6 +280,8 @@ function Format-SwWorkspaceSummary {
         foreach ($key in $data.Keys) { "$key = $($data[$key] -join ', ')" }
     }
     if ($data.service) { "Connect service $($data.service). Desktop processes in this Windows session $($data.desktopProcesses.Count)." }
+    if ($data.installedVersion) { "Connect MSI  $($data.installedVersion)" }
+    if ($data.upgradeIssue) { Format-SwText -Text $data.upgradeIssue -Token warn -Capabilities $Capabilities }
     if ($data.preferredAgent) { "Desktop client  $($data.preferredAgent)" }
     foreach ($row in $data.agents) {
         if ($row.available) { "Ready  $($row.agent)" } else { "Missing  $($row.agent)  Run shellwave setup $($row.agent)" }

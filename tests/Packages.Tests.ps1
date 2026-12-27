@@ -4,6 +4,7 @@
 param()
 
 BeforeAll {
+    . "$PSScriptRoot/../src/Inspect.ps1"
     . "$PSScriptRoot/../src/Packages.ps1"
     function New-SwResult {
         param($Command,$ExitCode,$Message,$Data,[bool]$Changed)
@@ -29,6 +30,7 @@ Describe 'Package planning and execution' {
         $doc = [pscustomobject]@{ components = @($desktop,$connect) }
         $ok = [pscustomobject]@{ changed = $true; exitCode = 0; message = 'Done' }
         Mock Read-SwManifest { $doc }
+        Mock Get-SwConnectFileVersion { [version]'2.0.0' }
         Mock Get-SwComponent { [pscustomobject]@{ installed = ($Name -eq 'connect'); version = '2.0' } }
         Mock Invoke-SwWingetProvider {
             if ($Operation -eq 'GetInstalled') { return [pscustomobject]@{ installed = $false; exitCode = 0 } }
@@ -37,6 +39,53 @@ Describe 'Package planning and execution' {
         Mock Invoke-SwDirectProvider { $ok }
         Mock Set-SwConfig { $true }
         Mock Test-SwPackageServerCore { $false }
+    }
+
+    It 'protects approvals on unsupported Connect builds before any package or setting changes' {
+        $connect.state = 'present'
+        $connect | Add-Member version '0.32.9'
+        $connect | Add-Member wingetId 'Example.Connect'
+        $doc | Add-Member settings ([pscustomobject]@{ascii=$true})
+        Mock Get-SwComponent { [pscustomobject]@{installed=($Name -eq 'connect');version='0.26.99'} }
+        foreach ($preview in $true,$false) {
+            $ctx.Options.WhatIf = $preview
+            $r = Invoke-SwPackages $ctx
+            $r.ExitCode | Should -Be 3
+            $r.Message | Should -Match 'approvals'
+            $r.Data.operations.outcome -join ',' | Should -Be 'blocked,failed,blocked'
+        }
+        Should -Invoke Invoke-SwWingetProvider -Times 0 -ParameterFilter { $Operation -ne 'GetInstalled' }
+        Should -Invoke Set-SwConfig -Times 0 -ParameterFilter { !$DryRun }
+    }
+
+    It 'checks both the registered and executable versions at the approval retention boundary' {
+        $current = @{installed=$true;version='0.27.0'}
+        Mock Get-SwConnectFileVersion { [version]'0.27.0' }
+        Get-SwConnectUpgradeIssue $current | Should -BeNullOrEmpty
+        Mock Get-SwConnectFileVersion { [version]'0.26.99' }
+        Get-SwConnectUpgradeIssue $current | Should -Match 'approvals'
+        Mock Get-SwConnectFileVersion { $null }
+        Get-SwConnectUpgradeIssue $current | Should -Match 'doctor'
+        $current.version = $null
+        Get-SwConnectUpgradeIssue $current | Should -Match 'doctor'
+        $current.installed = $false
+        Get-SwConnectUpgradeIssue $current | Should -BeNullOrEmpty
+    }
+
+    It 'blocks a direct upgrade and subsequent writes if the service version changes after planning' {
+        $doc.components = @([pscustomobject]@{name='connect';state='present';version='3.0';url='https://example.org/app.msi';sha256=('a'*64)})
+        $doc | Add-Member settings ([pscustomobject]@{ascii=$true})
+        $script:reads = 0
+        Mock Get-SwConnectFileVersion {
+            $script:reads++
+            if ($script:reads -eq 1) { return [version]'0.27.0' }
+            return [version]'0.26.0'
+        }
+        $r = Invoke-SwPackages $ctx
+        $r.ExitCode | Should -Be 3
+        $r.Data.operations.outcome -join ',' | Should -Be 'failed,blocked'
+        Should -Invoke Invoke-SwDirectProvider -Times 0
+        Should -Invoke Set-SwConfig -Times 0 -ParameterFilter { !$DryRun }
     }
 
     It 'blocks a prohibited Connect installation before applying any component or setting' {
