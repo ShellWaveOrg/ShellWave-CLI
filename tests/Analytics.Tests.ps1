@@ -113,6 +113,33 @@
         [IO.File]::ReadAllText($budgetPath) | Should -Not -Match 'private|project|agent'
     }
 
+    It 'stops before launch when another run reaches the limit during OpenCode discovery' {
+        $null = Invoke-SwTestCommand -Words 'analytics','budget','1','--yes'
+        Mock Get-SwOpenCodeMajor {
+            Update-SwRunBudget -Outcome @{cost=1}
+            return 2
+        }
+        Mock Start-SwCapture { throw 'Unexpected agent launch.' }
+        $r = Invoke-SwTestCommand -Words 'ask','sample','--agent','opencode','--text-only'
+        $r.exitCode | Should -Be 3
+        $r.message | Should -Match 'budget blocked'
+        Should -Invoke Start-SwCapture -Times 0 -Exactly
+    }
+
+    It 'counts verified Goose model checks as unpriced without logging authentication history' {
+        $null = Invoke-SwTestCommand -Words 'analytics','budget','1','--yes'
+        Mock Resolve-SwAgent { $env:SHELLWAVE_AGENT_CLAUDE }
+        Mock Invoke-SwAgentProbe { 0 }
+        (Invoke-SwTestCommand -Words 'auth','status','goose').exitCode | Should -Be 0
+        (Invoke-SwTestCommand -Words 'auth','status','goose','--check','--what-if').exitCode | Should -Be 0
+        (Get-SwRunBudget).unpricedRuns | Should -Be 0
+        (Invoke-SwTestCommand -Words 'auth','status','goose','--check','--json').exitCode | Should -Be 0
+        (Get-SwRunBudget).unpricedRuns | Should -Be 1
+        (Get-SwRunBudget).spentUsd | Should -Be 0
+        (Invoke-SwTestCommand -Words history).data.total | Should -Be 0
+        Should -Invoke Invoke-SwAgentProbe -Times 1 -Exactly
+    }
+
     It 'checks the budget before starting even the fixture agent' {
         $null = Invoke-SwTestCommand -Words 'analytics','budget','0.01','--yes'
         (Invoke-SwTestCommand -Words 'ask','allowed','--agent','claude').exitCode | Should -Be 0

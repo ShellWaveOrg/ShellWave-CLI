@@ -635,6 +635,8 @@ function Start-SwAgentRun {
         if ($info.EnvironmentVariables.ContainsKey('PWD')) { $info.EnvironmentVariables.Remove('PWD') }
         $run.image = Open-SwAgentImage -Path $Path
         $text = if ($plan.stdin) { $Prompt } else { '' }
+        # Version probes and Git discovery can outlast a concurrent charge.
+        Assert-SwRunBudget
         $null = Start-SwCapture -Info $info -InputText $text -TimeoutSeconds $TimeoutSeconds -Owner $run
         return $run
     } catch {

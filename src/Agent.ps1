@@ -251,6 +251,9 @@ function Invoke-SwAuth {
                         $code = Invoke-SwAgentProbe -Path $path -Arguments $probe
                     }
                     if ($code -is [int] -and $code -eq 0) {
+                        # The explicit check uses the model but reports no cost.
+                        # Keep authentication probes out of project history.
+                        Update-SwRunBudget -Outcome @{cost=$null}
                         return New-SwResult auth 0 'Goose provider access verified.' @{status='unknown';providerCheck='verified'}
                     }
                 } else {

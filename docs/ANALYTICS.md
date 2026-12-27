@@ -30,6 +30,8 @@ shellwave analytics budget off --yes
 
 The example sets a USD 20 limit and warns on stderr as soon as a recorded charge reaches 75%. ShellWave also reports the first unpriced run and when the limit is reached. Each subsequent launch checks the latest recorded balance, including dependent workflow tasks. The default warning is 80%. Use a positive USD amount with up to two decimal places and an optional whole percentage from 1 through 100. Changing a limit retains this month’s balance and the previous warning percentage unless you specify a new one.
 
+A successful `shellwave auth status goose --check` counts as an unpriced model request when the budget is enabled. The check adds no authentication data to project history. A failed check can still consume quota without confirming a request.
+
 Accounting starts when you enable it. All projects share one counter. The balance resets at the start of a UTC calendar month. The opt-in counter in `%LOCALAPPDATA%\ShellWave\cli\budget.json` stores the month, limit, warning percentage, reported USD total and number of unpriced runs. It continues when history is off or cleared. Disabling the budget deletes the counter.
 
 **This is a local spending guard.** Once reported spending reaches the limit, ShellWave blocks new one-shot agent requests, including comparison and team requests. A run already in progress can exceed the limit. Providers can omit cost or return estimates, and interrupted runs can go unrecorded. Sessions, calls from 0.5.0 and requests outside ShellWave are outside this guard. [Check which launcher is active](MIGRATION.md) when evaluating two versions. Use provider-side billing controls for a guaranteed cap.
