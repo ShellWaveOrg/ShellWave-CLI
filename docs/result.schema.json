@@ -1,0 +1,541 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShellWave CLI result v1",
+  "type": "object",
+  "required": ["schemaVersion", "command", "exitCode", "message", "changed", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"type": "integer", "const": 1},
+    "command": {"type": "string"},
+    "exitCode": {"type": "integer", "minimum": 0, "maximum": 6},
+    "message": {"type": "string"},
+    "changed": {"type": "boolean"},
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"command": {"const": "version"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/version"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "status"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/status"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "stats"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/stats"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "config"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/config"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "export"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/export"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "session"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/session"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "ask"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/ask"}}}
+    },
+    {
+      "if": {"properties": {"command": {"enum": ["install", "update", "uninstall", "apply"]}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/package"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "setup"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/setup"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "team"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/team"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "tasks"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tasks"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "analytics"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/analytics"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "workspace"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/workspace"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "connect"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/connect"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "policy"}, "exitCode": {"const": 0}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/policy"}}}
+    }
+  ],
+  "$defs": {
+    "version": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {"version": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+){2,3}$"}}
+    },
+    "status": {
+      "type": "object",
+      "required": ["components"],
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "installed", "version", "productCode", "path", "healthy", "detail"],
+            "properties": {
+              "name": {"type": "string"},
+              "installed": {"type": "boolean"},
+              "version": {"type": ["string", "null"]},
+              "productCode": {"type": ["string", "null"]},
+              "path": {"type": "string"},
+              "healthy": {"type": "boolean"},
+              "detail": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "required": ["installedComponents", "updateFailureReports", "usage", "usageNote"],
+      "properties": {
+        "installedComponents": {"type": "integer", "minimum": 0},
+        "updateFailureReports": {"type": ["integer", "null"], "minimum": 0},
+        "usage": {"type": ["object", "null"]},
+        "usageNote": {"type": "string"}
+      }
+    },
+    "settings": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "ascii": {"type": "boolean"},
+        "noColor": {"type": "boolean"},
+        "provider": {"enum": ["auto", "winget", "direct"]},
+        "logLevel": {"enum": ["debug", "info", "warn", "error"]}
+      }
+    },
+    "config": {
+      "type": "object",
+      "required": ["settings"],
+      "properties": {"settings": {"$ref": "#/$defs/settings"}}
+    },
+    "export": {
+      "type": "object",
+      "required": ["schemaVersion", "components", "settings"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "settings": {"$ref": "#/$defs/settings"},
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "state"],
+            "properties": {
+              "name": {"type": "string"},
+              "state": {"enum": ["present", "absent"]},
+              "version": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "package": {
+      "type": "object",
+      "required": ["preview", "operations"],
+      "properties": {
+        "preview": {"type": "boolean"},
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "action", "exitCode", "message", "changed"],
+            "properties": {
+              "name": {"type": "string"},
+              "action": {"enum": ["skip", "install", "upgrade", "uninstall", "set"]},
+              "exitCode": {"type": "integer", "minimum": 0, "maximum": 6},
+              "message": {"type": "string"},
+              "changed": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "sessionRow": {
+      "type": "object",
+      "required": ["id", "agent", "state", "activity", "backend"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "agent": {"enum": ["claude", "codex", "grok", "opencode", "hermes", "goose"]},
+        "state": {"enum": ["live", "stopped", "unknown"]},
+        "activity": {"enum": ["unknown", "idle", "working", "blocked", "done"]},
+        "backend": {"enum": ["foreground", "herdr"]}
+      }
+    },
+    "session": {
+      "type": "object",
+      "properties": {
+        "sessions": {"type": "array", "items": {"$ref": "#/$defs/sessionRow"}},
+        "session": {"$ref": "#/$defs/sessionRow"},
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "installed": {"type": "boolean"},
+        "herdr": {"type": "boolean"},
+        "backend": {"enum": ["foreground", "herdr"]}
+      }
+    },
+    "ask": {
+      "type": "object",
+      "required": ["agent", "status", "text", "access", "directory"],
+      "properties": {
+        "agent": {"type": "string"},
+        "status": {"enum": ["planned", "answered"]},
+        "text": {"type": "string"},
+        "directory": {"type": "string"},
+        "access": {"enum": ["text", "read", "edit"]},
+        "seconds": {"type": "number", "minimum": 0},
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "tokens": {
+          "type": ["object", "null"],
+          "required": ["input", "output"],
+          "properties": {
+            "input": {"type": ["number", "null"], "minimum": 0},
+            "output": {"type": ["number", "null"], "minimum": 0}
+          }
+        }
+      },
+      "if": {"properties": {"status": {"const": "answered"}}},
+      "then": {"required": ["seconds", "cost", "tokens", "files"], "properties": {"files": {"type": "array"}}}
+    },
+    "task": {
+      "type": "object",
+      "required": ["id", "agent", "status"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"},
+        "agent": {"type": "string"},
+        "status": {
+          "enum": ["waiting", "running", "answered", "blocked", "failed", "timeout", "cancelled", "interrupted"]
+        },
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "seconds": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["id", "status", "tasks"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "status": {
+          "enum": [
+            "planned",
+            "running",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted",
+            "unavailable",
+            "removed"
+          ]
+        },
+        "tasks": {"type": "array", "items": {"$ref": "#/$defs/task"}}
+      }
+    },
+    "team": {
+      "anyOf": [
+        {
+          "allOf": [
+            {"$ref": "#/$defs/snapshot"},
+            {
+              "type": "object",
+              "required": ["action", "access", "consensus"],
+              "properties": {
+                "action": {"enum": ["run", "review", "workflow"]},
+                "access": {"enum": ["text", "read", "edit"]},
+                "consensus": {"type": "string"}
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "required": ["status", "review"],
+          "properties": {"status": {"const": "empty"}, "review": {"type": "object"}}
+        }
+      ]
+    },
+    "tasks": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["teams"],
+          "properties": {
+            "teams": {"type": "array", "items": {"$ref": "#/$defs/snapshot"}},
+            "running": {"type": "integer", "minimum": 0}
+          }
+        },
+        {"$ref": "#/$defs/snapshot"},
+        {
+          "type": "object",
+          "required": ["id", "status"],
+          "properties": {"id": {"type": "string", "pattern": "^[0-9a-f]{12}$"}, "status": {"const": "removed"}}
+        },
+        {
+          "type": "object",
+          "required": ["status", "review"],
+          "properties": {"status": {"const": "empty"}}
+        }
+      ]
+    },
+    "setup": {
+      "type": "object",
+      "required": ["agents", "available", "selected", "installed", "next", "herdr", "loopback"],
+      "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["agent", "installed"],
+            "properties": {"agent": {"type": "string"}, "installed": {"type": "boolean"}}
+          }
+        },
+        "available": {"type": "array", "items": {"type": "string"}},
+        "selected": {"type": "string"},
+        "installed": {"type": "boolean"},
+        "next": {"type": "array", "items": {"type": "string"}},
+        "herdr": {"type": "boolean"},
+        "loopback": {"enum": ["reachable", "unreachable", "not-checked"]},
+        "loopbackPort": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["month", "limitUsd", "warningPercent", "spentUsd", "unpricedRuns", "status"],
+      "properties": {
+        "month": {"type": "string"},
+        "limitUsd": {"type": ["number", "null"], "minimum": 0},
+        "warningPercent": {"type": "integer", "minimum": 1, "maximum": 100},
+        "spentUsd": {"type": "number", "minimum": 0},
+        "unpricedRuns": {"type": "integer", "minimum": 0},
+        "status": {"enum": ["off", "ok", "warning", "blocked"]}
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "runs",
+        "answered",
+        "failed",
+        "medianSeconds",
+        "tokens",
+        "cost",
+        "runsWithoutTokens",
+        "runsWithoutCost"
+      ],
+      "properties": {
+        "runs": {"type": "integer", "minimum": 0},
+        "answered": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "medianSeconds": {"type": ["number", "null"], "minimum": 0},
+        "tokens": {
+          "type": "object",
+          "required": ["input", "output"],
+          "properties": {
+            "input": {"type": ["number", "null"], "minimum": 0},
+            "output": {"type": ["number", "null"], "minimum": 0}
+          }
+        },
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "runsWithoutTokens": {"type": "integer", "minimum": 0},
+        "runsWithoutCost": {"type": "integer", "minimum": 0}
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["id", "time", "agent", "command", "status", "project", "seconds", "cost", "tokens"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "time": {"type": "string"},
+        "agent": {"type": "string"},
+        "command": {"type": "string"},
+        "status": {"type": "string"},
+        "project": {"type": "string"},
+        "seconds": {"type": ["number", "null"], "minimum": 0},
+        "cost": {"type": ["number", "null"], "minimum": 0},
+        "tokens": {"type": ["object", "null"]},
+        "teamId": {"anyOf": [{"type": "string", "pattern": "^[0-9a-f]{12}$"}, {"type": "null"}]},
+        "taskId": {"anyOf": [{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}, {"type": "null"}]}
+      }
+    },
+    "analytics": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["action"],
+          "properties": {"action": {"const": "budget"}, "budget": {"$ref": "#/$defs/budget"}}
+        },
+        {
+          "type": "object",
+          "required": ["action", "total", "runs", "days", "recording", "truncated"],
+          "properties": {
+            "action": {"const": "search"},
+            "total": {"type": "integer", "minimum": 0},
+            "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+            "days": {"type": "integer", "minimum": 0},
+            "recording": {"type": "boolean"},
+            "truncated": {"type": "boolean"}
+          }
+        },
+        {
+          "allOf": [
+            {
+              "type": "object",
+              "required": ["action", "total", "days", "recording", "agents", "projects", "budget"],
+              "properties": {
+                "action": {"enum": ["report", "team", "export"]},
+                "total": {"$ref": "#/$defs/usage"},
+                "days": {"type": "integer", "minimum": 0},
+                "recording": {"type": "boolean"},
+                "agents": {"type": "array", "items": {"$ref": "#/$defs/usage"}},
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["project", "total"],
+                    "properties": {"project": {"type": "string"}, "total": {"$ref": "#/$defs/usage"}}
+                  }
+                },
+                "budget": {"$ref": "#/$defs/budget"},
+                "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+                "teamId": {"type": "string", "pattern": "^[0-9a-f]{12}$"}
+              }
+            },
+            {
+              "if": {"properties": {"action": {"enum": ["team", "export"]}}},
+              "then": {"required": ["runs"]}
+            },
+            {
+              "if": {"properties": {"action": {"const": "team"}}},
+              "then": {
+                "required": ["teamId"],
+                "properties": {
+                  "runs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["teamId", "taskId"],
+                      "properties": {
+                        "teamId": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+                        "taskId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "policy": {
+      "type": "object",
+      "required": [
+        "disabledAgents",
+        "disableEdits",
+        "disableSessions",
+        "allowConnectInstall",
+        "remoteHosts",
+        "managedUpdate",
+        "publisherThumbprint"
+      ],
+      "properties": {
+        "disabledAgents": {"type": "array", "items": {"type": "string"}},
+        "disableEdits": {"type": "boolean"},
+        "disableSessions": {"type": "boolean"},
+        "allowConnectInstall": {"type": "boolean"},
+        "remoteHosts": {"type": "array", "items": {"type": "string"}},
+        "managedUpdate": {"type": "boolean"},
+        "publisherThumbprint": {"type": "string"}
+      }
+    },
+    "connect": {
+      "anyOf": [
+        {"maxProperties": 0},
+        {
+          "type": "object",
+          "required": ["sessions", "total", "truncated"],
+          "properties": {
+            "sessions": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/sessionRow"}
+            },
+            "total": {"type": "integer", "minimum": 0},
+            "truncated": {"type": "boolean"},
+            "service": {"type": "string"},
+            "installedVersion": {"type": ["string", "null"]},
+            "upgradeIssue": {"type": ["string", "null"]},
+            "desktopProcesses": {"type": "array", "items": {"type": "object"}}
+          }
+        }
+      ]
+    },
+    "workspace": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["profile", "agents", "otherTools", "preferredAgent"],
+          "properties": {
+            "profile": {"type": "boolean"},
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["agent", "tool", "available"],
+                "properties": {
+                  "agent": {"type": "string"},
+                  "tool": {"type": "string"},
+                  "available": {"type": "boolean"}
+                }
+              }
+            },
+            "otherTools": {"type": "array", "items": {"type": "string"}},
+            "preferredAgent": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["Schema", "Tools", "Models", "Servers", "Skills"],
+          "properties": {
+            "Schema": {"const": 1},
+            "Tools": {"type": "array", "items": {"type": "string"}},
+            "Models": {"type": "array", "items": {"type": "string"}},
+            "Servers": {"type": "array", "items": {"type": "string"}},
+            "Skills": {"type": "array", "items": {"type": "string"}},
+            "Client": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["agent", "cwd", "backend", "installed", "herdr"],
+          "properties": {
+            "agent": {"type": "string"},
+            "cwd": {"type": "string"},
+            "backend": {"type": "string"},
+            "installed": {"type": "boolean"},
+            "herdr": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id"],
+          "properties": {"id": {"type": "string", "pattern": "^[0-9a-f]{12}$"}}
+        }
+      ]
+    }
+  }
+}

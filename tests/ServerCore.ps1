@@ -73,6 +73,7 @@ try {
         "PowerShell $version $command passed"
     }
 
+    & "$PSScriptRoot\Headless.ps1" -Root $Root -Directory $scratch.FullName
     $module = Import-Module "$Root\ShellWave.psd1" -PassThru
     foreach ($operation in 'Find','Install','GetInstalled') {
         $reply = & $module {

@@ -31,11 +31,12 @@ try {
     # Check the distributed command table, bypassing the optimized version path.
     $help = shellwave help --all --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $help.exitCode) { throw 'Packaged help failed.' }
-    foreach ($verb in 'ask','compare','explain','review','commit-message','worktree','history','usage','context','prompt') {
+    foreach ($verb in 'ask','compare','explain','review','commit-message','worktree','history','usage','context','prompt','team','tasks','analytics','setup','workspace','connect','policy') {
         if ($help.data.text -notmatch "shellwave $verb\b") { throw "Missing packaged command: $verb" }
     }
     $topic = shellwave help ask --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $topic.data.text -notmatch '--text-only') { throw 'Packaged Ask help lacks text-only mode.' }
+    & "$PSScriptRoot\..\tests\Headless.ps1" -Root $root -Directory $dir.FullName
     'Packaged assistant commands passed'
     $raw = shellwave export
     if ($LASTEXITCODE) { throw 'Export failed.' }

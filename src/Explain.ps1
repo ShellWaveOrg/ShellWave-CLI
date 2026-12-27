@@ -118,7 +118,7 @@ function Invoke-SwExplain {
 function Get-SwCompletionTable {
     # Everything the profile script completes. Assistant commands come from their own table.
     $option = Get-SwOptionWord
-    $flags = 'Edit','TextOnly','NoInput','Staged','Notify','Yes','Json','Quiet','NoColor','Ascii','WhatIf'
+    $flags = 'Managed','Edit','TextOnly','NoInput','Staged','Notify','Yes','Json','Quiet','NoColor','Ascii','WhatIf'
     $common = 'Json','Quiet','NoColor','Ascii','LogLevel','WhatIf'
     $agents = 'claude codex grok opencode hermes goose'
     $runAgents = $script:SwRunAgents -join ' '
@@ -128,7 +128,7 @@ function Get-SwCompletionTable {
         status='';stats='';doctor='--provider';install='--provider --manifest --yes';update='--provider --manifest --yes'
         uninstall='--provider --manifest --yes';apply='--manifest --provider --yes';export='';config='--scope'
         auth='--device-auth --check --yes';session='--cwd --backend --conversation --request-id --worktree --lines --timeout --notify --yes'
-        'self-update'='--scope';version='';help='--all'
+        'self-update'='--scope --managed';version='';help='--all'
     }
     foreach ($name in $older.Keys) { $options[$name] = "$($older[$name]) $shared".Trim() }
     $values = [ordered]@{
@@ -150,6 +150,9 @@ function Get-SwCompletionTable {
         auth='list status login logout';'auth status'=$agents;'auth login'=$agents;'auth logout'=$agents
         session='list start attach resume stop forget rename note find read send wait';'session start'=$agents
         'prompt show'='<prompts>';'prompt remove'='<prompts>'
+        setup=$agents; 'setup opencode'='loopback';team='run review workflow';tasks='list watch cancel retry';'tasks watch'='all'
+        analytics='report team search export budget';workspace='show export active start';'workspace start'="$agents preferred"
+        connect='status sessions stop'
         help=(Get-SwHelpTopic) -join ' '
     }
     $table = Get-SwCommandSpec

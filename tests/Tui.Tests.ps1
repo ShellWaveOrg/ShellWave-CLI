@@ -1,5 +1,7 @@
 ﻿BeforeAll {
     . "$PSScriptRoot/../src/Tui.ps1"
+    . "$PSScriptRoot/../src/Setup.ps1"
+    . "$PSScriptRoot/../src/Teams.ps1"
     . "$PSScriptRoot/../src/Cards.ps1"
     . "$PSScriptRoot/../src/Screen.ps1"
     . "$PSScriptRoot/../src/Theme.ps1"
@@ -108,6 +110,33 @@ BeforeEach {
     }
     $script:state = New-SwTuiState -Context $ctx
 }
+
+    It 'opens Teams from home, handles an idle coordinator and pages without changing tabs' {
+        $state.Request = ''
+        Send-TestKey T t
+        (Format-SwTuiFrame $state $ctx 80 24) | Should -Match 'Reading team activity'
+        $state.TeamView.Activity = @{running=0;teams=@()}
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'No active teams'
+        $frame | Should -Match 'Q or Esc'
+        $tasks = @(foreach ($n in 1..17) { @{id="step$n";agent='codex';status='running';text='secret'} })
+        $state.TeamView.Activity = @{running=1;teams=@(@{id='aaaaaaaaaaaa';status='running';tasks=$tasks})}
+        Send-TestKey RightArrow
+        Send-TestKey PageDown
+        $frame = Format-SwTuiFrame $state $ctx 80 24
+        $frame | Should -Match 'Page 2/2'
+        $frame | Should -Match 'step17'
+        $frame | Should -Not -Match 'secret'
+        Send-TestKey LeftArrow
+        $state.TeamView.Page | Should -Be 0
+        Send-TestKey Escape
+        $state.TeamView | Should -BeNullOrEmpty
+        $state.Tab | Should -Be 0
+        Send-TestKey T t
+        Send-TestKey Q q
+        $state.Quit | Should -BeFalse
+        $state.TeamView | Should -BeNullOrEmpty
+    }
 
     It 'rejects redirected input before touching the console' {
         $ctx.Capabilities.isRedirected=$true
@@ -567,14 +596,41 @@ BeforeEach {
         $state.Tab | Should -Be 0
         $state.PendingSessionKey | Should -BeNullOrEmpty
     }
-    It 'explains a missing agent without leaving the dashboard' {
-        $ctx.FixtureAgents = @(@{agent='goose';installed=$false})
+    It 'opens setup for a filtered missing agent and follows it through discovery by name' {
+        $ctx.FixtureAgents = @(@{agent='claude';installed=$false},@{agent='goose';installed=$false})
         foreach ($i in 1..4) { Invoke-TestWorker }
-        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'No supported agent found'
+        $state.Version = '1.2.3'
+        $dashboardFrame = Format-SwTuiFrame $state $ctx 80 24
+        $dashboardFrame | Should -Match 'No supported agent found'
+        $dashboardFrame | Should -Match 'Enter Setup +w Agents +t Teams +f Refresh +\? Help +q Quit'
+        $state.Filter = 'goose'
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter Setup'
         Send-TestKey Enter
         $state.Tab | Should -Be 0
         $state.Request | Should -Be ''
-        $state.Message | Should -Match 'Goose is not installed'
+        $state.Setup.Index | Should -Be 1
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'SHELLWAVE_AGENT_GOOSE'
+        $ctx.FixtureAgents = @(@{agent='goose';installed=$true},@{agent='claude';installed=$false})
+        Send-TestKey F f
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        $state.Setup.Index | Should -Be 0
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'shellwave session start goose'
+        $state.Confirm | Should -BeNullOrEmpty
+        Send-TestKey Enter
+        $state.AgentName | Should -Be goose
+        $state.Tab | Should -Be 6
+        $state.PendingSessionKey | Should -BeNullOrEmpty
+    }
+    It 'dismisses setup and discards stale actions after a failed discovery' {
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        Send-TestKey W w
+        Send-TestKey Enter
+        Send-TestKey F f
+        $ctx.FailCommand = 'auth'
+        Invoke-TestWorker
+        $state.Setup | Should -BeNullOrEmpty
+        $state.Agents | Should -BeNullOrEmpty
+        $state.SessionError | Should -Match 'Fixture read failed'
     }
     It 'keeps loading the dashboard and clears stale rows when <command> fails' -ForEach @(
         @{ command='auth'; next='session' }, @{ command='session'; next='status' }
@@ -673,7 +729,7 @@ BeforeEach {
     It 'shows every shortcut in help at the minimum size' {
         $state.Help = $true
         $frame = Format-SwTuiFrame $state $ctx 80 24
-        foreach ($text in 'Open a page','WinGet terms','Start a session','Edit the setting','Find a command','Send the question','Copy the answer','Esc +Stop','Any key Close') {
+        foreach ($text in 'Open a page','Dashboard w +Guided setup','Dashboard t +Watch teams','WinGet terms','Start a session','Edit the setting','Find a command','Send the question','Copy the answer','Esc +Stop','Any key Close') {
             $frame | Should -Match $text
         }
     }

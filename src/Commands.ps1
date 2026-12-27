@@ -60,6 +60,41 @@ function Get-SwCommandSpec {
                 run='Invoke-SwUsage'; format='Format-SwUsageSummary'
                 usage=,@('usage [--days N]','Add up time and tokens reported by each agent')
             }
+            'setup' = @{
+                words=3; options=@()
+                run='Invoke-SwSetupCommand'; format='Format-SwSetupSummary'
+                usage=,@('setup [AGENT [loopback [PORT]]]','Discover installed agents and check the next setup step')
+            }
+            'team' = @{
+                words='text'; answer=$true; options='Agents','Workspace','Cwd','Timeout','Edit','Staged','Base','TextOnly'
+                run='Invoke-SwTeamCommand'; format='Format-SwTeamSummary'
+                usage=,@('team run TEXT | review | workflow FILE [TEXT]','Choose --agents LIST or --workspace PATH for run and review')
+            }
+            'tasks' = @{
+                words='text'; answer=$true; options='Timeout','File','Edit'
+                run='Invoke-SwTasksCommand'; format='Format-SwTasksSummary'
+                usage=,@('tasks [list | watch [ID | all] | cancel ID | retry ID [TEXT]]','Watch team progress, cancel or retry work')
+            }
+            'analytics' = @{
+                words='text'; options='Agent','Cwd','Days','Yes'
+                run='Invoke-SwAnalyticsCommand'; format='Format-SwAnalyticsSummary'
+                usage=,@('analytics [report | team ID | search TEXT | export | budget [USD [PERCENT] | off] --yes]','Compare usage, search history or set a monthly USD limit')
+            }
+            'workspace' = @{
+                words=2; options='Cwd','File','Agent','Agents'
+                run='Invoke-SwWorkspaceCommand'; format='Format-SwWorkspaceSummary'
+                usage=,@('workspace [show | export | active | start AGENT] [--file PATH] [--agent AGENT]','Read Desktop profiles or export a team with --agents LIST')
+            }
+            'connect' = @{
+                words=3; options=@('Yes')
+                run='Invoke-SwConnectCommand'; format='Format-SwWorkspaceSummary'
+                usage=,@('connect [status | sessions [HOST] | stop HOST ID --yes]','Check Connect or manage CLI sessions over approved WinRM HTTPS')
+            }
+            'policy' = @{
+                words=0; options=@()
+                run='Invoke-SwPolicyCommand'; format='Format-SwWorkspaceSummary'
+                usage=,@('policy','Show machine restrictions and update requirements')
+            }
             'shell-init' = @{
                 words=0; options=@(); answer=$true
                 run='Invoke-SwShellInit'; format='Format-SwAskSummary'
@@ -74,9 +109,9 @@ function Get-SwCommandSpec {
 function Get-SwOptionWord {
     # Option key to command-line word. Values are marked so completion can stop there.
     [ordered]@{
-        Agent='--agent'; Agents='--agents'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; TextOnly='--text-only'; Timeout='--timeout'
+        Agent='--agent'; Agents='--agents'; Workspace='--workspace'; Cwd='--cwd'; File='--file'; Prompt='--prompt'; Edit='--edit'; TextOnly='--text-only'; Timeout='--timeout'
         NoInput='--no-input'; Base='--base'; Staged='--staged'; Worktree='--worktree'; Days='--days'; Lines='--lines'; Notify='--notify'
-        Yes='--yes'; Json='--json'; Quiet='--quiet'; NoColor='--no-color'; Ascii='--ascii'; LogLevel='--log-level'; WhatIf='--what-if'
+        Managed='--managed'; Yes='--yes'; Json='--json'; Quiet='--quiet'; NoColor='--no-color'; Ascii='--ascii'; LogLevel='--log-level'; WhatIf='--what-if'
     }
 }
 
@@ -100,7 +135,7 @@ function ConvertTo-SwOptionValue {
             }
             return $Value
         }
-        'File' {
+        { $_ -in 'File','Workspace' } {
             if ($Value -match '[\x00-\x1f"<>|?*]') { throw '2: Choose an existing text file.' }
             return $Value
         }

@@ -1,5 +1,6 @@
 ﻿Describe 'CLI state' {
     BeforeAll {
+        . "$PSScriptRoot\..\src\Enterprise.ps1"
         . "$PSScriptRoot\..\src\State.ps1"
         function New-SwResult {
             [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Pure test result factory.')]
@@ -178,6 +179,22 @@
             $ctx.Options.WhatIf = $true
             (Invoke-SwState $ctx).changed | Should -BeFalse
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+        It 'checks managed timestamps before installation even when the ZIP pin matches' {
+            [IO.File]::WriteAllText("$fixture\ShellWave.psd1","@{ModuleVersion='0.2.0';RootModule='ShellWave.psm1'}")
+            [IO.Compression.ZipFile]::CreateFromDirectory($fixture,"$root\fixture.zip")
+            $ctx.Options.Managed = $true
+            Mock Get-SwMachinePolicy {
+                @{UpdateUrl='https://example.invalid/managed.zip'; UpdateSha256=(Get-FileHash "$env:TEMP\fixture.zip").Hash; PublisherThumbprint='b'*40}
+            }
+            Mock Get-AuthenticodeSignature { @{Status='Valid';SignerCertificate=@{Thumbprint='b'*40}} }
+            $result = Invoke-SwState $ctx
+            $result.exitCode | Should -Be 1
+            $result.message | Should -Match 'publisher verification'
+            Test-Path "$root\called" | Should -BeFalse
+            Mock Get-AuthenticodeSignature { @{Status='Valid';SignerCertificate=@{Thumbprint='b'*40};TimeStamperCertificate=@{Subject='fixture'}} }
+            (Invoke-SwState $ctx).changed | Should -BeTrue
+            Test-Path "$root\called" | Should -BeTrue
         }
         It 'handles <scenario> and cleans up staging' -ForEach @(
             @{ scenario='upgrade'; v='0.2.0'; code=0 }

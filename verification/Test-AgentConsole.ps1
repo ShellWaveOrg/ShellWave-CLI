@@ -241,6 +241,8 @@ class AgentFixture {
     $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
     $script:position = 0
     try {
+        Wait-SwAgentFrame 'Welcome to ShellWave'
+        $terminal.Send([string][char]27)
         Wait-SwAgentFrame 'f Refresh'
         $terminal.Send('7')
         Wait-SwAgentFrame 'Press n to start one.'

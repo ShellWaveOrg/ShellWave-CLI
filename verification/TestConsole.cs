@@ -64,7 +64,11 @@ namespace ShellWave.Verification
 
         public TestConsole(string root, bool version) : this(root, version, false) {}
 
-        public TestConsole(string root, bool version, bool deviceLogin)
+        public TestConsole(string root, bool version, bool deviceLogin) : this(root, version, deviceLogin, false) {}
+
+        public TestConsole(string root, bool version, bool deviceLogin, bool watch) : this(root, version, deviceLogin, watch, false) {}
+
+        public TestConsole(string root, bool version, bool deviceLogin, bool watch, bool all)
         {
             SafeFileHandle readIn = null, writeIn = null, readOut = null, writeOut = null;
             try
@@ -76,7 +80,7 @@ namespace ShellWave.Verification
                 Marshal.ThrowExceptionForHR(CreatePseudoConsole(80 | (24 << 16), readIn, writeOut, 0, out console));
                 reader = new Thread(Drain) { IsBackground = true };
                 reader.Start();
-                Launch(root, version, deviceLogin);
+                Launch(root, version, deviceLogin, watch, all);
             }
             catch
             {
@@ -92,7 +96,7 @@ namespace ShellWave.Verification
             }
         }
 
-        void Launch(string root, bool version, bool deviceLogin)
+        void Launch(string root, bool version, bool deviceLogin, bool watch, bool all)
         {
             // STARTF_USESTDHANDLES with null handles lets the pseudoconsole supply
             // the child's streams even when the parent runs with redirected I/O.
@@ -108,7 +112,7 @@ namespace ShellWave.Verification
                 Check(UpdateProcThreadAttribute(info.attributes, 0, new IntPtr(0x20016), console,
                     new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero));
                 Child child;
-                string command = deviceLogin ? " auth login codex --device-auth" : (version ? " version" : "");
+                string command = all ? " tasks watch all" : watch ? " tasks watch abcdef123456" : deviceLogin ? " auth login codex --device-auth" : (version ? " version" : "");
                 var args = new StringBuilder("cmd.exe /d /c shellwave" + command);
                 elapsed.Start();
                 Check(CreateProcess(Path.Combine(Environment.SystemDirectory, "cmd.exe"), args, IntPtr.Zero,

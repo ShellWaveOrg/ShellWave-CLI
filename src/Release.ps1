@@ -1,6 +1,6 @@
 ﻿function Get-SwRuntimePart {
     # Imported in dependency order and packaged in exactly the same order.
-    'Arguments','Render','Theme','State','Inspect','Manifest','Direct','Winget','Packages','Agent','Herdr','Sessions','SessionTools','Commands','Assist','Ask','Explain','Compare','Review','Prompts','Worktree','Context','History','Cards','Screen','Tui','Core'
+    'Arguments','Render','Theme','State','Inspect','Manifest','Direct','Winget','Packages','Agent','Herdr','Sessions','SessionTools','Commands','Assist','Ask','Explain','Compare','Review','Prompts','Worktree','Context','History','Analytics','Setup','Teams','Enterprise','Workspace','Cards','Screen','Tui','Core'
 }
 
 function Test-SwReleaseModule {

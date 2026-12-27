@@ -492,7 +492,7 @@ function Get-SwRunFailure {
         return "$label is not signed in. Run shellwave auth login $Agent."
     }
     if ($Agent -eq 'opencode' -and $Text -match 'ECONNREFUSED|connection refused') {
-        return 'OpenCode reported a refused connection. Check the selected model and provider URL. For a local endpoint, check that its server or tunnel is running.'
+        return 'OpenCode reported a refused connection. Check the selected model and provider URL. For a local endpoint, check that its server or tunnel is running. Test it with shellwave setup opencode loopback PORT.'
     }
     if ($Text -match '(?i)ENOTFOUND|ECONN|network|connection (refused|reset|error)|could not resolve|dns') {
         return "$label could not reach its service. Check your connection, then try again."
@@ -610,6 +610,8 @@ function ConvertTo-SwAnswerText {
 function Start-SwAgentRun {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Callers handle WhatIf before starting an agent.')]
     param([string]$Agent,[string]$Path,[string]$Prompt,[string]$Directory,[ValidateSet('text','read','edit')][string]$Access='read',[int]$TimeoutSeconds=300,[hashtable]$Run=@{})
+    Assert-SwAgentPolicy $Agent $Access
+    Assert-SwRunBudget
     # A caller that may be stopped passes its own Run and cleans it up in finally.
     if ($Access -ne 'text') { Assert-SwGitEnvironment }
     $Run.agent = $Agent
@@ -633,6 +635,8 @@ function Start-SwAgentRun {
         if ($info.EnvironmentVariables.ContainsKey('PWD')) { $info.EnvironmentVariables.Remove('PWD') }
         $run.image = Open-SwAgentImage -Path $Path
         $text = if ($plan.stdin) { $Prompt } else { '' }
+        # Version probes and Git discovery can outlast a concurrent charge.
+        Assert-SwRunBudget
         $null = Start-SwCapture -Info $info -InputText $text -TimeoutSeconds $TimeoutSeconds -Owner $run
         return $run
     } catch {

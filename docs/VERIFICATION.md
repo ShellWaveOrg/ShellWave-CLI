@@ -1,3 +1,39 @@
+# 0.8.0 development preview
+
+On 27 December 2026 the packaged CLI passed the [Windows pseudoconsole checks](../verification/Test-Terminal.ps1) on Windows PowerShell 5.1 and PowerShell 7.4.22. An isolated first launch started with no agents. A temporary console executable appeared at the configured Claude path. Refresh detected it without leaving setup or executing the file. Interactive version output took 299 ms and 359 ms respectively in that run. Both editions passed 107 setup and TUI tests.
+
+On 27 December 2026 both local editions passed 951 Pester tests with no skips. The team checks cover changes to workflow recipients on retry, live teams outside the recent list and filtering unexpected snapshot fields. The packaged ZIP passed the [headless checks](../tests/Headless.ps1) under Windows PowerShell 5.1 and PowerShell 7.4.22 on the local Windows host. These check policy, setup, analytics, tasks, workspace and Connect with a fresh profile. The [Server Core 2022 job](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/52069463486/job/161000691004) at `cca2885` passed these six checks on both editions.
+
+On 27 December 2026 the [result contract check](../verification/Test-ResultSchema.ps1) passed with the Windows PowerShell 5.1 and PowerShell 7.4.22 launchers. PowerShell 7.4 validated the JSON from both. The check rejected malformed results, validated the exported manifest, previewed it with apply and preserved Codex then Claude in a team preview from an ordered workspace export. Agent responses were simulated. All package operations used `--what-if`.
+
+The [hosted Windows 11 Arm installer job](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/52068139053/job/160996459343) on commit `7f03fc4` installed the pinned public x64 MSI as a per-user 0.5.0 product. A forced upgrade failure restored the old files, registration and PATH. The restored 0.5.0 launcher ran successfully. The job then upgraded to the preview, checked the new launcher, rejected a downgrade and uninstalled it. The [hosted x64 installer job](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/52068139053/job/160996459648) passed the same public upgrade and rollback checks.
+
+On 27 December 2026, the [migration check](MIGRATION.md#reproduce-the-compatibility-check) passed on Windows PowerShell 5.1 and PowerShell 7.4.22 with the pinned public 0.5.0 ZIP and a fresh candidate package. It verified settings, personal prompt retrieval, stopped-session labels, run history and team attribution across a rollback and reopening. The legacy launcher skipped team records and its new calls did not increment the preview budget. All agents were simulated.
+
+Local Windows checks on 26 December 2026 used Windows PowerShell 5.1 and PowerShell 7.4.22. Both passed 913 Pester tests with zero skips. Terminal checks covered startup, input, resize, alternate screen exit, the live team observer and the ASCII fallback. Windows PowerShell first output was 212 ms redirected and 304 ms interactively in the final dedicated terminal run. Real Herdr 0.9.5 with simulated agents passed concurrent request deduplication, session replay, independent shutdown, resume and log privacy on both editions.
+
+The independent code review identified six issues. The fixes require the complete managed update pin, apply policy and budget checks to probes, prepare worktrees before polling active agents, disallow linked profiles during auto-discovery, preflight comparison costs and validate remote session projections with an explicit truncation indicator. This review did not certify external services or prove provider isolation.
+
+WiX built and validated an unsigned MSI and checked its payload against the ZIP. Local WinGet validation passed for the draft manifest. The signed release gate rejected an unsigned MSI. On 27 December 2026, Windows PowerShell 5.1 and PowerShell 7.4.22 both produced a native in-memory task definition with a local noon trigger and no UTC offset. Provisioning tests simulated signatures, registration, schedule drift and removal. No signing key was used and no task was registered.
+
+On 27 December 2026 both editions passed the expanded offline profile exchange with Desktop Core SHA-256 `CDD394110A4420EAB160165CFC64437199CE526F2567E88E2D096190FF95AC58`. Both editions also matched the Connect approval retention minimum against `ConnectAgent.Retained` in this assembly (0.27.0). Package tests simulated the installed MSI and service versions without touching grants. Desktop accepted the CLI export, and the CLI read Desktop's React template and previewed its Web Developer template as Codex, Claude and OpenCode in order. This exercised Desktop's serializer with model, server and skill references. No agent ran. Both editions also rejected duplicate recipient fields in separate synthetic tests.
+
+The offline Desktop integration check passed on both editions against the local Desktop Core assembly (SHA-256 `1F8913EE119A61899019E6B7988ABAB7F72F58761F80B6F877C6DE0DB2F9058E`). The real Desktop parser accepted all six CLI agent IDs and the Claude Code preference. The CLI read the Desktop React template, including the Codex CLI preference. Reproduce with `verification/Test-DesktopProfile.ps1 -DesktopCore PATH` and a .NET 10 SDK. The helper is test-only. The CLI still has no SDK requirement.
+
+An isolated child process on each PowerShell edition ran the remote session endpoint against 201 simulated sessions. The serialized response contained 200 projected rows, reported the full count and omitted private notes and directories. The test substituted the module install path and used local process remoting. Domain Kerberos, Desktop clipboard import, the signed rollout and Server Core 2019 require separate live verification. No local virtual machine was started.
+
+## OpenCode 2 local integration
+
+On 27 December 2026 the installed OpenCode 2.6.7 client passed on Windows PowerShell 5.1 and PowerShell 7.4.22 with both the checkout and an extracted 0.8.0 preview ZIP built from `31c6efb`. The fixture supplied a streaming model response with 19 input and 4 output tokens. ShellWave returned the expected answer and recorded one answered run with those counts. The setup probe sent no application bytes. The client's text-only model requests included no tool definitions.
+
+To reproduce, pass the full path of a trusted native OpenCode 2 executable from a PowerShell prompt in this checkout. Optionally add `-Root` with the extracted CLI directory.
+
+```powershell
+.\verification\Test-OpenCode.ps1 -OpenCodePath "$env:APPDATA\npm\node_modules\@opencode\cli\bin\opencode.exe"
+```
+
+The check starts a temporary HTTP server bound to 127.0.0.1 on an automatically assigned port. It gives child processes a temporary home and a minimal environment, checks the client's paths and requires the local model to be its only listed model. It removes the test profile on exit. The fixture tests the installed client and the ShellWave adapter. It cannot validate a provider account, actual inference, pricing or the user's tunnel. The configured loopback port 8000 still refused connections during the separate setup check.
+
 # Windows installer verification (unreleased)
 
 Hosted checks on 24 December 2026 of an unsigned MSI built from this source with version number 0.4.1. It is a test build and has not been published. [GitHub Actions run](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/51700077222).

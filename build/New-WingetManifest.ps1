@@ -1,39 +1,41 @@
 ﻿# Write the three WinGet manifest files for a published, signed installer. Never submits anything.
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Release')]
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][uri]$InstallerUrl,
+    [Parameter(ParameterSetName='Draft')][switch]$Draft,
+    [Parameter(ParameterSetName='Release')][string]$Archive,
+    [Parameter(ParameterSetName='Release')][string]$ArchiveSha256,
+    [Parameter(ParameterSetName='Release')][string]$InstallerSha256,
+    [Parameter(ParameterSetName='Release')][string]$PublisherThumbprint,
+    [Parameter(ParameterSetName='Release')][string]$WixPath,
     [string]$OutputDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget' }
 $msi = (Get-Item -LiteralPath $Installer).FullName
-if ($InstallerUrl.Scheme -ne 'https' -or $InstallerUrl.UserInfo -or $InstallerUrl.Query) { throw 'Use the public HTTPS release URL.' }
-
-function Get-MsiProperty {
-    param([string]$Path, [string[]]$Name)
-    $com = New-Object -ComObject WindowsInstaller.Installer
-    $invoke = { param($Target,$Member,$Kind,$Values) $Target.GetType().InvokeMember($Member,$Kind,$null,$Target,$Values) }
-    $database = & $invoke $com 'OpenDatabase' 'InvokeMethod' @($Path,0)
-    $result = @{}
-    foreach ($item in $Name) {
-        $view = & $invoke $database 'OpenView' 'InvokeMethod' @("SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$item'")
-        $null = & $invoke $view 'Execute' 'InvokeMethod' $null
-        $record = & $invoke $view 'Fetch' 'InvokeMethod' $null
-        if (!$record) { throw "The installer has no $item." }
-        $result[$item] = & $invoke $record 'StringData' 'GetProperty' @(1)
-        $null = & $invoke $view 'Close' 'InvokeMethod' $null
-        foreach ($object in $record,$view) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) }
-    }
-    foreach ($object in $database,$com) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) }
-    $result
+if (!$InstallerUrl.IsAbsoluteUri -or $InstallerUrl.Scheme -ne 'https' -or $InstallerUrl.UserInfo -or
+    $InstallerUrl.Query -or $InstallerUrl.Fragment -or $InstallerUrl.Segments[-1] -cne [IO.Path]::GetFileName($msi)) {
+    throw 'Use the public HTTPS URL ending in the exact MSI filename, without credentials, query or fragment.'
 }
 
-$info = Get-MsiProperty -Path $msi -Name ProductName,ProductVersion,ProductCode,UpgradeCode,Manufacturer
-if ($info.ProductName -ne 'ShellWave CLI') { throw 'Use the ShellWave CLI installer.' }
-$version = $info.ProductVersion
+if ($Draft) {
+    if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget-draft' }
+    $digest = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+} else {
+    if (!$Archive -or !$ArchiveSha256 -or !$InstallerSha256 -or !$PublisherThumbprint) {
+        throw 'Provide the signed archive, both approved SHA-256 digests and publisher thumbprint, or use -Draft for local validation.'
+    }
+    if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\winget' }
+    $null = & "$root\verification\Test-SignedRelease.ps1" -Archive $Archive -Installer $msi -WixPath $WixPath `
+        -ArchiveSha256 $ArchiveSha256 -InstallerSha256 $InstallerSha256 -PublisherThumbprint $PublisherThumbprint
+    $digest = $InstallerSha256.ToUpperInvariant()
+}
+
+. "$PSScriptRoot\InstallerPayload.ps1"
+$version = (Import-PowerShellDataFile -LiteralPath "$root\ShellWave.psd1").ModuleVersion
+$info = Get-SwReleaseIdentity -Msi $msi -Version $version
 $common = "PackageIdentifier: ShellWave.CLI`nPackageVersion: $version"
 $schema = '1.28.0'
 $end = "ManifestVersion: $schema"
@@ -72,8 +74,7 @@ Tags:
 ReleaseNotesUrl: https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v$version
 InstallationNotes: |-
   Open a new terminal window, then run: shellwave
-  If Windows says that running scripts is disabled, allow local scripts for your account first:
-  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+  If execution policy blocks startup, ask your administrator to verify the publisher and applicable policy.
 ManifestType: defaultLocale
 $end
 "@
@@ -99,13 +100,15 @@ AppsAndFeaturesEntries:
 Installers:
 - Architecture: x64
   InstallerUrl: $InstallerUrl
-  InstallerSha256: $((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash)
+  InstallerSha256: $digest
 ManifestType: installer
 $end
 "@
 }
 $folder = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory $version) -Force
 foreach ($name in $files.Keys) {
-    [IO.File]::WriteAllText("$folder\$name",$files[$name].Replace("`r",'') + "`n",[Text.UTF8Encoding]::new($false))
+    $content = $files[$name]
+    if ($Draft) { $content += "`n# DRAFT - for validation only. Do not submit." }
+    [IO.File]::WriteAllText("$folder\$name",$content.Replace("`r",'') + "`n",[Text.UTF8Encoding]::new($false))
 }
 $folder

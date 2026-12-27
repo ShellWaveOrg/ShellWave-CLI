@@ -10,11 +10,17 @@ if (!('ShellWave.Verification.TestConsole' -as [type])) {
 }
 
 function Wait-SwFrame {
-    param($Terminal, [string]$Marker, [int]$Offset = 0)
+    param($Terminal, [string]$Marker, [int]$Offset = 0, [string]$After)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
         $frame = $Terminal.Read().Substring($Offset) -replace '\x1b\[[0-9;:]*m',''
-        if ($frame.Contains($Marker)) { return }
+        $start = 0
+        if ($After) {
+            $at = $frame.IndexOf($After,[StringComparison]::Ordinal)
+            if ($at -lt 0) { Start-Sleep -Milliseconds 25; continue }
+            $start = $at + $After.Length
+        }
+        if ($frame.IndexOf($Marker,$start,[StringComparison]::Ordinal) -ge 0) { return }
         Start-Sleep -Milliseconds 25
     } while ($watch.ElapsedMilliseconds -lt 15000)
     throw "Timed out waiting for terminal text '$Marker'."
@@ -54,6 +60,31 @@ try {
         $terminal.Dispose()
     }
     $esc = [char]27
+    # Keep discovery independent of the host for first and repeat launches.
+    foreach ($name in 'CLAUDE','CODEX','GROK','OPENCODE','HERMES','GOOSE','HERDR') {
+        $key = "SHELLWAVE_AGENT_$name"
+        $old[$key] = [Environment]::GetEnvironmentVariable($key)
+        [Environment]::SetEnvironmentVariable($key,"$state\$name.exe")
+    }
+    $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)
+    try {
+        Wait-SwFrame -Terminal $terminal -Marker 'Welcome to ShellWave'
+        $terminal.Send([string][char]13)
+        Wait-SwFrame -Terminal $terminal -Marker '2 of 2'
+        Wait-SwFrame -Terminal $terminal -Marker 'SHELLWAVE_AGENT_CLAUDE'
+        Copy-Item -LiteralPath "$env:SystemRoot\System32\where.exe" -Destination "$state\CLAUDE.exe"
+        $offset = $terminal.Read().Length
+        $terminal.Send('f')
+        Wait-SwFrame -Terminal $terminal -Marker 'shellwave session start claude' -Offset $offset
+        $offset = $terminal.Read().Length
+        $terminal.Send([string]$esc)
+        Wait-SwFrame -Terminal $terminal -Marker 'f Refresh' -Offset $offset
+        $terminal.Send('q')
+        if ($terminal.Finish() -ne 0) { throw 'First launch exit failed.' }
+        'First launch, missing agent, in-place rediscovery and dismissal passed'
+    } finally { $terminal.Dispose() }
+    # Repeat launch must offer Refresh at 80x24 even with no installed agents.
+    Remove-Item -LiteralPath "$state\CLAUDE.exe"
     $shell = '██▀█▀'
     foreach ($key in 'q',[string][char]3) {
         # Play the opening once, then compare with motion turned off.
@@ -62,8 +93,15 @@ try {
         try {
             # Refresh appears in the footer once every dashboard read is done.
             Wait-SwFrame -Terminal $terminal -Marker 'f Refresh'
-            Start-Sleep -Milliseconds 2200
+            # Slow hosts cap animation progress per frame. Wait for the closed
+            # eye and its subsequent reopening, even if both arrived in one read.
+            if ($key -eq 'q') {
+                Wait-SwFrame -Terminal $terminal -After '████▀██▀█▄█▀' -Marker '████ ██ █▄█▀'
+            }
+            # Let ConPTY drain the remainder of the last rendered row.
+            Start-Sleep -Milliseconds 100
             $opening = $terminal.Read()
+            if ($opening.Contains('Welcome to ShellWave')) { throw 'Setup reopened on repeat launch.' }
             $offset = $opening.Length
             # At 80x24 the nautilus swims in beside the first card. This row of its
             # shell shows early, so each later frame that moves it paints it again.
@@ -108,6 +146,65 @@ try {
             $terminal.Dispose()
         }
     }
+    # Keep the coordinator lease open while a separate CLI watches a synthetic team.
+    $folder = [IO.Directory]::CreateDirectory("$state\ShellWave\cli\teams")
+    $path = "$($folder.FullName)\abcdef123456.json"
+    $lease = [IO.File]::Open("$path.lock",'CreateNew','Write','None')
+    try {
+        [IO.File]::WriteAllText($path,'{"id":"abcdef123456","action":"run","access":"text","status":"running","tasks":[{"id":"sample","agent":"codex","status":"running"}]}')
+        $panel = [ShellWave.Verification.TestConsole]::new($Root,$false)
+        try {
+            Wait-SwFrame -Terminal $panel -Marker 't Teams'
+            $panel.Send('t')
+            Wait-SwFrame -Terminal $panel -Marker 'Agent activity'
+            Wait-SwFrame -Terminal $panel -Marker 'sample'
+            $offset = $panel.Read().Length
+            $changed = [IO.File]::ReadAllText($path).Replace('sample','updatedtask')
+            [IO.File]::WriteAllText("$path.tmp",$changed)
+            [IO.File]::Replace("$path.tmp",$path,[NullString]::Value)
+            Wait-SwFrame -Terminal $panel -Marker 'updatedtask' -Offset $offset
+            $offset = $panel.Read().Length
+            $panel.Send([string]$esc)
+            Wait-SwFrame -Terminal $panel -Marker 'Coding agents' -Offset $offset
+            $panel.Send('q')
+            if ($panel.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel")) { throw 'Teams view interrupted the coordinator.' }
+            [IO.File]::WriteAllText($path,$changed.Replace('updatedtask','sample'))
+            'Dashboard Teams shortcut, background refresh and return passed'
+        } finally { $panel.Dispose() }
+        $watcher = [ShellWave.Verification.TestConsole]::new($Root,$false,$false,$true)
+        try {
+            Wait-SwFrame -Terminal $watcher -Marker 'Team abcdef123456'
+            Wait-SwFrame -Terminal $watcher -Marker 'sample'
+            $watcher.Resize(64,22)
+            Wait-SwFrame -Terminal $watcher -Marker 'Resize to 80x24'
+            $watcher.Send('q')
+            if ($watcher.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel")) { throw 'Watching cancelled the fixture.' }
+            'Team dashboard, resize and observer exit passed'
+        } finally { $watcher.Dispose() }
+        $watcher = [ShellWave.Verification.TestConsole]::new($Root,$false,$false,$true,$true)
+        $other = "$($folder.FullName)\fedcba654321.json"
+        $second = $null
+        try {
+            Wait-SwFrame -Terminal $watcher -Marker 'Agent activity'
+            Wait-SwFrame -Terminal $watcher -Marker 'sample'
+            $second = [IO.File]::Open("$other.lock",'CreateNew','Write','None')
+            $json = [IO.File]::ReadAllText($path).Replace('abcdef123456','fedcba654321').Replace('sample','secondtask')
+            [IO.File]::WriteAllText($other,$json)
+            Wait-SwFrame -Terminal $watcher -Marker 'secondtask'
+            $offset = $watcher.Read().Length
+            [IO.File]::WriteAllText("$other.tmp",$json.Replace('"running"','"completed"').Replace('"codex","status":"completed"','"codex","status":"answered"'))
+            [IO.File]::Replace("$other.tmp",$other,[NullString]::Value)
+            $second.Dispose()
+            [IO.File]::Delete("$other.lock")
+            Wait-SwFrame -Terminal $watcher -Marker '1 active' -Offset $offset
+            $watcher.Send('q')
+            if ($watcher.Finish() -ne 0 -or [IO.File]::Exists("$path.cancel") -or [IO.File]::Exists("$other.cancel")) { throw 'Unified observer exit failed.' }
+            'Unified dashboard, late arrival, completion and observer exit passed'
+        } finally {
+            if ($second) { $second.Dispose() }
+            $watcher.Dispose()
+        }
+    } finally { $lease.Dispose() }
     $env:SHELLWAVE_ASCII = 'true'
     $env:SHELLWAVE_NO_COLOR = 'true'
     $terminal = [ShellWave.Verification.TestConsole]::new($Root,$false)

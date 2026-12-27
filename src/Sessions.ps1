@@ -150,6 +150,7 @@ function Get-SwSessionDirectory {
 
 function Assert-SwSessionLaunch {
     param([string]$Agent,[string]$Path,[string]$Backend,[string]$Herdr,[bool]$Interactive)
+    Assert-SwAgentPolicy $Agent session
     if (!$Path) { throw '3: Agent unavailable. Check shellwave auth list.' }
     if ($Backend -eq 'herdr' -and !$Herdr) { throw '3: Install Herdr or select --backend foreground.' }
     if ($Backend -eq 'foreground' -and !$Interactive) { throw '2: Foreground launch requires an interactive console without --json or --quiet.' }
@@ -257,6 +258,7 @@ function Invoke-SwSession {
                 Write-SwRegistryFile $registry $db
                 return New-SwResult session 0 "Forgot $id. Agent history unchanged." @{} $true
             }
+            if ($action -eq 'attach') { Assert-SwAgentPolicy $record.agent session }
             if ($action -in 'attach','stop') {
                 if ($action -eq 'stop' -and $row.state -eq 'stopped') { return New-SwResult session 0 "Session $id already stopped." }
                 if ($row.state -ne 'live' -or $record.backend -ne 'herdr') { throw '2: Select a live managed session.' }

@@ -33,7 +33,7 @@ $stage = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()
 try {
     Expand-Archive -LiteralPath $zip -DestinationPath "$stage\cli"
     Expand-Archive -LiteralPath $PowerShellArchive -DestinationPath "$stage\pwsh"
-    Copy-Item -LiteralPath "$root\tests\ServerCore.ps1" -Destination $stage.FullName
+    Copy-Item -LiteralPath "$root\tests\ServerCore.ps1","$root\tests\Headless.ps1" -Destination $stage.FullName
     $mount = "type=bind,source=$($stage.FullName),target=C:\quality,readonly"
     foreach ($edition in '5.1','7.4') {
         $exe = if ($edition -eq '5.1') { 'powershell.exe' } else { 'C:\quality\pwsh\pwsh.exe' }

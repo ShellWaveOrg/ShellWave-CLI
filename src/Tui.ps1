@@ -50,6 +50,8 @@
         CloseAfterWork = $false
         # An open palette is a hashtable with Items, Filter, Index and Detail.
         Palette = $null
+        Setup = $null
+        TeamView = $null
         # Passed to one session start, so an answer can continue there.
         Conversation = ''
         # Questions and answers stay here and are never written anywhere.
@@ -94,7 +96,7 @@ function Find-SwTuiSession {
 function Clear-SwTuiInventory {
     param($State,[string]$Command,[string]$Reason)
     # Never offer actions against an inventory that could not be verified.
-    if ($Command -eq 'auth') { $State.Agents = @(); $State.AgentIndex = 0 }
+    if ($Command -eq 'auth') { $State.Agents = @(); $State.AgentIndex = 0; $State.Setup = $null }
     $State.Sessions = @()
     $State.SessionsReady = $false
     $State.SessionError = $Reason
@@ -266,6 +268,13 @@ function Receive-SwTuiWork {
                     if ($null -ne $data.savedConnections) { $State.Accounts[$State.Target] = "$($data.savedConnections) saved connections" }
                     if ($null -eq $data.savedConnections -and !$data.providerCheck) { $State.Message = '' }
                     return
+                }
+                if ($State.Setup) {
+                    # Keep the chosen agent across refresh even if discovery reorders the rows.
+                    $chosen = $State.Agents[$State.Setup.Index].agent
+                    $index = [array]::IndexOf(@($data.agents | ForEach-Object agent),$chosen)
+                    if ($index -lt 0) { $State.Setup = $null }
+                    else { $State.Setup.Index = $index }
                 }
                 $State.Agents = @($data.agents)
                 $State.AgentIndex = 0
@@ -466,7 +475,9 @@ function Invoke-SwTuiHomeEntry {
     $next = $null
     if ($items[$State.Index].kind -eq 'agent') {
         if (!$item.installed) {
-            Show-SwTuiMessage -State $State -Text "$(Get-SwAgentLabel $item.agent) is not installed. Install its CLI, then press f."
+            # A filtered dashboard index may differ from the full agent list.
+            $index = [array]::IndexOf(@($State.Agents | ForEach-Object agent),$item.agent)
+            if ($index -ge 0) { $State.Setup = @{Step=2;Index=$index} }
             return
         }
         $State.AgentName = $item.agent
@@ -731,6 +742,56 @@ function Move-SwTuiSelection {
     if ($State.Tab -eq 0 -and !$State.Busy) { $State.Message = '' }
 }
 
+function Open-SwSetupWizard {
+    param($State,[switch]$FirstRun)
+    if (!$State.Agents.Count) { return }
+    if ($FirstRun) {
+        # Atomic, empty local marker. Two simultaneous launches must not both claim it.
+        if ($env:LOCALAPPDATA -notmatch '^[a-z]:\\') { return }
+        try {
+            $directory = [IO.Path]::Combine($env:LOCALAPPDATA,'ShellWave\cli')
+            $marker = [IO.Path]::Combine($directory,'welcome.seen')
+            if ([IO.File]::Exists($marker)) { return }
+            $null = [IO.Directory]::CreateDirectory($directory)
+            [IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None).Dispose()
+        } catch { return } # Read-only profiles retain manual setup.
+    }
+    $plan = Get-SwSetupPlan -Agents $State.Agents
+    $index = [array]::IndexOf(@($State.Agents | ForEach-Object agent),$plan.selected)
+    $State.Setup = @{ Step=1; Index=[math]::Max(0,$index) }
+}
+
+function Update-SwSetupKey {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Navigation only. Never starts an agent.')]
+    param($State,$Key)
+    $wizard = $State.Setup
+    $char = [string]$Key.KeyChar
+    $code = [string]$Key.Key
+    if ($code -eq 'Escape') { $State.Setup = $null; return }
+    if ($char -eq 'q') {
+        if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
+        return
+    }
+    if ($State.Busy -or $State.Request) { return }
+    if ($code -eq 'Backspace') { $wizard.Step = 1; return }
+    if ($wizard.Step -eq 1) {
+        $count = $State.Agents.Count
+        if ($char -eq 'j' -or $code -eq 'DownArrow') { $wizard.Index = ($wizard.Index + 1) % $count }
+        elseif ($char -eq 'k' -or $code -eq 'UpArrow') { $wizard.Index = ($wizard.Index + $count - 1) % $count }
+        elseif ($code -eq 'Enter') { $wizard.Step = 2 }
+        return
+    }
+    $agent = $State.Agents[$wizard.Index]
+    if ($char -eq 'f') {
+        Open-SwTuiPage -State $State -Tab 0
+    } elseif ($code -eq 'Enter' -and $agent.installed) {
+        $State.AgentName = $agent.agent
+        $State.AgentIndex = $wizard.Index
+        $State.Setup = $null
+        Open-SwTuiPage -State $State -Tab 6
+    }
+}
+
 function Update-SwTuiKey {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
     param($State,$Key,[bool]$Pasted)
@@ -740,6 +801,17 @@ function Update-SwTuiKey {
         if ($State.Busy) { $State.CloseAfterWork = $true } else { $State.Quit = $true }
         return
     }
+    if ($State.TeamView) {
+        $view = $State.TeamView
+        if ($code -eq 'Escape' -or $char -in 'q','t') {
+            if ($view.Worker) { $view.Worker.Dispose() }
+            $State.TeamView = $null
+        } elseif ($code -in 'RightArrow','PageDown') {
+            $view.Page = [Math]::Min($view.Page+1,(Get-SwLastActivityPage $view.Activity $State.Capabilities.height))
+        } elseif ($code -in 'LeftArrow','PageUp') { $view.Page = [Math]::Max(0,$view.Page-1) }
+        return
+    }
+    if ($State.Setup) { Update-SwSetupKey -State $State -Key $Key; return }
     if ($State.Palette) { Update-SwTuiPaletteKey -State $State -Key $Key; return }
     if (!$State.Edit -and !$State.Confirm -and !$State.Help) {
         $typing = Test-SwTuiTyping -State $State
@@ -811,6 +883,15 @@ function Update-SwTuiKey {
             $State.Request = if ($State.Action -eq 'login') { 'auth' } else { 'session' }
         }
         $State.Confirm = ''
+        return
+    }
+    if ($State.Tab -eq 0 -and $char -eq 't') {
+        $State.TeamView = @{Page=0;Clock=[Diagnostics.Stopwatch]::new()}
+        return
+    }
+    if ($State.Tab -eq 0 -and $char -eq 'w') {
+        if (!$State.Agents.Count) { Open-SwTuiPage -State $State -Tab 0; return }
+        Open-SwSetupWizard -State $State
         return
     }
     $packages = $State.Tab -in 1,2
@@ -902,6 +983,40 @@ function Invoke-SwTuiHandoff {
     }
 }
 
+function Update-SwTeamView {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='Read-only team observer.')]
+    param($View,[string]$Root,[int]$Height)
+    # Keep one private runspace while the view is open. Read only active
+    # leases, without accumulating completed teams during long sessions.
+    if (!$View.Worker) {
+        $View.Worker = [powershell]::Create()
+        $null = $View.Worker.AddScript({
+            param($manifest)
+            $ErrorActionPreference = 'Stop'
+            if (!$observerModule) { $observerModule = Import-Module -Name $manifest -PassThru }
+            & $observerModule { Get-SwTeamActivity }
+        }).AddArgument((Join-Path $Root 'ShellWave.psd1'))
+    }
+    if ($View.Handle) {
+        if (!$View.Handle.IsCompleted) { return $false }
+        try {
+            $result = $View.Worker.EndInvoke($View.Handle)
+            $View.Activity = $result[0]
+        } catch {
+            $View.Activity = @{failed=$true;teams=@()}
+            $View.Worker.Streams.Error.Clear()
+        }
+        $View.Handle = $null
+        $View.Clock.Restart()
+        $View.Page = [Math]::Min($View.Page,(Get-SwLastActivityPage $View.Activity $Height))
+        return $true
+    }
+    if (!$View.Clock.IsRunning -or $View.Clock.ElapsedMilliseconds -ge 1000) {
+        $View.Handle = $View.Worker.BeginInvoke()
+    }
+    return $false
+}
+
 function Start-SwTui {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions','',Justification='UI state only. Package commands handle WhatIf through context options.')]
     param($Context)
@@ -910,6 +1025,7 @@ function Start-SwTui {
         throw '3: Interactive console required. Use shellwave status or shellwave help.'
     }
     $state = New-SwTuiState $Context
+    $welcome = !$Context.Options.WhatIf
     $previous = [Console]::TreatControlCAsInput
     $job = $null
     $dirty = $true
@@ -931,6 +1047,7 @@ function Start-SwTui {
             $height = [Console]::WindowHeight
             if ($width -ne $caps.width -or $height -ne $caps.height) {
                 $state.Swim = -1
+                if ($state.TeamView) { $state.TeamView.Page = 0 }
                 $caps.width = $width
                 $caps.height = $height
                 $previousRows = $null
@@ -976,9 +1093,16 @@ function Start-SwTui {
                     if ($state.CloseAfterWork) { break }
                 }
             }
+            if ($state.TeamView -and (Update-SwTeamView -View $state.TeamView -Root $Context.Root -Height $height)) { $dirty = $true }
             # A chained query owns the next frame. The current result is not ready for input.
             if ($state.Request) { continue }
             if ($dirty) {
+                if ($welcome -and !$state.Busy -and $width -ge 80 -and $height -ge 24) {
+                    $welcome = $false
+                    if (!$state.Tab -and $state.SessionsReady -and !$state.SessionError -and ![Console]::KeyAvailable) {
+                        Open-SwSetupWizard -State $state -FirstRun
+                    }
+                }
                 $frame = Format-SwTuiFrame -State $state -Context $Context -Width $width -Height $height
                 # Input already waiting before the prompt was drawn cannot confirm it.
                 if ($state.Confirm -and [Console]::KeyAvailable) {
@@ -993,6 +1117,7 @@ function Start-SwTui {
                 $dirty = $false
             }
             if ([Console]::KeyAvailable) {
+                $welcome = $false
                 $key = [Console]::ReadKey($true)
                 $state.Swim = -1
                 if ([Console]::WindowWidth -lt 80 -or [Console]::WindowHeight -lt 24) {
@@ -1017,6 +1142,7 @@ function Start-SwTui {
         return 0
     } finally {
         try {
+            if ($state.TeamView.Worker) { $state.TeamView.Worker.Dispose() }
             if ($job) { $job.Worker.Dispose() }
         } finally { Write-SwTuiMode -Capabilities $caps -Active $false -Previous $previous }
     }

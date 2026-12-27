@@ -23,7 +23,7 @@ Inspect `data.operations`. To deploy, supply trusted coordinates, review the pla
 The [schema](../schema/shellwave.schema.json) describes the JSON structure. The CLI also validates entries before mutation. Unknown keys are rejected.
 
 * Require integer `schemaVersion` 1 and a `components` array. Each name (`desktop` or `connect`) appears at most once.
-* Require `state` on each entry. `present` ensures presence or a minimum `version`, a string of two to four dot-separated numbers. Newer versions stay installed. `absent` requests removal. Removing Connect deletes grants and needs `--yes`.
+* Require `state` on each entry. `present` ensures presence or a minimum `version`, a string of two to four dot-separated numbers. Newer versions stay installed. `absent` requests removal. Removing Connect deletes grants and needs `--yes`. An in-place Connect upgrade requires both the installed MSI and service executable to report at least 0.27.0. If the version is older or unavailable, the plan stops with exit 3. See [Connect status](WORKSPACE.md#check-this-computer).
 * For WinGet, provide a verified dotted `wingetId`. Live installation and upgrade require `--yes` for agreements. For direct installation or upgrade, provide `version`, an HTTPS `url` without credentials, and the MSI's trusted 64-hex-digit `sha256`. Never substitute the CLI ZIP digest. Only use sources you trust.
 * Optional `settings` accepts `provider` (auto, winget, direct), `logLevel` (debug, info, warn, error), and booleans `noColor` and `ascii`. These are CLI settings. Supply `--provider` explicitly to select the provider for this run.
 

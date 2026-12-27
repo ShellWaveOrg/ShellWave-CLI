@@ -33,11 +33,14 @@ function Assert-SwManifestEntry {
     }
 }
 
-function Assert-SwManifestJson {
-    param([string]$Text)
+function ConvertFrom-SwDocumentJson {
+    param([string]$Text,[int]$MaxDepth=3,[switch]$AllowNull)
+    $ErrorActionPreference = 'Stop'
+    $Text = $Text.TrimEnd([char[]]" `t`r`n")
     # ConvertFrom-Json accepts extensions and silently collapses duplicate keys.
-    # Only objects, arrays, strings, booleans and the integer 1 occur in v1.
-    $token = [regex]'\G[ \r\n\t]*(?<item>"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|[{}\[\]:,]|true|false|1)'
+    # Manifests, profiles and workflows share this restricted grammar.
+    # Decode property names before comparing, including Unicode escapes.
+    $token = [regex]'\G[ \r\n\t]*(?<item>"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|[{}\[\]:,]|true|false|null|1)'
     $stack = New-Object System.Collections.Stack
     $pos = 0
     $next = 'root'
@@ -62,15 +65,16 @@ function Assert-SwManifestJson {
             $stack.Peek().Keys.Add($key, $true)
             $next = 'colon'
         } elseif ($item -in '{','[') {
-            if ($stack.Count -ge 3) { throw 'Too deeply nested.' }
+            if ($stack.Count -ge $MaxDepth) { throw 'Too deeply nested.' }
             $close = if ($item -eq '{') { '}' } else { ']' }
             $stack.Push(@{ Close = $close; Keys = @{} })
             $next = 'first'
-        } elseif ($item.StartsWith('"') -or $item -in 'true','false','1') {
+        } elseif ($item.StartsWith('"') -or $item -cin 'true','false','1' -or ($AllowNull -and $item -ceq 'null')) {
             $next = 'end'
         } else { throw 'Expected value.' }
     }
     if ($stack.Count -or $next -ne 'end') { throw 'Incomplete JSON.' }
+    return ConvertFrom-Json -InputObject $Text -ErrorAction Stop
 }
 
 function Read-SwManifest {
@@ -78,9 +82,8 @@ function Read-SwManifest {
     $ErrorActionPreference = 'Stop'
     try {
         $file = Get-Item -LiteralPath $Path -ErrorAction Stop
-        $text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false,$true)).TrimEnd([char[]]" `t`r`n")
-        Assert-SwManifestJson $text
-        $doc = ConvertFrom-Json -InputObject $text -ErrorAction Stop
+        $text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false,$true))
+        $doc = ConvertFrom-SwDocumentJson -Text $text
         Assert-SwManifestObject $doc @('schemaVersion','components','settings')
         if (($doc.schemaVersion -isnot [int] -and $doc.schemaVersion -isnot [long]) -or
             $doc.schemaVersion -ne 1 -or $doc.components -isnot [array]) { throw 'Invalid manifest.' }

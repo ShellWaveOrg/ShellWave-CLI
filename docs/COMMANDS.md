@@ -1,11 +1,18 @@
 # Command reference
 
-Run `shellwave help` for the list of commands, `shellwave help ask` for one command in full and `shellwave help --all` for the complete syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
+Run `shellwave help` for the list of commands, `shellwave help ask` for one command in full and `shellwave help --all` for the complete syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. The first interactive launch offers guided setup after discovery. Press **Esc** to skip it or **w** on Dashboard to reopen it. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
 
-Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
+Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **t** opens the live Teams view and **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 
 | Command | Behavior |
 | --- | --- |
+| `setup [AGENT [loopback [PORT]]]` | [Discover agents](QUICKSTART.md) or press **w** on Dashboard for the wizard. Only OpenCode accepts loopback. |
+| `team run TEXT`, `team review`, `team workflow FILE` | [Delegate work](TEAMS.md), review a diff or run a trusted task graph. Run and review accept `--workspace PATH` to reuse a Desktop team. Preview with `--what-if`. |
+| `tasks list`, `watch [ID or all]`, `cancel ID`, `retry ID` | Monitor one team or all active teams from another terminal. Retrying starts a new run. |
+| `analytics report`, `team ID`, `search TEXT`, `export`, `budget` | [Compare local usage and manage spending](ANALYTICS.md). |
+| `workspace show`, `export`, `active`, `start AGENT` | [Use a Desktop profile](WORKSPACE.md) or transfer agent selections. |
+| `connect status`, `sessions [HOST]`, `stop HOST ID --yes` | Check the local Connect service or manage approved WinRM hosts. |
+| `policy`, `self-update --managed` | Read [machine policy](ENTERPRISE.md) or require the signed managed update channel. |
 | `version`, `help [COMMAND]`, `help --all` | Show the CLI version, the list of commands, one command in full or the complete syntax. |
 | `doctor` | Check Windows, shell, console, network, PATH, privileges, providers and components. Review each warning and suggested fix. |
 | `status` | Report installation and health evidence for both MSI families. |

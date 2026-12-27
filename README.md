@@ -6,6 +6,22 @@ Use the same command to start an installed coding agent in your terminal or mana
 
 This is an **unsigned preview**. The CLI, TUI, module, installer and tests are open source under [Apache-2.0](LICENSE). Desktop, Connect, hosted services and third-party tools are separate products with their own terms. See [NOTICE](NOTICE), [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [community conduct](CODE_OF_CONDUCT.md).
 
+## Try the development build
+
+This checkout combines the roadmap features in an **unreleased 0.8.0 preview**. The public installer still provides 0.5.0. Use the checkout launcher to try the new commands.
+
+```powershell
+.\shellwave.cmd setup
+.\shellwave.cmd team review --what-if
+.\shellwave.cmd tasks list
+.\shellwave.cmd analytics report --days 7
+.\shellwave.cmd workspace show
+.\shellwave.cmd connect status
+.\shellwave.cmd policy
+```
+
+Start with the [guided demo](docs/QUICKSTART.md). For details, see [teams](docs/TEAMS.md), [usage and budgets](docs/ANALYTICS.md), [Desktop profiles and sessions](docs/WORKSPACE.md), [migration and rollback](docs/MIGRATION.md), [machine policy](docs/ENTERPRISE.md) and [managed updates](docs/MANAGED-UPDATES.md).
+
 ## Choose a version
 
 **0.5.0 is available** as a [per-user Windows MSI](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.5.0/ShellWave.CLI-0.5.0-x64.msi) or [portable ZIP](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.5.0). The MSI replaces the per-user script installation. Use newer MSIs to upgrade an MSI installation.

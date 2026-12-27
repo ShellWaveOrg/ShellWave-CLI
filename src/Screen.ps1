@@ -229,7 +229,8 @@ function Format-SwHomeView {
     }
     $hasSessions = $sessionRows.Count -gt 0
     if (!$hasSessions) {
-        $notes = @('No active sessions.','Choose an agent and press Enter.')
+        $notes = @('No active sessions.','Press w for guided setup.','1  Choose an installed agent.','2  Check access and start a session.')
+        if (!$installed) { $notes = @('No active sessions.','Press w for guided setup.','1  Install an agent CLI.','2  Press f to discover it.') }
         if ($State.Filter) { $notes = @('No matching sessions.') }
         elseif (!$State.SessionsReady) {
             $notes = @('Session list unavailable.')
@@ -261,13 +262,17 @@ function Format-SwHomeView {
     for ($i = 0; $i -lt $high; $i++) { $body.Add($a[$i] + (' ' * $gap) + $b[$i]) }
 
     $hints = @()
+    $setupLabel = 'Setup'
     if ($State.Index -lt $items.Count) {
         $item = $items[$State.Index].value
-        if ($items[$State.Index].kind -eq 'agent') { if ($item.installed) { $hints += 'Enter','Start' } }
+        if ($items[$State.Index].kind -eq 'agent') {
+            if ($item.installed) { $hints += 'Enter','Start' }
+            else { $hints += 'Enter','Setup'; $setupLabel = 'Agents' }
+        }
         elseif ($item.state -eq 'live' -and $item.backend -eq 'herdr') { $hints += 'Enter','Attach' }
         else { $hints += 'Enter','Open' }
     }
-    return @{ Body=$body; Hints=($hints + @(':','Commands','f','Refresh','/','Filter','Tab','Pages')) }
+    return @{ Body=$body; Hints=($hints + @('w',$setupLabel,'t','Teams','f','Refresh',':','Commands','/','Filter','Tab','Pages')) }
 }
 
 function Format-SwSettingRow {
@@ -828,7 +833,8 @@ function Format-SwHelpView {
     $sides = @(
         @{ width=$left; cards=@(
             @('Everywhere','1-8','Open a page','Tab, arrows','Change the page',':, Ctrl+P','Find a command','j k, arrows','Move the selection',
-                'Enter','Open or run','/','Filter a list','f','Refresh','q, Esc','Quit'),
+                'Enter','Open or run','/','Filter a list','f','Refresh','q, Esc','Quit',
+                'Dashboard w','Guided setup','Dashboard t','Watch teams'),
             @('Install and Update','Space','Select a component','Enter','Start the work','m','Manifest path','y','WinGet terms')) },
         @{ width=($Width - $gap - $left); cards=@(
             @('Ask','Enter','Send the question','Up, Down','Agent, or scroll','Esc','Stop','n, e, c','New, edit, continue','y','Copy the answer'),
@@ -877,6 +883,50 @@ function Format-SwEditView {
     return @{ Body=$body; Hints=@('Enter','Save','Esc','Cancel') }
 }
 
+function Format-SwSetupView {
+    param($State,$Capabilities,[int]$Width)
+    $wizard = $State.Setup
+    $page = @{ Capabilities=$Capabilities; Width=$Width }
+    if ($wizard.Step -eq 1) {
+        $rows = @(for ($i = 0; $i -lt $State.Agents.Count; $i++) {
+            Format-SwAgentCell -Agent $State.Agents[$i] -Chosen ($i -eq $wizard.Index) @page
+        })
+        $body = @(Format-SwCard -Title @('Welcome to ShellWave','heading') -Status @('1 of 2','accent') -Air -Rows $rows -Footer @('Choose an agent. Discovery checks files only.','dim') @page)
+        return @{ Body=$body; Hints=@('Up/Down','Agent','Enter','Next','Esc','Close','q','Quit') }
+    }
+    $agent = $State.Agents[$wizard.Index]
+    $plan = Get-SwSetupPlan -Agents $State.Agents -Name $agent.agent
+    $title = Get-SwAgentLabel $agent.agent
+    if ($State.Busy) {
+        $body = @(Format-SwNoticeCard -Title @($title,'heading') -Text @('Refreshing discovery. Your selection will stay here.') @page)
+        return @{ Body=$body; Hints=@('Esc','Close','q','Quit when finished') }
+    }
+    $hints = @()
+    if ($plan.installed) {
+        $access = switch ($agent.agent) {
+            'opencode' { 'Press s to count saved connections or l to choose a provider. Model access stays unverified.' }
+            'goose' { 'Press l to configure Goose. The optional auth status goose --check sends a model request and can use quota.' }
+            'hermes' { 'Press l to configure the Hermes model. Account status is unavailable.' }
+            default { 'Press s to check account status or l to sign in.' }
+        }
+        $notes = @('Open Sessions to finish setup. Nothing starts automatically.',
+            $access,
+            'Use d to change the project folder.',
+            'Press n to start a session. Review the folder before confirming.',
+            'An agent may read project files and use paid services.',
+            'From a terminal:', $plan.next[0], $plan.next[1])
+        $hints = @('Enter','Sessions')
+    } else {
+        $notes = @("Install $title using its official Windows instructions.",
+            'Press f to check again. Discovery uses known installation folders.',
+            "For a trusted portable CLI, set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to its full .exe path and reopen your terminal.",
+            "Verify discovery with shellwave setup $($agent.agent).")
+    }
+    if ($agent.agent -eq 'opencode') { $notes += 'Local model? Run shellwave setup opencode loopback [PORT].' }
+    $body = @(Format-SwNoticeCard -Title @($title,'heading') -Status @('2 of 2','accent') -Text $notes @page)
+    return @{ Body=$body; Hints=($hints + @('Backspace','Back','f','Refresh','Esc','Close','q','Quit')) }
+}
+
 function Format-SwTuiFrame {
     param($State,$Context,[int]$Width,[int]$Height)
     $caps = $Context.Capabilities
@@ -885,14 +935,21 @@ function Format-SwTuiFrame {
         $screen[0] = Format-SwText 'Resize to at least 80x24. Press q to quit.' warn $caps -Limit ([Math]::Max(0,$Width - 1))
         return $screen -join [Environment]::NewLine
     }
+    if ($State.TeamView) {
+        $view = $State.TeamView
+        $lines = @(Format-SwActivityFrame -Activity $view.Activity -Capabilities $caps -Width $Width -Height $Height -PageIndex $view.Page)
+        for ($i=0; $i -lt $lines.Count; $i++) { $screen[$i] = $lines[$i] }
+        return $screen -join [Environment]::NewLine
+    }
     $limit = Get-SwTuiWidth -Width $Width
     $margin = ' ' * [Math]::Floor(($Width - $limit) / 2)
     # A tall window has a blank row above the tabs and below the keys.
     $room = Get-SwTuiRoom -Height $Height
     $top = ($Height - 6 - $room) / 2
     $foot = $Height - 3 - $top
-    $exact = $State.Help -or $State.Edit -or $State.Palette
-    if ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit -Room $room }
+    $exact = $State.Setup -or $State.Help -or $State.Edit -or $State.Palette
+    if ($State.Setup) { $view = Format-SwSetupView -State $State -Capabilities $caps -Width $limit }
+    elseif ($State.Help) { $view = Format-SwHelpView -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Palette) { $view = Format-SwPaletteView -State $State -Capabilities $caps -Width $limit -Room $room }
     elseif ($State.Edit) { $view = Format-SwEditView -State $State -Context $Context -Width $limit }
     elseif ($State.Tab -eq 0) {

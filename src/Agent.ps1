@@ -227,6 +227,8 @@ function Invoke-SwAuth {
         return New-SwResult -Command auth -ExitCode 0 -Message "Would request $agent $action." -Data @{ status = $status }
     }
     if ($action -eq 'logout' -and ($options.Yes -isnot [bool] -or !$options.Yes)) { throw '2: Logout requires --yes.' }
+    if ($action -ne 'logout') { Assert-SwAgentPolicy $agent auth }
+    if ($agent -eq 'goose' -and $options.Check) { Assert-SwRunBudget }
     $path = Resolve-SwAgent -Agent $agent
     if (!$path) {
         return New-SwResult -Command auth -ExitCode 3 -Message "Install the $agent CLI or set SHELLWAVE_AGENT_$($agent.ToUpperInvariant()) to its absolute executable path." -Data @{ status = $status }
@@ -249,6 +251,9 @@ function Invoke-SwAuth {
                         $code = Invoke-SwAgentProbe -Path $path -Arguments $probe
                     }
                     if ($code -is [int] -and $code -eq 0) {
+                        # The explicit check uses the model but reports no cost.
+                        # Keep authentication probes out of project history.
+                        Update-SwRunBudget -Outcome @{cost=$null}
                         return New-SwResult auth 0 'Goose provider access verified.' @{status='unknown';providerCheck='verified'}
                     }
                 } else {

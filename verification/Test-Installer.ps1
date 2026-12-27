@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][string]$PreviousInstaller,
     [string]$PowerShell7,
     [string]$LogDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'shellwave-installer-test'),
-    [switch]$StandardUser
+    [switch]$StandardUser,
+    [string]$PublishedInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,6 +104,15 @@ try {
     $broken = Join-Path $work.FullName 'broken.msi'
     Copy-Item -LiteralPath $Installer -Destination $current
     Copy-Item -LiteralPath $PreviousInstaller -Destination $previous
+    $cases = @(@{name='synthetic';path=$previous})
+    if ($PublishedInstaller) {
+        $public = Join-Path $work.FullName 'published.msi'
+        Copy-Item -LiteralPath $PublishedInstaller -Destination $public
+        if ((Get-FileHash -LiteralPath $public -Algorithm SHA256).Hash -ne '046D903DF71A6DEE48ED7C06229BCFB7181D1D90CA4C0AFDCE4B4BFA560E35D1') {
+            throw 'Expected the published ShellWave CLI 0.5.0 x64 MSI.'
+        }
+        $cases += @{name='published';path=$public}
+    }
     Write-BrokenInstaller -Source $current -Destination $broken
     $version = (Import-PowerShellDataFile -LiteralPath "$zip\ShellWave.psd1").ModuleVersion
     $hosts = @($legacy) + @($PowerShell7 | Where-Object { $_ })
@@ -158,26 +168,38 @@ try {
     Assert-That 'puts PATH back exactly' ((Get-UserPath) -eq "ExpandString|$start") -Detail (Get-UserPath)
     Assert-That 'keeps personal settings' ([IO.File]::ReadAllText("$settings\config.json") -eq '{"ascii":true}')
 
-    '--- upgrade from an older version'
-    $code = Invoke-Msi previous @('/i',"`"$previous`"")
-    $before = Get-Tree $folder
-    $old = Get-Registration
-    Assert-That 'the older version includes a script this one dropped' ($code -eq 0 -and (Test-Path "$folder\src\Dropped.ps1") -and
-        $old -and $old -ne "2:$version") -Detail "exit $code $old"
-    $code = Invoke-Msi broken-upgrade @('/i',"`"$broken`"")
-    Assert-That 'a failed upgrade restores the older version' ($code -eq 1603 -and (Get-Tree $folder) -eq $before -and
-        (Get-UserPath) -eq "ExpandString|$start;$folder" -and (Get-Registration) -eq $old) -Detail "exit $code $(Get-UserPath) $(Get-Registration)"
-    $code = Invoke-Msi upgrade @('/i',"`"$current`"")
-    Assert-That 'upgrades to exactly the release files' ($code -eq 0 -and (Get-Tree $folder) -eq $expected) -Detail "exit $code"
-    Assert-That 'keeps one product and one PATH entry' ((Get-Registration) -eq "2:$version" -and
-        (Get-UserPath) -eq "ExpandString|$start;$folder") -Detail "$(Get-Registration) $(Get-UserPath)"
-    $run = Invoke-Installed $legacy 'version'
-    Assert-That 'the upgraded version runs' ($run.code -eq 0 -and $run.text -eq "ShellWave CLI $version") -Detail $run.text
-    $code = Invoke-Msi downgrade @('/i',"`"$previous`"")
-    Assert-That 'refuses a downgrade' ($code -eq 1603 -and (Get-Tree $folder) -eq $expected) -Detail "exit $code"
-    $code = Invoke-Msi upgrade-uninstall @('/x',"`"$current`"")
-    Assert-That 'uninstalls after an upgrade' ($code -eq 0 -and !(Test-Path -LiteralPath $folder) -and
-        (Get-UserPath) -eq "ExpandString|$start") -Detail "exit $code $(Get-UserPath)"
+    foreach ($case in $cases) {
+        $previous = $case.path
+        $label = $case.name
+        "--- upgrade from $label installer"
+        $code = Invoke-Msi "$label-previous" @('/i',"`"$previous`"")
+        $before = Get-Tree $folder
+        $old = Get-Registration
+        if ($label -eq 'published') {
+            Assert-That 'the original per-user 0.5.0 MSI is installed' ($code -eq 0 -and $old -eq '2:0.5.0') -Detail "exit $code $old"
+        } else {
+            Assert-That 'the synthetic version includes a script this one dropped' ($code -eq 0 -and (Test-Path "$folder\src\Dropped.ps1") -and
+                $old -eq '2:0.0.1') -Detail "exit $code $old"
+        }
+        $code = Invoke-Msi "$label-broken-upgrade" @('/i',"`"$broken`"")
+        Assert-That 'a failed upgrade restores the older version' ($code -eq 1603 -and (Get-Tree $folder) -eq $before -and
+            (Get-UserPath) -eq "ExpandString|$start;$folder" -and (Get-Registration) -eq $old) -Detail "exit $code $(Get-UserPath) $(Get-Registration)"
+        if ($label -eq 'published') {
+            $restored = Invoke-Installed $legacy 'version'
+            Assert-That 'the restored public launcher runs' ($restored.code -eq 0 -and $restored.text -eq 'ShellWave CLI 0.5.0') -Detail $restored.text
+        }
+        $code = Invoke-Msi "$label-upgrade" @('/i',"`"$current`"")
+        Assert-That 'upgrades to exactly the release files' ($code -eq 0 -and (Get-Tree $folder) -eq $expected) -Detail "exit $code"
+        Assert-That 'keeps one product and one PATH entry' ((Get-Registration) -eq "2:$version" -and
+            (Get-UserPath) -eq "ExpandString|$start;$folder") -Detail "$(Get-Registration) $(Get-UserPath)"
+        $run = Invoke-Installed $legacy 'version'
+        Assert-That 'the upgraded version runs' ($run.code -eq 0 -and $run.text -eq "ShellWave CLI $version") -Detail $run.text
+        $code = Invoke-Msi "$label-downgrade" @('/i',"`"$previous`"")
+        Assert-That 'refuses a downgrade' ($code -eq 1603 -and (Get-Tree $folder) -eq $expected) -Detail "exit $code"
+        $code = Invoke-Msi "$label-upgrade-uninstall" @('/x',"`"$current`"")
+        Assert-That 'uninstalls after an upgrade' ($code -eq 0 -and !(Test-Path -LiteralPath $folder) -and
+            (Get-UserPath) -eq "ExpandString|$start") -Detail "exit $code $(Get-UserPath)"
+    }
 
     '--- taking over from the PowerShell installer'
     & "$zip\install.ps1" -SourcePath $zip

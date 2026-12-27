@@ -1,5 +1,7 @@
 ﻿BeforeAll {
     . "$PSScriptRoot\..\src\Agent.ps1"
+    . "$PSScriptRoot\..\src\Enterprise.ps1"
+    . "$PSScriptRoot\..\src\Analytics.ps1"
     . "$PSScriptRoot\..\src\Commands.ps1"
     . "$PSScriptRoot\..\src\Core.ps1"
     function Invoke-SwConsoleChild {
@@ -95,6 +97,8 @@ Describe 'Agent arguments' {
 
 Describe 'Agent authentication' {
     BeforeEach {
+        Mock Assert-SwRunBudget {}
+        Mock Update-SwRunBudget {}
         $script:authContext = @{ Operands = @('list'); Options = @{}; Capabilities = @{ interactive = $true; isRedirected = $false } }
         Mock Resolve-SwAgent { "C:\fixtures\$Agent.exe" }
         Mock Open-SwAgentImage { [IO.MemoryStream]::new() }
@@ -244,6 +248,7 @@ Describe 'Agent authentication' {
         $result.exitCode | Should -Be 1
         $result.data.providerCheck | Should -Be unverified
         Should -Invoke Invoke-SwConsoleChild -Times 1 -Exactly
+        Should -Invoke Update-SwRunBudget -Times 1 -Exactly
         Should -Invoke Invoke-SwAgentProbe -ParameterFilter { ($Arguments -join ' ') -eq 'info --check' }
     }
 

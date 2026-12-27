@@ -161,6 +161,7 @@ function Invoke-SwSessionTool {
         }
         if ($action -eq 'wait' -and $record.agent -eq 'goose') { throw "2: Herdr cannot tell when Goose is finished. Run shellwave session read $id to check." }
         if ($action -eq 'send') {
+            Assert-SwAgentPolicy $record.agent session
             # Keep the lock until the text is delivered, so two senders cannot overlap.
             $before = Send-SwSessionText -Record $record -Database $db -Text $text -Preview $preview
             if ($before -isnot [string]) { return $before }
