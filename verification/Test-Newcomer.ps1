@@ -4,7 +4,9 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Script','Msi','Scoop')][string]$Method,
     [string]$Version = '0.8.0',
-    [string]$Installer
+    [string]$Installer,
+    # For the published 0.8.0 MSI only, which shows just the Windows error when scripts are blocked.
+    [switch]$NoScriptAdvice
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,7 +49,11 @@ if ($Method -eq 'Script') {
     $process = Start-Process msiexec.exe -ArgumentList '/i',"`"$Installer`"",'/qn','/norestart' -PassThru -Wait
     Assert-That 'the MSI installs' ($process.ExitCode -eq 0)
     ($text = Open-Terminal 'shellwave version')
-    Assert-That 'the installed command explains how to allow scripts' ($text -match 'Set-ExecutionPolicy -Scope CurrentUser RemoteSigned')
+    $advice = $text -match 'Set-ExecutionPolicy -Scope CurrentUser RemoteSigned'
+    if ($NoScriptAdvice) {
+        # The console wraps this error between any two words.
+        Assert-That 'this release shows only the Windows error for blocked scripts' ($text -match 'running\s+scripts\s+is\s+disabled' -and !$advice)
+    } else { Assert-That 'the installed command explains how to allow scripts' $advice }
     ($text = Open-Terminal $allow,'shellwave version','shellwave setup')
 } else {
     # Hosted runners are elevated, which Scoop refuses without -RunAsAdmin.

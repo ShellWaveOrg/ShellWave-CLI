@@ -159,6 +159,7 @@ function Split-SwStep {
         $name = $Matches.name
         $Text = $Matches.text.Trim()
         $label = $names[$name]
+        if (!$label -and $name -like 'help *') { $label = 'How to use it' }
         if (!$label) { $label = $names[($name -split ' ')[0]] }
         if (!$label) { $label = 'Next' }
         $step = @{ label=$label; command=$command }
@@ -831,6 +832,8 @@ function Get-SwCommandHint {
             if (!$agent) { $agent = 'claude' }
             $hint.steps += @{ label='Did you mean'; command="shellwave $action $($agent.ToLowerInvariant())" }
         } else { $close = Get-SwClosestCommand -Word $word -Name $names }
+        # These do nothing without an action, a name or text.
+        if ($close -in 'session','auth','config','apply','ask','explain','compare','team') { $close = "help $close" }
         if ($close) { $hint.steps += @{ label='Closest match'; command="shellwave $close" } }
     } elseif ($word) {
         $hint.text = "$($word.ToLowerInvariant()) does not take the words after it."

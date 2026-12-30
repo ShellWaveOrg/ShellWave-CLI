@@ -184,6 +184,24 @@ Describe 'Command cards' {
         Get-SwClosestCommand -Word 'ses' -Name $names | Should -Be session
         foreach ($word in '','frobnicate','x',('a' * 5000)) { Get-SwClosestCommand -Word $word -Name $names | Should -BeNullOrEmpty }
     }
+    It 'suggests a command that runs after <words>' -ForEach @(
+        @{words='sesion list PRIVATE';step='help session'},@{words='auht status';step='help auth'},@{words='confg get';step='help config'}
+        @{words='aks PRIVATE';step='help ask'},@{words='setpu';step='setup'}
+    ) {
+        $rows = (Get-TestCard -Command status -Code 2 -Message 'Unknown command.' -Words ($words -split ' ') -Unread) -join "`n"
+        $rows | Should -Match "Closest match +shellwave $step(?!\S)"
+        $rows | Should -Not -Match 'PRIVATE'
+        (Invoke-SwTestCommand ($step -split ' ')).exitCode | Should -Be 0
+    }
+    It 'names the help of <name> after an invalid action' -ForEach @(@{name='session'},@{name='auth'}) {
+        foreach ($rest in @(),@('lst','PRIVATE'),@('status')) {
+            $message = ''
+            try { $null = ConvertFrom-SwArguments -Arguments (@($name) + $rest) } catch { $message = $_.Exception.Message }
+            $message | Should -BeExactly "2: Invalid action or arguments. Run shellwave help $name."
+        }
+        $rows = (Get-TestCard -Command $name -Code 2 -Message $message.Substring(3) -Words $name,'lst' -Unread) -join "`n"
+        $rows | Should -Match "How to use it +shellwave help $name(?!\S)"
+    }
     It 'puts failed checks first with the command that repairs them' {
         $rows = Get-TestCard -Command doctor -Code 1 -Data @{provider='winget';checks=@(
             @{name='PowerShell';state='ok';detail='7.4.6';fix=''}

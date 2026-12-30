@@ -10,6 +10,9 @@ env:
   VERSION: 0.8.0
   MSI_SHA256: D7803AF9CC56805775E59476D32309895CFC3E1F86B47AAB76D372A5552E1ACA
   ZIP_SHA256: F4504D1CA71845718FE6F3A500E90A94DAD46AC6B7B68E5B02F06121B621843C
+  # The 0.8.0 MSI gives no advice when scripts are blocked. Remove this line, its use below and
+  # the switch in Test-Newcomer.ps1 when VERSION moves to the next release.
+  NO_SCRIPT_ADVICE: true
 jobs:
   lifecycle:
     strategy:
@@ -69,4 +72,4 @@ jobs:
             Invoke-WebRequest "https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v$env:VERSION/$(Split-Path $msi -Leaf)" -OutFile $msi
             if ((Get-FileHash $msi).Hash -ne $env:MSI_SHA256) { throw 'Unexpected MSI.' }
           }
-          ./verification/Test-Newcomer.ps1 -Method ${{ matrix.method }} -Version $env:VERSION -Installer $msi
+          ./verification/Test-Newcomer.ps1 -Method ${{ matrix.method }} -Version $env:VERSION -Installer $msi -NoScriptAdvice:($env:NO_SCRIPT_ADVICE -eq 'true')
