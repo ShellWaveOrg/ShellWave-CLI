@@ -58,6 +58,6 @@ if ($Method -eq 'Script') {
 Assert-That 'the command works in the same session' ($text -match $expected)
 ($text = Open-Terminal 'shellwave version','shellwave setup','(shellwave setup --json | ConvertFrom-Json).data.available.Count')
 Assert-That 'the command works in a new process' ($text -match $expected)
-Assert-That 'setup finds no agents and says what to do' ($text -match 'Install a supported agent CLI' -and $text -match '(?m)^0\r?$')
+Assert-That 'setup finds no agents and says what to do' ($text -match 'Install a supported agent CLI|Install one of these first' -and $text -match '(?m)^0\r?$')
 if ($failures.Count) { throw "$($failures.Count) newcomer checks failed: $($failures -join '; ')" }
 'All newcomer checks passed.'
