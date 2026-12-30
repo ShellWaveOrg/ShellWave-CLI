@@ -4,6 +4,8 @@
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         throw 'ShellWave requires FullLanguage mode.'
     }
+    # PowerShell shows an error with this ID as its message alone, once and without a position.
+    $stop = { param($Text) throw [Management.Automation.ErrorRecord]::new([InvalidOperationException]::new($Text),'NativeCommandErrorMessage','PermissionDenied',$null) }
     # The installer and the shellwave command run script files. Stop before
     # downloading if Windows would block them. Never change the policy here.
     $policy = try { "$(Get-ExecutionPolicy)" } catch { '' }
@@ -12,12 +14,12 @@
             "$($_.Scope)" -in 'MachinePolicy','UserPolicy' -and "$($_.ExecutionPolicy)" -ne 'Undefined'
         }
         if ($managed) {
-            throw "ShellWave CLI was not installed. Your organization's PowerShell policy ($policy) blocks it. Ask your administrator."
+            & $stop "ShellWave CLI was not installed. Your organization's PowerShell policy ($policy) blocks it. Ask your administrator."
         }
         if ($policy -eq 'AllSigned') {
-            throw 'ShellWave CLI was not installed. This PC only runs signed scripts, and this preview is unsigned. Wait for a signed release.'
+            & $stop 'ShellWave CLI was not installed. This PC only runs signed scripts, and this preview is unsigned. Wait for a signed release.'
         }
-        throw @'
+        & $stop @'
 ShellWave CLI was not installed. PowerShell is set to block scripts on this PC.
 To allow local scripts for your Windows account, run this command and answer Y if asked:
 
@@ -26,8 +28,8 @@ To allow local scripts for your Windows account, run this command and answer Y i
 Then run the install command again.
 '@
     }
-    $url = 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.8.0/ShellWave.CLI-0.8.0-x64.zip'
-    $expected = 'F4504D1CA71845718FE6F3A500E90A94DAD46AC6B7B68E5B02F06121B621843C'
+    $url = 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.8.1/ShellWave.CLI-0.8.1-x64.zip'
+    $expected = '929D3CCBEFCF0D619326DF3DAACB2CD6225B6B7D92DD5127AD49B293D7524032'
     $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work
     try {
@@ -48,7 +50,11 @@ Then run the install command again.
             if ($env:Path) { $env:Path = $env:Path.TrimEnd(';') + ';' + $bin }
             else { $env:Path = $bin }
         }
-        'ShellWave CLI 0.8.0 installed. Run shellwave version or shellwave in this terminal.'
+        'ShellWave CLI 0.8.1 installed. Open a project folder in this terminal and start it:'
+        ''
+        '    cd C:\path\to\your\project'
+        '    shellwave'
+        ''
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force
     }

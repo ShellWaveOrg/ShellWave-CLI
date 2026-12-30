@@ -151,7 +151,7 @@ function Split-SwStep {
     $names = @{
         'help'='All commands'; 'doctor'='Check this PC'; 'auth list'='See your agents'; 'session list'='See your sessions'
         'prompt list'='See your prompts'; 'worktree list'='See your worktrees'; 'session attach'='Open it'; 'session read'='Read it'
-        'session wait'='Wait for it'; 'session resume'='Resume it'; 'session start'='Start an agent there'; 'auth login'='Sign in'; 'worktree add'='Create one'; 'ask'='Use it'
+        'session wait'='Wait for it'; 'session resume'='Resume it'; 'session start'='Start an agent there'; 'auth login'='Sign in'; 'worktree add'='Create one'; 'ask'='Use it'; 'setup'='Set it up'
     }
     if ($Text -cmatch '^(?<text>.*?)(?:^|(?<=[.!?]) )(?:To work there, run|Create one with|Use it with|Run) (?<command>shellwave (?<name>[a-z-]+(?: [a-z]+)?)(?: [\w.:/\\-]*[\w:/\\-])*)\.?$' -and
         $Matches.command -notmatch ' (?:to|first|before|and|or) ') {
@@ -159,6 +159,7 @@ function Split-SwStep {
         $name = $Matches.name
         $Text = $Matches.text.Trim()
         $label = $names[$name]
+        if (!$label -and $name -like 'help *') { $label = 'How to use it' }
         if (!$label) { $label = $names[($name -split ' ')[0]] }
         if (!$label) { $label = 'Next' }
         $step = @{ label=$label; command=$command }
@@ -464,7 +465,9 @@ function Format-SwAuthCard {
     $columns = @{name='Agent'},@{name='State';token='dim'},@{name='Sign in';rest=$true;token='dim'}
     Format-SwCard -Title @('Coding agents','heading') -Status @("$count installed",'dim') -Rows @(Format-SwTableRow -Column $columns -Row $rows @page) -Footer @($footer,'dim') @page
     $first = @($data.agents | Where-Object { $_.installed })[0]
-    if ($first) { Format-SwStep -Step @{ label='Start one'; command="shellwave session start $($first.agent)" } -Capabilities $Capabilities }
+    $step = @{ label='How to install one'; command='shellwave setup' }
+    if ($first) { $step = @{ label='Start one'; command="shellwave session start $($first.agent)" } }
+    Format-SwStep -Step $step -Capabilities $Capabilities
 }
 
 function Format-SwSessionCard {
@@ -747,9 +750,13 @@ function Format-SwDoneLine {
         $agent = $Matches[1]
         $name = Get-SwAgentLabel $agent
         switch ($Matches[2]) {
-            'signed-in' { $text = "$name is signed in."; $glyph,$token = 'ok','ok' }
+            'signed-in' { $text = "$name is signed in."; $glyph,$token = 'ok','ok'; $steps = @(@{ label='Start it here'; command="shellwave session start $agent" }) }
             'signed-out' { $text = "$name is signed out."; $glyph,$token = 'warn','warn'; $steps = @(@{ label='Sign in'; command="shellwave auth login $agent" }) }
-            default { $text = "ShellWave could not tell whether $name is signed in."; $glyph,$token = 'warn','warn' }
+            default {
+                $text = "ShellWave could not tell whether $name is signed in. If you have used it before, just start it."
+                $glyph,$token = 'warn','warn'
+                $steps = @(@{ label='Start it here'; command="shellwave session start $agent" },@{ label='Sign in'; command="shellwave auth login $agent" })
+            }
         }
     }
     if ($Result.command -eq 'session' -and $text -match '^(.*)Started (\w+) in ([0-9a-f]{12})\.(.*)$') {
@@ -799,6 +806,42 @@ function Get-SwClosestCommand {
     return $best
 }
 
+function Get-SwCommandHint {
+    param([AllowEmptyCollection()][string[]]$Arguments, $Capabilities)
+    # What the user probably meant, for the card and for plain text.
+    $hint = @{ title=''; text=''; steps=@() }
+    # Name only the first word. The rest can be private text.
+    $names = @(Get-SwHelpTopic)
+    $word = ''
+    $prior = ''
+    foreach ($item in $Arguments) {
+        if ($item -and !$item.StartsWith('-') -and $prior -notin '--log-level','--provider','--scope','--manifest') { $word = $item; break }
+        $prior = $item
+    }
+    if ($word -and $word -notin $names) {
+        $hint.title = 'Unknown command'
+        $hint.text = "$(Limit-SwText -Text $word -Limit 40 -Mark (Get-SwGlyph more $Capabilities)) is not a ShellWave command."
+        # People type the agent or the action alone. Only known words are repeated.
+        $agents = (Invoke-SwAuth -Context @{ Operands=@('list'); Options=@{} }).data.agents
+        $agent = @($Arguments | Where-Object { $_ -in $agents.agent })[0]
+        $action = @{ start='session start'; run='session start'; open='session start'; login='auth login' }[$word]
+        if ($word -in $agents.agent) { $action = 'session start'; $hint.text = "$(Get-SwAgentLabel $word.ToLowerInvariant()) is an agent, not a command." }
+        $close = ''
+        if ($action) {
+            if (!$agent) { $agent = (Get-SwSetupPlan -Agents $agents).selected }
+            if (!$agent) { $agent = 'claude' }
+            $hint.steps += @{ label='Did you mean'; command="shellwave $action $($agent.ToLowerInvariant())" }
+        } else { $close = Get-SwClosestCommand -Word $word -Name $names }
+        # These do nothing without an action, a name or text.
+        if ($close -in 'session','auth','config','apply','ask','explain','compare','team') { $close = "help $close" }
+        if ($close) { $hint.steps += @{ label='Closest match'; command="shellwave $close" } }
+    } elseif ($word) {
+        $hint.text = "$($word.ToLowerInvariant()) does not take the words after it."
+        $hint.steps += @{ label='How to use it'; command="shellwave help $($word.ToLowerInvariant())" }
+    }
+    return $hint
+}
+
 function Format-SwErrorCard {
     param($Result, [AllowEmptyCollection()][string[]]$Arguments, [switch]$Unread, [int]$Width, $Capabilities)
     $page = @{ Width=$Width; Capabilities=$Capabilities }
@@ -807,23 +850,10 @@ function Format-SwErrorCard {
     $text = $view.Text
     $steps = @()
     if ($Result.message -match '^Unknown command') {
-        # Name only the first word. The rest can be private text.
-        $names = @(Get-SwHelpTopic)
-        $word = ''
-        $prior = ''
-        foreach ($item in $Arguments) {
-            if ($item -and !$item.StartsWith('-') -and $prior -notin '--log-level','--provider','--scope','--manifest') { $word = $item; break }
-            $prior = $item
-        }
-        if ($word -and $word -notin $names) {
-            $title = 'Unknown command'
-            $text = "$(Limit-SwText -Text $word -Limit 40 -Mark (Get-SwGlyph more $Capabilities)) is not a ShellWave command."
-            $close = Get-SwClosestCommand -Word $word -Name $names
-            if ($close) { $steps += @{ label='Closest match'; command="shellwave $close" } }
-        } elseif ($word) {
-            $text = "$($word.ToLowerInvariant()) does not take the words after it."
-            $steps += @{ label='How to use it'; command="shellwave help $($word.ToLowerInvariant())" }
-        }
+        $hint = Get-SwCommandHint -Arguments $Arguments -Capabilities $Capabilities
+        if ($hint.title) { $title = $hint.title }
+        if ($hint.text) { $text = $hint.text }
+        $steps += $hint.steps
     } elseif ($Result.data.status -in 'failed','timeout' -and $Result.data.agent) { $title = "$(Get-SwAgentLabel $Result.data.agent) did not answer" }
     if ($view.Step) { $steps += $view.Step }
     $status = @()
@@ -926,52 +956,81 @@ function Format-SwHelpTopicCard {
     }
 }
 
+function Get-SwStartHere {
+    # The few commands a new user needs, in order.
+    ,@('shellwave','Open the dashboard')
+    ,@('shellwave setup','Find your agents')
+    ,@('shellwave session start claude','Open an agent here')
+    ,@('shellwave ask "What is this?"','Ask about this folder')
+}
+
+function Get-SwHelpGroup {
+    # Every command by purpose. help --all has the syntax.
+    ,@('Ask','ask, explain, compare, review, commit-message')
+    ,@('Sessions','session start, list, attach, resume, stop')
+    ,@('','session find, rename, note, read, send, wait, forget')
+    ,@('Agents','setup, auth, team, tasks, prompt, context, worktree')
+    ,@('Records','history, usage, analytics')
+    ,@('This PC','status, stats, doctor, config, shell-init, policy')
+    ,@('','self-update, version')
+    ,@('Desktop','install, update, uninstall, apply, export')
+    ,@('','workspace, connect')
+    ,@('Options','--json, --quiet, --no-color, --ascii, --what-if')
+}
+
+function Get-SwHelpOverview {
+    # The plain form of help without a command name.
+    'ShellWave CLI runs and keeps track of coding agents: Claude Code, Codex,'
+    'Grok Build, OpenCode, Hermes and Goose.'
+    ''
+    'Start here'
+    foreach ($line in Get-SwStartHere) { '  {0,-32} {1}' -f $line[0],$line[1] }
+    ''
+    'All commands'
+    foreach ($line in Get-SwHelpGroup) { '  {0,-12} {1}' -f $line[0],$line[1] }
+    ''
+    'More help'
+    '  {0,-32} {1}' -f 'shellwave help ask','One command in full'
+    '  {0,-32} {1}' -f 'shellwave help --all','The complete syntax'
+}
+
 function Format-SwHelpCard {
     param([int]$Width, $Capabilities)
+    $page = @{ Width=$Width; Capabilities=$Capabilities }
+    $rows = @(foreach ($line in Get-SwStartHere) { Format-SwCardRow -Cells @(@('',2,''),@($line[0],33,'accent'),@($line[1],0,'')) @page })
+    Format-SwCard -Title @('Start here','heading') -Status @("ShellWave $($ExecutionContext.SessionState.Module.Version)",'dim') -Rows $rows @page
     # The full catalogue is available with --all. Keep the overview on one
     # screen in an 80x24 terminal, including room for a shell prompt.
-    if ($Width -lt 92 -or $Capabilities.height -lt 32) {
-        $page = @{ Width=$Width; Capabilities=$Capabilities }
-        $rows = @(foreach ($line in @(
-            @('Ask','ask, explain, compare, review, commit-message'),
-            @('Sessions','session start, list, attach, resume, stop'),
-            @('','session find, rename, note, read, send, wait, forget'),
-            @('Agents','auth, prompt, context, history, usage, worktree'),
-            @('This PC','status, stats, doctor, install, update, uninstall'),
-            @('','config, apply, export, self-update, version'),
-            @('Workspace','setup, team, tasks, analytics, workspace, connect'),
-            @('Shell','shell-init, policy'),
-            @('Output','--json, --quiet, --no-color, --ascii'),
-            @('Preview','--what-if')
-        )) {
+    if ($Width -lt 92 -or $Capabilities.height -lt 40) {
+        $rows = @(foreach ($line in Get-SwHelpGroup) {
             $title = $line[0]
             foreach ($part in Split-SwTextLine -Text $line[1] -Width ($Width - 18)) {
                 Format-SwCardRow -Cells @(@('',2,''),@($title,12,'accent'),@($part,0,'')) @page
                 $title = ''
             }
         })
-        Format-SwCard @page -Title @('ShellWave','heading') -Status @('shellwave opens the dashboard','dim') -Rows $rows
-        Format-SwStep -Step @{ label='One command'; command='shellwave help ask' },@{ label='All commands'; command='shellwave help --all' } -Capabilities $Capabilities
+        Format-SwCard -Title @('All commands','heading') -Rows $rows @page
+        Format-SwStep -Step @{ label='One command'; command='shellwave help ask' },@{ label='Full syntax'; command='shellwave help --all' } -Capabilities $Capabilities
         return
     }
+    # Cards share a row in pairs, so both of a pair hold the same number of lines.
     $groups = @(
         @{ title='Ask your agents'; about='Read by default'; rows=@('ask','Ask about this folder'),@('explain','Explain an error'),@('compare','Ask several agents'),
             @('review','Check your Git changes'),@('commit-message','Draft, never commits'),@('--agent NAME','Choose who answers') }
         @{ title='Sessions'; about='shellwave session'; rows=@('start','Start an agent here'),@('list, find','See your sessions'),@('attach, resume','Go back to one'),
             @('read, send, wait','Use one in a script'),@('rename, note','Label one'),@('stop, forget','End or remove one') }
-        @{ title='This PC'; about=''; rows=@('status','Installed components'),@('doctor','Check this PC'),@('install, update','Desktop and Connect'),
-            @('uninstall','Remove a component'),@('apply, export','Set up from a file'),@('auth','Sign in to an agent'),@('config','Read or change options') }
-        @{ title='Keep and look up'; about=''; rows=@('prompt','Prompts to reuse'),@('worktree','A copy for an agent'),@('context','What an agent loads'),
-            @('setup, workspace','Discover agents and projects'),@('team, tasks','Coordinate agents'),@('analytics','Compare usage and costs'),@('connect, policy','Connections and restrictions'),@('history, usage','Past runs and tokens'),@('stats','Local failure reports'),@('shell-init','PowerShell shortcuts'),@('self-update, version','The CLI itself') }
+        @{ title='Agents and records'; about=''; rows=@('setup, auth','Find and sign in'),@('team, tasks','Coordinate agents'),@('prompt','Prompts to reuse'),
+            @('worktree','A copy for an agent'),@('context','What an agent loads'),@('workspace','Desktop profiles'),@('analytics','Compare usage and cost'),
+            @('history, usage','Past runs and tokens'),@('connect, policy','Remote PCs and limits') }
+        @{ title='This PC'; about=''; rows=@('status','Installed components'),@('doctor','Check this PC'),@('stats','Local failure reports'),@('install, update','Desktop and Connect'),
+            @('uninstall','Remove a component'),@('apply, export','Set up from a file'),@('config','Read or change options'),@('shell-init','PowerShell shortcuts'),
+            @('self-update, version','The CLI itself') }
     )
     $options = @('--json','Data for scripts','--cwd PATH','Use another folder'),@('--quiet','Suppress output','--timeout SECONDS','Set a time limit'),
         @('--no-color, --ascii','Plain output','--what-if','Preview only')
     $page = @{ Capabilities=$Capabilities }
     $first = 21
     $size = [int][Math]::Floor(($Width - 2) / 2)
-    $brand = "ShellWave $($ExecutionContext.SessionState.Module.Version)"
-    $tip = 'shellwave opens the dashboard'
-    '   ' + (Format-SwText -Text $brand -Token heading @page) + (' ' * [Math]::Max(3,$Width - 6 - $brand.Length - $tip.Length)) + (Format-SwText -Text $tip -Token dim @page)
     $cards = @(foreach ($group in $groups) {
         $rows = @(foreach ($line in $group.rows) { Format-SwCardRow -Width $size -Cells @(@('',2,''),@($line[0],$first,'accent'),@($line[1],0,'')) @page })
         $status = @()

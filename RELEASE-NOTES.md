@@ -1,3 +1,17 @@
+# ShellWave CLI 0.8.1 (unsigned preview)
+
+Choose the per-user x64 MSI for installation or extract the ZIP to try the CLI without changing PATH. Both packages are unsigned. This release makes the first minutes easier. Your settings, session names and history carry over from 0.8.0.
+
+* `shellwave help` starts with the four commands to try first. `--help`, `-h` and `--version` work too.
+* `shellwave setup` lists one next step per line and links to each agent's installation page when none is installed.
+* Guided setup starts, signs in or changes the folder with one key. Starting still asks first.
+* Typing an agent name, `start` or `login` as a command suggests the full command, also in redirected output. Without a name it suggests an installed agent.
+* A mistyped `session` or `auth` command points to `shellwave help session` or `shellwave help auth`.
+* When Windows blocks PowerShell scripts, for example after an MSI install, `shellwave` says how to allow them. It never changes the setting.
+* `shellwave setup` and guided setup say that seeing when an agent needs you takes the optional Herdr, when it is missing.
+* Claude Code installed with npm is found on x64.
+* The PowerShell installer prints its blocked-scripts message once, without error details.
+
 # ShellWave CLI 0.8.0 (unsigned preview)
 
 Choose the per-user x64 MSI for installation or extract the ZIP to try the CLI without changing PATH. Both packages are unsigned. Use the MSI to upgrade an existing MSI installation.

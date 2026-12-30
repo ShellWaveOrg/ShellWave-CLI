@@ -1,0 +1,75 @@
+name: Released installer
+# Test the files the public downloads. Normal CI tests a build of the source instead.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/released-installer.yml, verification/Test-Newcomer.ps1]
+permissions:
+  contents: read
+env:
+  VERSION: 0.8.0
+  MSI_SHA256: D7803AF9CC56805775E59476D32309895CFC3E1F86B47AAB76D372A5552E1ACA
+  ZIP_SHA256: F4504D1CA71845718FE6F3A500E90A94DAD46AC6B7B68E5B02F06121B621843C
+  # The 0.8.0 MSI gives no advice when scripts are blocked. Remove this line, its use below and
+  # the switch in Test-Newcomer.ps1 when VERSION moves to the next release.
+  NO_SCRIPT_ADVICE: true
+jobs:
+  lifecycle:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server refuses installs by standard accounts, so Windows 11 covers those.
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the public release and verify its hashes
+        shell: pwsh
+        run: |
+          $null = New-Item .tools -ItemType Directory -Force
+          $base = 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download'
+          foreach ($file in @{ type='msi'; hash=$env:MSI_SHA256 },@{ type='zip'; hash=$env:ZIP_SHA256 }) {
+            $name = "ShellWave.CLI-$env:VERSION-x64.$($file.type)"
+            Invoke-WebRequest "$base/v$env:VERSION/$name" -OutFile ".tools/$name"
+            $hash = (Get-FileHash ".tools/$name").Hash
+            if ($hash -ne $file.hash) { throw "Unexpected $name $hash" }
+            "$hash  $name  $((Get-AuthenticodeSignature ".tools/$name").Status)"
+          }
+          Invoke-WebRequest "$base/v0.5.0/ShellWave.CLI-0.5.0-x64.msi" -OutFile .tools/ShellWave.CLI-0.5.0-x64.msi
+      - name: Build an older test version from the public ZIP
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 4.0.6 --tool-path .tools/wix
+          if ($LASTEXITCODE) { throw 'Could not install WiX.' }
+          ./verification/New-PreviousInstaller.ps1 -Archive ".tools/ShellWave.CLI-$env:VERSION-x64.zip" -OutputDirectory artifacts/previous
+      - name: Install, repair, upgrade and remove the public MSI
+        shell: powershell
+        run: |
+          $files = "$PWD\.tools\ShellWave.CLI-$env:VERSION-x64"
+          ./verification/Test-Installer.ps1 -Archive "$files.zip" -Installer "$files.msi" `
+            -PreviousInstaller (Get-Item ./artifacts/previous/*.msi).FullName `
+            -PublishedInstaller ./.tools/ShellWave.CLI-0.5.0-x64.msi -PowerShell7 (Get-Command pwsh).Source -StandardUser
+  newcomer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        method: [Script, Msi, Scoop]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Follow the public instructions
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP "ShellWave.CLI-$env:VERSION-x64.msi"
+          if ('${{ matrix.method }}' -eq 'Msi') {
+            Invoke-WebRequest "https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v$env:VERSION/$(Split-Path $msi -Leaf)" -OutFile $msi
+            if ((Get-FileHash $msi).Hash -ne $env:MSI_SHA256) { throw 'Unexpected MSI.' }
+          }
+          ./verification/Test-Newcomer.ps1 -Method ${{ matrix.method }} -Version $env:VERSION -Installer $msi -NoScriptAdvice:($env:NO_SCRIPT_ADVICE -eq 'true')

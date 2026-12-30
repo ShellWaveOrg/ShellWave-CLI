@@ -1,6 +1,6 @@
 # Your first session
 
-The setup wizard and `setup` command are included in the [0.8.0 preview](../README.md#choose-a-version). The sample demo below requires the source checkout.
+The setup wizard and `setup` command are included in the [0.8.1 preview](../README.md#choose-a-version). The sample demo below requires the source checkout.
 
 ## Try it without an account
 
@@ -18,8 +18,8 @@ This prints four dashboard frames with sample data. Add `-Step Home`, `-Step Cho
 
 1. Open a terminal in a project you trust. From a checkout, run `.\shellwave.cmd`. After installing this build on PATH, run `shellwave` in the project folder.
 2. On first launch, wait for **Welcome to ShellWave**. On later launches, press **w** on Dashboard. Select an agent with the arrow keys and press **Enter**. ShellWave checks for supported executables. Installed does not establish sign-in or model access.
-3. If an agent is missing, press **Enter** on its Dashboard row to open its setup instructions. Install its Windows CLI from the publisher and press **f** on step 2. Setup checks again and keeps the same agent selected. Reopen your terminal if an environment variable changed. For a custom installation, see [executable discovery](SESSIONS.md).
-4. With an installed agent selected, press **Enter** again to open Sessions. Press **d** to verify or change the project folder, **s** to check [account status](SESSIONS.md) and **l** to sign in or configure a provider. OpenCode reports saved connections. Hermes and Goose can show unknown status even when configured. Press **n** to start a session, then review the confirmation. Agents can read files, use network services and incur charges. See [privacy and agent access](PRIVACY.md).
+3. If an agent is missing, press **Enter** on its Dashboard row to see its publisher's installation page. Install its Windows CLI and press **f** on step 2. Setup checks again and keeps the same agent selected. Reopen your terminal if an environment variable changed. For a custom installation, see [executable discovery](SESSIONS.md).
+4. With an installed agent selected, step 2 shows the project folder. Press **Enter** to start the agent there, then review the confirmation and press **y**. Press **d** to change the folder first, **l** to sign in or configure a provider, or **s** to check [account status](SESSIONS.md). Each key opens Sessions, where **n** starts another session. OpenCode reports saved connections. Hermes and Goose can show unknown status even when configured. Agents can read files, use network services and incur charges. See [privacy and agent access](PRIVACY.md).
 5. Press **Esc** to leave setup, **Backspace** to go back one step, or **q** to quit. Setup is always available from Dashboard. An empty file at %LOCALAPPDATA%\ShellWave\cli\welcome.seen remembers that setup opened. It contains no wizard choices. If you navigate before discovery finishes or local storage is unavailable, use **w** to open setup manually.
 
 ![Setup showing detected and missing agents](demo-setup.png)
@@ -42,7 +42,7 @@ shellwave setup codex --json
 shellwave auth status codex
 ```
 
-`setup` returns exit code 0 for a successful inventory, including an empty inventory. Naming a missing agent returns 3. Unknown agents and unsupported arguments return 2. The JSON data includes `agents`, `available`, `selected`, `installed`, `herdr`, `next` and `loopback`. The selection defaults to an installed `SHELLWAVE_DEFAULT_AGENT`, then the first installed agent. Setups without Herdr use the foreground terminal.
+`setup` prints the installed agents and one next step per line. `setup` returns exit code 0 for a successful inventory, including an empty inventory. Naming a missing agent returns 3. Unknown agents and unsupported arguments return 2. The JSON data includes `agents`, `available`, `selected`, `installed`, `herdr`, `next` and `loopback`. The selection defaults to an installed `SHELLWAVE_DEFAULT_AGENT`, then the first installed agent. Setups without Herdr use the foreground terminal. Seeing when an agent waits for you needs [Herdr](https://herdr.dev/tui/docs/install/), so `setup` links to it when it is missing. Herdr does not report the state of Goose.
 
 ## OpenCode with a local model
 

@@ -1,3 +1,21 @@
+# ShellWave CLI 0.8.0 published release
+
+Hosted checks on 30 December 2026 of the public `ShellWave.CLI-0.8.0-x64.msi`, SHA-256 `D7803AF9CC56805775E59476D32309895CFC3E1F86B47AAB76D372A5552E1ACA`, and `ShellWave.CLI-0.8.0-x64.zip`, SHA-256 `F4504D1CA71845718FE6F3A500E90A94DAD46AC6B7B68E5B02F06121B621843C`. [GitHub Actions run](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/52758112138). One check failed, so the run is red.
+
+| Check | Windows 11 Enterprise 26200, ARM64 | Windows Server 2025, x64 |
+| --- | --- | --- |
+| Install, new terminal, PATH, repair, uninstall | Passed | Passed |
+| Upgrade from the public 0.5.0 MSI, failed upgrade rollback, downgrade refusal | Passed | Passed |
+| Standard account without administrator rights | Passed | Refused by Windows, nothing installed |
+| `irm https://shellwave.org/install.ps1 \| iex`, then `version` and `setup` | Passed | Passed |
+| Scoop from the public bucket, then `version` and `setup` | Passed | Passed |
+| MSI, then `version` with scripts blocked | **Failed** | **Failed** |
+| MSI, then `version` and `setup` with `RemoteSigned` | Passed | Passed |
+
+The last four rows use Windows PowerShell 5.1 with PowerShell 7 hidden from PATH, no agents and the `Restricted` policy that Windows clients start with. The install command stops and explains how to allow scripts. The MSI installs without a warning, but `shellwave` then shows only the Windows error that running scripts is disabled. [Allowing local scripts](../README.md#powershell-blocks-scripts) fixes it. From the next release, `shellwave` prints that advice itself, and the Quality workflow checks it on every built MSI. The Released installer workflow expects only the Windows error from the published 0.8.0 MSI, so it can pass until the next release.
+
+Not covered: a signed release (these files are unsigned), the SmartScreen prompt, the installer window (installs were silent), the interactive welcome wizard, and an x64 Windows 10 or 11 PC.
+
 # 0.8.0 development preview
 
 On 27 December 2026 the packaged CLI passed the [Windows pseudoconsole checks](../verification/Test-Terminal.ps1) on Windows PowerShell 5.1 and PowerShell 7.4.22. An isolated first launch started with no agents. A temporary console executable appeared at the configured Claude path. Refresh detected it without leaving setup or executing the file. Interactive version output took 299 ms and 359 ms respectively in that run. Both editions passed 107 setup and TUI tests.

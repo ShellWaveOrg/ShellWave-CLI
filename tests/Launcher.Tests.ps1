@@ -2,6 +2,7 @@
     $root = Split-Path $PSScriptRoot
     . "$root/src/Commands.ps1"
     . "$root/src/Arguments.ps1"
+    . "$root/src/Cards.ps1"
 }
 Describe 'Launcher arguments' {
     It 'preserves implicit defaults for integration and Server Core' {
@@ -28,6 +29,22 @@ Describe 'Launcher arguments' {
         (ConvertFrom-SwArguments -Arguments @('apply','A B.json')).Operands[0] | Should -BeExactly 'A B.json'
         (ConvertFrom-SwArguments -Arguments @('apply','--manifest','x')).Options.Manifest | Should -Be x
         (ConvertFrom-SwArguments -Arguments @('config','SET','noColor','TRUE')).Operands | Should -BeExactly @('set','noColor','TRUE')
+    }
+    It 'reads <line> as <words>' -ForEach @(
+        @{line='--help';words='help'},@{line='-h';words='help'},@{line='-?';words='help'},@{line='/?';words='help'}
+        @{line='ask --help';words='help ask'},@{line='session start -h';words='help session'},@{line='doctor --json --help';words='help doctor'}
+        @{line='--version';words='version'}
+    ) {
+        $parsed = ConvertFrom-SwArguments -Arguments $line.Split(' ')
+        (@($parsed.Command) + $parsed.Operands) -join ' ' | Should -Be $words
+        [bool]$parsed.Options.Json | Should -Be ($line -match '--json')
+    }
+    It 'still rejects an unknown command before a request for help' {
+        { ConvertFrom-SwArguments -Arguments 'bogus','--help' } | Should -Throw '2:*'
+    }
+    It 'keeps help words inside a question' {
+        { ConvertFrom-SwArguments -Arguments 'ask','why','-h' } | Should -Throw '2:*'
+        (ConvertFrom-SwArguments -Arguments 'ask','--','--help').Operands | Should -Be '--help'
     }
     It 'rejects bad arity, options and names' {
         foreach ($line in 'invalid','doctor x','version extra','apply','apply x y','apply x --manifest y',
@@ -155,7 +172,7 @@ Describe 'Launcher bootstrap and shim' {
     }
     BeforeEach {
         $saved = @{}
-        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_LINE','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256','NoDefaultCurrentDirectoryInExePath') {
+        foreach ($key in 'PATH','PSModulePath','LOCALAPPDATA','APPDATA','PROGRAMDATA','CI','TERM','NO_COLOR','SHELLWAVE_NO_COLOR','SHELLWAVE_ASCII','SHELLWAVE_LOG_LEVEL','SHELLWAVE_PROVIDER','SHELLWAVE_PS','SHELLWAVE_LINE','SHELLWAVE_CLI_URL','SHELLWAVE_CLI_SHA256','NoDefaultCurrentDirectoryInExePath','PSExecutionPolicyPreference') {
             $saved[$key] = [Environment]::GetEnvironmentVariable($key)
         }
         $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -350,6 +367,45 @@ function Get-SwConsoleInfo {
         }
         $out | Should -Match 'would run part of this text'
         $out | Should -Not -Match 'INJECTED'
+    }
+    It 'explains a blocked <name> on the error stream and keeps the exit code' -TestCases @(
+        @{name='command';words=@('status','--json')}
+        @{name='refusal';words=@('ask','why does "a & echo INJECTED" fail','--json')}
+    ) {
+        param($words)
+        # The child reads this as its Process policy. The policy of this PC stays as it is.
+        $env:PSExecutionPolicyPreference = 'Restricted'
+        foreach ($shell in $hostPath,"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe") {
+            $env:SHELLWAVE_PS = $shell
+            & "$release/shellwave.cmd" @words 2>"$TestDrive\blocked.txt" | Should -BeNullOrEmpty
+            $LASTEXITCODE | Should -Be 1
+            $text = [IO.File]::ReadAllText("$TestDrive\blocked.txt")
+            $text | Should -Match '(?m)^ShellWave did not start\.'
+            $text | Should -Match '(?m)^    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned\r?$'
+            $text | Should -Match 'Ask your administrator'
+        }
+    }
+    It 'adds no policy advice when a command ends with <code>' -TestCases @(@{code=1},@{code=3}) {
+        param($code)
+        $place = Join-Path $TestDrive "ends $code"
+        Copy-Item -LiteralPath $release -Destination $place -Recurse
+        Set-Content "$place/ShellWave.psm1" "function Invoke-SwCli { param([string[]]`$Arguments,`$Root) [Console]::WriteLine(`$Arguments[0]); return $code }"
+        $env:SHELLWAVE_PS = $hostPath
+        $lines = @(& "$place/shellwave.cmd" doctor 2>&1)
+        $LASTEXITCODE | Should -Be $code
+        $lines | Should -Be 'doctor'
+    }
+    It 'suggests the full command in plain text and leaves JSON alone' {
+        $env:SHELLWAVE_PS = $hostPath
+        $lines = @(& "$root/shellwave.cmd" claude 2>&1 | ForEach-Object { "$_" })
+        $LASTEXITCODE | Should -Be 2
+        $lines[0] | Should -Match '^Unknown command'
+        $lines[1] | Should -BeExactly 'Did you mean: shellwave session start claude'
+        $lines = @(& "$root/shellwave.cmd" statsu PRIVATE 2>&1 | ForEach-Object { "$_" })
+        $lines[1] | Should -BeExactly 'Closest match: shellwave status'
+        "$lines" | Should -Not -Match 'PRIVATE'
+        $result = & "$root/shellwave.cmd" claude --json | ConvertFrom-Json
+        $result.message | Should -BeExactly 'Unknown command or unexpected arguments. Run shellwave help.'
     }
     It 'starts in a folder with square brackets' {
         $folder = [IO.Directory]::CreateDirectory("$TestDrive\app [slug]").FullName

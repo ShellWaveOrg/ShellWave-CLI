@@ -124,6 +124,12 @@ jobs:
           ./verification/Test-Installer.ps1 -Archive ($msi -replace 'msi$','zip') -Installer $msi `
             -PreviousInstaller (Get-Item ./artifacts/previous/*.msi).FullName `
             -PublishedInstaller ./.tools/ShellWave.CLI-0.5.0-x64.msi -PowerShell7 (Get-Command pwsh).Source -StandardUser
+      - name: Install it like a new user whose PC blocks scripts
+        shell: pwsh
+        run: |
+          $msi = Get-Item ./artifacts/ShellWave.CLI-*-x64.msi
+          $version = $msi.Name -replace '^ShellWave\.CLI-(.+)-x64\.msi$','$1'
+          ./verification/Test-Newcomer.ps1 -Method Msi -Version $version -Installer $msi.FullName
   startup:
     runs-on: windows-latest
     steps:

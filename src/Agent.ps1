@@ -62,7 +62,13 @@ function Get-SwAgentCandidate {
     $roaming = [Environment]::GetFolderPath('ApplicationData')
     $modules = "$roaming\npm\node_modules"
     switch ($Agent) {
-        'claude' { "$profileRoot\.local\bin\claude.exe" }
+        'claude' {
+            "$profileRoot\.local\bin\claude.exe"
+            # npm's install script replaces a text placeholder in bin with the program. Without it, only the second path runs.
+            $package = "$modules\@anthropic-ai\claude-code"
+            "$package\bin\claude.exe"
+            "$package\node_modules\@anthropic-ai\claude-code-win32-x64\claude.exe"
+        }
         'codex' {
             "$profileRoot\.local\bin\codex.exe"
             $top = "$profileRoot\.codex\packages\standalone"
@@ -231,7 +237,7 @@ function Invoke-SwAuth {
     if ($agent -eq 'goose' -and $options.Check) { Assert-SwRunBudget }
     $path = Resolve-SwAgent -Agent $agent
     if (!$path) {
-        return New-SwResult -Command auth -ExitCode 3 -Message "Install the $agent CLI or set SHELLWAVE_AGENT_$($agent.ToUpperInvariant()) to its absolute executable path." -Data @{ status = $status }
+        return New-SwResult -Command auth -ExitCode 3 -Message "$agent is not installed. Run shellwave setup $agent." -Data @{ status = $status }
     }
     if ($action -eq 'status') {
         if ($agent -eq 'goose' -and !$options.Check) {

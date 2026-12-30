@@ -95,7 +95,25 @@ set "swMode="
 "%SystemRoot%\System32\timeout.exe" /t 0 /nobreak >nul 2>&1
 if errorlevel 1 set "swMode=-NonInteractive"
 "%swHost%" -NoProfile %swMode% -File "%~dp0src\Entry.ps1" %*
+if errorlevel 1 if not errorlevel 2 goto blocked
 exit /b %errorlevel%
 
 :leave
+if errorlevel 1 if not errorlevel 2 goto blocked
 exit %swLeave% %errorlevel%
+
+:blocked
+rem PowerShell exits with 1 when its policy blocks Entry.ps1, but commands also use 1, so ask for the policy.
+rem PowerShell 7 cannot load Get-ExecutionPolicy when all scripts are blocked. Never change the policy here.
+set "PSModulePath="
+"%swHost%" -NoProfile -NonInteractive -Command "if ($(try { Get-ExecutionPolicy -ErrorAction Stop } catch { 'Restricted' }) -ne 'Restricted') { exit 1 }" <nul >nul 2>&1
+if errorlevel 1 exit %swLeave% 1
+>&2 echo(
+>&2 echo ShellWave did not start. PowerShell is set to block scripts on this PC.
+>&2 echo To allow local scripts for your Windows account, run this command in PowerShell and answer Y if asked:
+>&2 echo(
+>&2 echo     Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+>&2 echo(
+>&2 echo Then run shellwave again. If your organization controls this setting, the command cannot change it.
+>&2 echo Ask your administrator.
+exit %swLeave% 1

@@ -75,6 +75,29 @@ Describe 'Native agent discovery' {
     }
 }
 
+Describe 'Claude Code from npm' {
+    It 'finds the program after an install <name>' -ForEach @(
+        @{name='with package scripts';scripts=$true},@{name='without package scripts';scripts=$false}
+    ) {
+        # The real candidates, moved from this profile to a copy of the package layout.
+        $folder = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'npm\node_modules\@anthropic-ai\claude-code'
+        $paths = @(Get-SwAgentCandidate -Agent claude)
+        $paths[0] | Should -BeLike '*\.local\bin\claude.exe'
+        $paths[1..2] | Should -Be @("$folder\bin\claude.exe","$folder\node_modules\@anthropic-ai\claude-code-win32-x64\claude.exe")
+        $script:moved = @($paths[1..2] | ForEach-Object { $_.Replace($folder,"$TestDrive\$scripts") })
+        foreach ($path in $moved) { $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) }
+        Copy-Item -LiteralPath "$env:SystemRoot\System32\cmd.exe" -Destination $moved[1]
+        if ($scripts) { $null = New-Item -ItemType HardLink -Path $moved[0] -Value $moved[1] }
+        else { Set-Content -LiteralPath $moved[0] -Value 'echo "Error: claude native binary not installed." >&2' }
+        $saved = $env:SHELLWAVE_AGENT_CLAUDE
+        try {
+            $env:SHELLWAVE_AGENT_CLAUDE = $null
+            Mock Get-SwAgentCandidate { $script:moved }
+            Resolve-SwAgent -Agent claude | Should -Be $moved[[int]!$scripts]
+        } finally { $env:SHELLWAVE_AGENT_CLAUDE = $saved }
+    }
+}
+
 Describe 'Agent arguments' {
     It 'uses explicit conversation IDs and fixed verbs' {
         foreach ($name in 'claude','grok','hermes','codex','opencode') {

@@ -1,6 +1,6 @@
 # Command reference
 
-Run `shellwave help` for the list of commands, `shellwave help ask` for one command in full and `shellwave help --all` for the complete syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. The first interactive launch offers guided setup after discovery. Press **Esc** to skip it or **w** on Dashboard to reopen it. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
+Run `shellwave help` for the first steps and the list of commands, `shellwave help ask` or `shellwave ask --help` for one command in full and `shellwave help --all` for the complete syntax. With no arguments the interactive dashboard opens in an 80×24 or larger terminal. The first interactive launch offers guided setup after discovery. Press **Esc** to skip it or **w** on Dashboard to reopen it. Press **1** Dashboard, **2** Install, **3** Update, **4** Doctor, **5** Config, **6** Logs, **7** Sessions or **8** Ask. **Ctrl+P** or **:** opens the command list. Tab, Shift+Tab and the left and right arrows also switch pages.
 
 Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to refresh and **?** for help. On Dashboard, **t** opens the live Teams view and **Enter** opens the selected agent or session in Sessions. In Install and Update, **Space** selects components and **Enter** runs the action immediately. In Sessions, review the target before confirming with **y**. Use **Esc** to cancel a prompt. At the page level, **q** or **Esc** exits. During work, **q** requests exit after the command finishes.
 
@@ -23,7 +23,7 @@ Use the up and down arrows or **j/k** to move, **/** to filter lists, **f** to r
 | `export` | Print a manifest, or put it in the JSON result's data field. |
 | `apply PATH`, `apply --manifest PATH` | Reconcile all components and CLI settings. Review absent entries before applying. |
 | `config list`, `config get KEY`, `config set KEY VALUE` | Inspect effective settings or write one scoped value. |
-| `auth list`, `auth status AGENT` | Discover native executables and check sign-in where supported. |
+| `auth list`, `auth status AGENT` | List agents with the command to sign in or the publisher's installation page, and check sign-in where supported. |
 | `auth status goose --check` | Run the optional Goose provider test. It can require device approval and sends a small model request. See [authentication](SESSIONS.md). |
 | `auth login AGENT [--device-auth]`, `auth logout AGENT --yes` | Hand the interactive console to the agent. See [supported flows](SESSIONS.md). |
 | `session start AGENT [--cwd PATH] [--backend auto\|herdr\|foreground] [--request-id KEY]` | Create a managed terminal or launch an agent here. Add `--conversation PROVIDER_ID` to open a known conversation, or `--worktree NAME` to work in a [separate copy](#worktrees) of the project. |

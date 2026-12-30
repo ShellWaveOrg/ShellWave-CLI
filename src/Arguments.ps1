@@ -56,6 +56,17 @@
             if ($i + 1 -lt $Arguments.Count) { $operands += $Arguments[($i + 1)..($Arguments.Count - 1)] }
             break
         }
+        # Most tools answer --help and --version. Later words of a question stay text.
+        $only = if ($command -in 'session','team','tasks','analytics') { 1 } else { 0 }
+        $asked = ''
+        if (($word -in '--help','-h','-?' -and $command -in (@('') + (Get-SwHelpTopic)) -and (!$freeText -or $operands.Count -le $only)) -or ($word -eq '/?' -and !$command)) { $asked = 'help' }
+        elseif ($word -eq '--version' -and !$command) { $asked = 'version' }
+        if ($asked) {
+            $words = @($asked)
+            if ($command) { $words += $command }
+            $words += @($Arguments | Where-Object { $_ -in '--json','--quiet','--no-color','--ascii' } | Select-Object -Unique)
+            return ConvertFrom-SwArguments -Arguments $words
+        }
         if ($flags.ContainsKey($word)) {
             if ($options.ContainsKey($flags[$word])) { $duplicateFlag = $true }
             $options[$flags[$word]] = $true
@@ -171,7 +182,7 @@
             if ($options.Quiet -and !$options.Json -and $action -in 'find','read') { throw "2: --quiet would hide the output of session $($action.ToLowerInvariant()). Use --json instead." }
         } elseif ($command -cnotmatch '\A[a-z]+\z' -or $action -cnotmatch '\A[A-Za-z]+\z' -or
             !(($action -eq 'list' -and $operands.Count -eq 1) -or ($action -in $actions -and $operands.Count -eq 2))) {
-            throw '2: Invalid action or arguments. Run shellwave help.'
+            throw "2: Invalid action or arguments. Run shellwave help $command."
         }
         $operands[0] = $action.ToLowerInvariant()
         if ($action -ne 'list' -and !$tool) {

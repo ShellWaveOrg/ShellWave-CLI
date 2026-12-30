@@ -601,7 +601,7 @@ BeforeEach {
         foreach ($i in 1..4) { Invoke-TestWorker }
         $state.Version = '1.2.3'
         $dashboardFrame = Format-SwTuiFrame $state $ctx 80 24
-        $dashboardFrame | Should -Match 'No supported agent found'
+        $dashboardFrame | Should -Match 'No coding agent found\. Press Enter'
         $dashboardFrame | Should -Match 'Enter Setup +w Agents +t Teams +f Refresh +\? Help +q Quit'
         $state.Filter = 'goose'
         Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter Setup'
@@ -619,7 +619,26 @@ BeforeEach {
         Send-TestKey Enter
         $state.AgentName | Should -Be goose
         $state.Tab | Should -Be 6
-        $state.PendingSessionKey | Should -BeNullOrEmpty
+        $state.PendingSessionKey.KeyChar | Should -Be 'n'
+        # Yes counts only after the question is on screen.
+        $state.Busy = $true
+        Send-TestKey Y y
+        foreach ($i in 1..2) { Invoke-TestWorker }
+        $state.Confirm | Should -Be start
+        $state.Target | Should -Be goose
+        $state.Request | Should -Be ''
+    }
+    It 'opens the dashboard on an agent that can start' {
+        $ctx.FixtureAgents = @(@{agent='claude';installed=$false},@{agent='codex';installed=$true})
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        $state.Index | Should -Be 1
+        $state.Sessions = @()
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter +Start Codex here'
+        # A refresh keeps the row the user chose.
+        Send-TestKey K k
+        Send-TestKey F f
+        foreach ($i in 1..4) { Invoke-TestWorker }
+        $state.Index | Should -Be 0
     }
     It 'dismisses setup and discards stale actions after a failed discovery' {
         foreach ($i in 1..4) { Invoke-TestWorker }
