@@ -1,3 +1,21 @@
+# ShellWave CLI 0.8.1 published release
+
+Hosted checks on 30 December 2026 of the public `ShellWave.CLI-0.8.1-x64.msi`, SHA-256 `15EDB68200743C8E2BB7FFB6A053BB6E9FD29D1ECA8F31BB1A31C67EEDBEE8E0`, and `ShellWave.CLI-0.8.1-x64.zip`, SHA-256 `929D3CCBEFCF0D619326DF3DAACB2CD6225B6B7D92DD5127AD49B293D7524032`. [GitHub Actions run](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/52802216508). Every job passed.
+
+| Check | Windows 11 Enterprise 26200, ARM64 | Windows Server 2025, x64 |
+| --- | --- | --- |
+| Install, new terminal, PATH, repair, uninstall | Passed | Passed |
+| Upgrade from the public 0.5.0 MSI, failed upgrade rollback, downgrade refusal | Passed | Passed |
+| Standard account without administrator rights | Passed | Refused by Windows, nothing installed |
+| `irm https://shellwave.org/install.ps1 \| iex`, then `version` and `setup` | Passed | Passed |
+| Scoop from the public bucket, then `version` and `setup` | Passed | Passed |
+| MSI with scripts blocked: `shellwave` explains how to allow them | Passed | Passed |
+| MSI, then `version` and `setup` with `RemoteSigned` | Passed | Passed |
+
+The last four rows use Windows PowerShell 5.1 with PowerShell 7 hidden from PATH, no agents and the `Restricted` policy that Windows clients start with. The advice about blocked scripts covers that policy only.
+
+Not covered: a signed release (these files are unsigned), the SmartScreen prompt, the installer window (installs were silent), the interactive welcome wizard, an upgrade from the public 0.8.0 MSI, and an x64 Windows 10 or 11 PC.
+
 # ShellWave CLI 0.8.0 published release
 
 Hosted checks on 30 December 2026 of the public `ShellWave.CLI-0.8.0-x64.msi`, SHA-256 `D7803AF9CC56805775E59476D32309895CFC3E1F86B47AAB76D372A5552E1ACA`, and `ShellWave.CLI-0.8.0-x64.zip`, SHA-256 `F4504D1CA71845718FE6F3A500E90A94DAD46AC6B7B68E5B02F06121B621843C`. [GitHub Actions run](https://github.com/ShellWaveOrg/ShellWave-CLI/actions/runs/52758112138). One check failed, so the run is red.
@@ -12,7 +30,7 @@ Hosted checks on 30 December 2026 of the public `ShellWave.CLI-0.8.0-x64.msi`, S
 | MSI, then `version` with scripts blocked | **Failed** | **Failed** |
 | MSI, then `version` and `setup` with `RemoteSigned` | Passed | Passed |
 
-The last four rows use Windows PowerShell 5.1 with PowerShell 7 hidden from PATH, no agents and the `Restricted` policy that Windows clients start with. The install command stops and explains how to allow scripts. The MSI installs without a warning, but `shellwave` then shows only the Windows error that running scripts is disabled. [Allowing local scripts](../README.md#powershell-blocks-scripts) fixes it. From the next release, `shellwave` prints that advice itself, and the Quality workflow checks it on every built MSI. The Released installer workflow expects only the Windows error from the published 0.8.0 MSI, so it can pass until the next release.
+The last four rows use Windows PowerShell 5.1 with PowerShell 7 hidden from PATH, no agents and the `Restricted` policy that Windows clients start with. The install command stops and explains how to allow scripts. The MSI installs without a warning, but `shellwave` then shows only the Windows error that running scripts is disabled. [Allowing local scripts](../README.md#powershell-blocks-scripts) fixes it. From 0.8.1, `shellwave` prints that advice itself, and the Quality workflow checks it on every built MSI.
 
 Not covered: a signed release (these files are unsigned), the SmartScreen prompt, the installer window (installs were silent), the interactive welcome wizard, and an x64 Windows 10 or 11 PC.
 
