@@ -3,7 +3,11 @@
 * `shellwave help` starts with the four commands to try first. `--help`, `-h` and `--version` work too.
 * `shellwave setup` lists one next step per line and links to each agent's installation page when none is installed.
 * Guided setup starts, signs in or changes the folder with one key. Starting still asks first.
-* Typing an agent name or `start` as a command suggests the full command.
+* Typing an agent name, `start` or `login` as a command suggests the full command, also in redirected output. Without a name it suggests an installed agent.
+* When Windows blocks PowerShell scripts, for example after an MSI install, `shellwave` says how to allow them. It never changes the setting.
+* `shellwave setup` and guided setup say that seeing when an agent needs you takes the optional Herdr, when it is missing.
+* Claude Code installed with npm is found on x64.
+* The PowerShell installer prints its blocked-scripts message once, without error details.
 
 # ShellWave CLI 0.8.0 (unsigned preview)
 

@@ -255,7 +255,12 @@ function Invoke-SwCli {
             $lines = @()
             if ($caps.interactive -and !(Test-SwAgentErrorRedirected)) { $lines = @(Format-SwResultCard -Result $result -Capabilities $caps -Arguments $flags -Unread:$unread) }
             $card = $lines.Count -gt 0
-            if (!$card) { $lines = Format-SwSummary $result $caps }
+            if (!$card) {
+                $lines = @(Format-SwSummary $result $caps)
+                if ($result.message -match '^Unknown command') {
+                    $lines += foreach ($step in (Get-SwCommandHint -Arguments $flags -Capabilities $caps).steps) { "$($step.label): $($step.command)" }
+                }
+            }
             $text = $lines -join [Environment]::NewLine
             if ($result.exitCode -in 1,2,3,6) { [Console]::Error.WriteLine($text) }
             else { [Console]::Out.WriteLine($text) }

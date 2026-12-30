@@ -26,7 +26,7 @@ Version returns `version`, help returns `text`, status returns `components`, and
 | Code | Meaning | Action |
 | --- | --- | --- |
 | 0 | Success | Check changed for a no-op. |
-| 1 | Failure | Review the message and local logs. If a managed launch returns `changed: true`, check `session list` for `data.id` before retrying. |
+| 1 | Failure | Review the message and local logs. If stdout is empty, PowerShell may have blocked the CLI's scripts. The advice is on stderr. If a managed launch returns `changed: true`, check `session list` for `data.id` before retrying. |
 | 2 | Usage | Correct arguments, manifest or consent flags. |
 | 3 | Missing prerequisite | Run doctor and check host, provider and package coordinates. |
 | 4 | Partial success | Inspect individual operations and reconcile remaining work. |

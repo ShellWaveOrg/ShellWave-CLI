@@ -4,6 +4,8 @@
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         throw 'ShellWave requires FullLanguage mode.'
     }
+    # PowerShell shows an error with this ID as its message alone, once and without a position.
+    $stop = { param($Text) throw [Management.Automation.ErrorRecord]::new([InvalidOperationException]::new($Text),'NativeCommandErrorMessage','PermissionDenied',$null) }
     # The installer and the shellwave command run script files. Stop before
     # downloading if Windows would block them. Never change the policy here.
     $policy = try { "$(Get-ExecutionPolicy)" } catch { '' }
@@ -12,12 +14,12 @@
             "$($_.Scope)" -in 'MachinePolicy','UserPolicy' -and "$($_.ExecutionPolicy)" -ne 'Undefined'
         }
         if ($managed) {
-            throw "ShellWave CLI was not installed. Your organization's PowerShell policy ($policy) blocks it. Ask your administrator."
+            & $stop "ShellWave CLI was not installed. Your organization's PowerShell policy ($policy) blocks it. Ask your administrator."
         }
         if ($policy -eq 'AllSigned') {
-            throw 'ShellWave CLI was not installed. This PC only runs signed scripts, and this preview is unsigned. Wait for a signed release.'
+            & $stop 'ShellWave CLI was not installed. This PC only runs signed scripts, and this preview is unsigned. Wait for a signed release.'
         }
-        throw @'
+        & $stop @'
 ShellWave CLI was not installed. PowerShell is set to block scripts on this PC.
 To allow local scripts for your Windows account, run this command and answer Y if asked:
 

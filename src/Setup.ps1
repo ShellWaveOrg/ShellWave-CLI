@@ -17,6 +17,8 @@ function Test-SwSetupLoopback {
     }
 }
 
+$script:SwHerdrGuide = 'https://herdr.dev/tui/docs/install/'
+
 function Get-SwAgentGuide {
     param([string]$Agent)
     # The publisher's own installation page for each agent.
@@ -109,8 +111,12 @@ function Get-SwSetupStep {
         @{ label='Then check again'; command='shellwave setup' }
         return
     }
-    @{ label='Check sign-in'; command=$Data.next[0] }
-    @{ label="Start $(Get-SwAgentLabel $Data.selected) here"; command=$Data.next[1] }
+    if ($Data.next.Count -eq 2) {
+        @{ label='Check sign-in'; command=$Data.next[0] }
+        @{ label="Start $(Get-SwAgentLabel $Data.selected) here"; command=$Data.next[1] }
+        # Herdr does not report the state of Goose.
+        if (!$Data.herdr -and $Data.selected -ne 'goose') { @{ label='See when it needs you'; command="Optional Herdr, $script:SwHerdrGuide" } }
+    } elseif ($Data.installed) { @{ label='Check again'; command=$Data.next[0] } }
     $other = @($Data.available | Where-Object { $_ -ne $Data.selected })
     if ($other.Count) { @{ label='Use another agent'; command="shellwave setup $($other[0])" } }
     @{ label='Open the dashboard'; command='shellwave' }
@@ -126,7 +132,7 @@ function Format-SwSetupSummary {
         $rows = @(foreach ($agent in $data.agents) { Format-SwAgentCell -Agent $agent -Chosen ($agent.agent -eq $data.selected) @page })
         Format-SwCard -Title @('Setup','heading') -Rows $rows -Status @("$($data.available.Count) installed",'dim') @page
         if (!$data.available.Count) { Format-SwParagraph -Text 'ShellWave runs coding agents that are installed on this PC. Install one of these first.' @page }
-        elseif ($data.loopbackPort) { Format-SwParagraph -Text $text @page }
+        elseif ($data.loopbackPort -or !$data.installed) { Format-SwParagraph -Text $text @page }
         return Format-SwStep -Step $steps -Capabilities $Capabilities
     }
     Format-SwText -Text $text -Token heading -Capabilities $Capabilities

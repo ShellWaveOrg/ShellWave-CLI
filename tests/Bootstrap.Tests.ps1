@@ -37,6 +37,16 @@
         { & $bootstrap } | Should -Throw '*Set-ExecutionPolicy -Scope CurrentUser RemoteSigned*'
         Should -Invoke Invoke-WebRequest -Times 0 -Exactly
     }
+    It 'prints the blocked message once, without error details, and fails' {
+        $shell = if ($PSVersionTable.PSVersion.Major -ge 7) { "$PSHOME\pwsh.exe" } else { "$PSHOME\powershell.exe" }
+        # Stand-ins keep the child away from the policy of this PC and from the network.
+        $code = "function Get-ExecutionPolicy { 'Restricted' }; function Invoke-WebRequest { exit 9 }; [IO.File]::ReadAllText('$($bootstrap.Replace("'","''"))') | Invoke-Expression"
+        $text = @(& $shell -NoProfile -NonInteractive -Command $code 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        $LASTEXITCODE | Should -Be 1
+        [regex]::Matches($text,'was not installed').Count | Should -Be 1
+        [regex]::Matches($text,'Set-ExecutionPolicy').Count | Should -Be 1
+        $text | Should -Not -Match 'CategoryInfo|FullyQualifiedErrorId|At line|Line \|'
+    }
     It 'waits for a signed release when the policy is AllSigned' {
         Mock Get-ExecutionPolicy { 'AllSigned' }
         Mock Get-ExecutionPolicy { [pscustomobject]@{ Scope='LocalMachine'; ExecutionPolicy='AllSigned' } } -ParameterFilter { $List }

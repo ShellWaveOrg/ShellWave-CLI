@@ -926,6 +926,8 @@ function Format-SwSetupView {
             @('',(Format-SwTuiPath -Path $State.Project -Width ($Width - 16) -Capabilities $Capabilities)),
             @('d','Choose another project folder.'),@('l',$access))
         $notes = @("$title can read this project and may use paid services.","Next time, run shellwave session start $($agent.agent) in a project.")
+        # Herdr does not report the state of Goose.
+        if (!$State.Herdr -and $agent.agent -ne 'goose') { $notes += "With Herdr, see when it needs you: $script:SwHerdrGuide" }
         $hints = @('Enter','Start','l','Sign in','d','Folder')
     } else {
         $lines = @(@('1',"Install $title for Windows from its publisher."),@('',(Get-SwAgentGuide $agent.agent)),

@@ -42,7 +42,7 @@ shellwave setup codex --json
 shellwave auth status codex
 ```
 
-`setup` prints the installed agents and one next step per line. `setup` returns exit code 0 for a successful inventory, including an empty inventory. Naming a missing agent returns 3. Unknown agents and unsupported arguments return 2. The JSON data includes `agents`, `available`, `selected`, `installed`, `herdr`, `next` and `loopback`. The selection defaults to an installed `SHELLWAVE_DEFAULT_AGENT`, then the first installed agent. Setups without Herdr use the foreground terminal.
+`setup` prints the installed agents and one next step per line. `setup` returns exit code 0 for a successful inventory, including an empty inventory. Naming a missing agent returns 3. Unknown agents and unsupported arguments return 2. The JSON data includes `agents`, `available`, `selected`, `installed`, `herdr`, `next` and `loopback`. The selection defaults to an installed `SHELLWAVE_DEFAULT_AGENT`, then the first installed agent. Setups without Herdr use the foreground terminal. Seeing when an agent waits for you needs [Herdr](https://herdr.dev/tui/docs/install/), so `setup` links to it when it is missing. Herdr does not report the state of Goose.
 
 ## OpenCode with a local model
 

@@ -62,7 +62,13 @@ function Get-SwAgentCandidate {
     $roaming = [Environment]::GetFolderPath('ApplicationData')
     $modules = "$roaming\npm\node_modules"
     switch ($Agent) {
-        'claude' { "$profileRoot\.local\bin\claude.exe" }
+        'claude' {
+            "$profileRoot\.local\bin\claude.exe"
+            # npm's install script replaces a text placeholder in bin with the program. Without it, only the second path runs.
+            $package = "$modules\@anthropic-ai\claude-code"
+            "$package\bin\claude.exe"
+            "$package\node_modules\@anthropic-ai\claude-code-win32-x64\claude.exe"
+        }
         'codex' {
             "$profileRoot\.local\bin\codex.exe"
             $top = "$profileRoot\.codex\packages\standalone"

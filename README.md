@@ -60,7 +60,7 @@ The first launch shows which coding agents are installed and how to start or get
 
 ### PowerShell blocks scripts
 
-Windows PowerShell 5.1 blocks script files by default on Windows clients. The public installer checks this before downloading and never changes the setting. To allow local scripts for your Windows account, run this command and answer **Y** if asked. Then run the install command again.
+Windows PowerShell 5.1 blocks script files by default on Windows clients. The public installer checks this before downloading and never changes the setting. The MSI does not check it, so `shellwave` prints the same advice when it cannot start. To allow local scripts for your Windows account, run this command and answer **Y** if asked. Then run the install command or `shellwave` again.
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned

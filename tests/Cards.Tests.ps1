@@ -153,7 +153,11 @@ Describe 'Command cards' {
     It 'turns <words> into a command that starts or signs in' -ForEach @(
         @{words='claude';step='session start claude'},@{words='start Codex';step='session start codex'}
         @{words='run';step='session start claude'},@{words='login grok';step='auth login grok'}
+        @{words='login';step='auth login claude'},@{words='login';step='auth login goose';have='goose'}
+        @{words='run';step='session start goose';have='goose'},@{words='claude';step='session start claude';have='goose'}
     ) {
+        $only = $have
+        Mock Resolve-SwAgent { if ($Agent -eq $only) { "C:\sample\$Agent.exe" } }
         $rows = (Get-TestCard -Command status -Code 2 -Message 'Unknown command.' -Words ($words -split ' ') -Unread) -join "`n"
         $rows | Should -Match "Did you mean +shellwave $step"
     }

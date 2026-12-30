@@ -805,6 +805,40 @@ function Get-SwClosestCommand {
     return $best
 }
 
+function Get-SwCommandHint {
+    param([AllowEmptyCollection()][string[]]$Arguments, $Capabilities)
+    # What the user probably meant, for the card and for plain text.
+    $hint = @{ title=''; text=''; steps=@() }
+    # Name only the first word. The rest can be private text.
+    $names = @(Get-SwHelpTopic)
+    $word = ''
+    $prior = ''
+    foreach ($item in $Arguments) {
+        if ($item -and !$item.StartsWith('-') -and $prior -notin '--log-level','--provider','--scope','--manifest') { $word = $item; break }
+        $prior = $item
+    }
+    if ($word -and $word -notin $names) {
+        $hint.title = 'Unknown command'
+        $hint.text = "$(Limit-SwText -Text $word -Limit 40 -Mark (Get-SwGlyph more $Capabilities)) is not a ShellWave command."
+        # People type the agent or the action alone. Only known words are repeated.
+        $agents = (Invoke-SwAuth -Context @{ Operands=@('list'); Options=@{} }).data.agents
+        $agent = @($Arguments | Where-Object { $_ -in $agents.agent })[0]
+        $action = @{ start='session start'; run='session start'; open='session start'; login='auth login' }[$word]
+        if ($word -in $agents.agent) { $action = 'session start'; $hint.text = "$(Get-SwAgentLabel $word.ToLowerInvariant()) is an agent, not a command." }
+        $close = ''
+        if ($action) {
+            if (!$agent) { $agent = (Get-SwSetupPlan -Agents $agents).selected }
+            if (!$agent) { $agent = 'claude' }
+            $hint.steps += @{ label='Did you mean'; command="shellwave $action $($agent.ToLowerInvariant())" }
+        } else { $close = Get-SwClosestCommand -Word $word -Name $names }
+        if ($close) { $hint.steps += @{ label='Closest match'; command="shellwave $close" } }
+    } elseif ($word) {
+        $hint.text = "$($word.ToLowerInvariant()) does not take the words after it."
+        $hint.steps += @{ label='How to use it'; command="shellwave help $($word.ToLowerInvariant())" }
+    }
+    return $hint
+}
+
 function Format-SwErrorCard {
     param($Result, [AllowEmptyCollection()][string[]]$Arguments, [switch]$Unread, [int]$Width, $Capabilities)
     $page = @{ Width=$Width; Capabilities=$Capabilities }
@@ -813,32 +847,10 @@ function Format-SwErrorCard {
     $text = $view.Text
     $steps = @()
     if ($Result.message -match '^Unknown command') {
-        # Name only the first word. The rest can be private text.
-        $names = @(Get-SwHelpTopic)
-        $word = ''
-        $prior = ''
-        foreach ($item in $Arguments) {
-            if ($item -and !$item.StartsWith('-') -and $prior -notin '--log-level','--provider','--scope','--manifest') { $word = $item; break }
-            $prior = $item
-        }
-        if ($word -and $word -notin $names) {
-            $title = 'Unknown command'
-            $text = "$(Limit-SwText -Text $word -Limit 40 -Mark (Get-SwGlyph more $Capabilities)) is not a ShellWave command."
-            # People type the agent or the action alone. Only known words are repeated.
-            $agents = 'claude','codex','grok','opencode','hermes','goose'
-            $agent = @($Arguments | Where-Object { $_ -in $agents })[0]
-            $action = @{ start='session start'; run='session start'; open='session start'; login='auth login' }[$word]
-            if ($word -in $agents) { $action = 'session start'; $text = "$(Get-SwAgentLabel $word.ToLowerInvariant()) is an agent, not a command." }
-            $close = ''
-            if ($action) {
-                if (!$agent) { $agent = 'claude' }
-                $steps += @{ label='Did you mean'; command="shellwave $action $($agent.ToLowerInvariant())" }
-            } else { $close = Get-SwClosestCommand -Word $word -Name $names }
-            if ($close) { $steps += @{ label='Closest match'; command="shellwave $close" } }
-        } elseif ($word) {
-            $text = "$($word.ToLowerInvariant()) does not take the words after it."
-            $steps += @{ label='How to use it'; command="shellwave help $($word.ToLowerInvariant())" }
-        }
+        $hint = Get-SwCommandHint -Arguments $Arguments -Capabilities $Capabilities
+        if ($hint.title) { $title = $hint.title }
+        if ($hint.text) { $text = $hint.text }
+        $steps += $hint.steps
     } elseif ($Result.data.status -in 'failed','timeout' -and $Result.data.agent) { $title = "$(Get-SwAgentLabel $Result.data.agent) did not answer" }
     if ($view.Step) { $steps += $view.Step }
     $status = @()

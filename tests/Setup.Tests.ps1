@@ -61,9 +61,51 @@ Describe 'Guided setup' {
         $lines | Should -Be @('Installed agents codex.','','Next steps',
             '  Check sign-in            shellwave auth status codex',
             '  Start Codex here         shellwave session start codex',
+            '  See when it needs you    Optional Herdr, https://herdr.dev/tui/docs/install/',
             '  Open the dashboard       shellwave')
         Mock Resolve-SwAgent { if ($Agent -in 'codex','goose') { "C:\sample\$Agent.exe" } }
         @(Format-SwSetupSummary (Invoke-SwSetupCommand $ctx) $ctx.Capabilities) | Should -Contain '  Use another agent        shellwave setup goose'
+    }
+    It 'mentions Herdr on one line only when it is missing and can help' {
+        $link = 'https://herdr.dev/tui/docs/install/'
+        foreach ($case in @(@('codex'),1),@(@('codex','herdr'),0),@(@('goose'),0)) {
+            $have = $case[0]
+            Mock Resolve-SwAgent { if ($Agent -in $have) { "C:\sample\$Agent.exe" } }
+            $result = Invoke-SwSetupCommand $ctx
+            foreach ($interactive in $true,$false) {
+                $ctx.Capabilities.interactive = $interactive
+                $lines = @(Format-SwSetupSummary $result $ctx.Capabilities)
+                @($lines | Where-Object { $_ -match "See when it needs you +Optional Herdr, $link$" }).Count | Should -Be $case[1]
+                @($lines | Where-Object { $_.Length -ge 80 }).Count | Should -Be 0
+            }
+            $result.message | Should -Not -Match $link
+            $ctx.Capabilities.interactive = $true
+            $state.Agents = $result.data.agents
+            $state.Herdr = $result.data.herdr
+            Open-SwSetupWizard $state
+            Send-SetupKey Enter
+            $lines = @((Format-SwTuiFrame $state $ctx 80 24) -split '\r?\n')
+            @($lines | Where-Object { $_ -match "With Herdr, see when it needs you: $link" }).Count | Should -Be $case[1]
+            "$lines" | Should -Match 'Enter +Start'
+            Send-SetupKey Escape
+        }
+    }
+    It 'gives only steps that work when <name>' -ForEach @(
+        @{name='the named agent is missing';words=@('claude');steps=@('  Use another agent        shellwave setup codex')}
+        @{name='the local model does not answer';words=@('opencode','loopback')
+            steps=@('  Check again              shellwave setup opencode loopback','  Use another agent        shellwave setup codex')}
+    ) {
+        Mock Resolve-SwAgent { if ($Agent -in 'codex','opencode') { "C:\sample\$Agent.exe" } }
+        Mock Test-SwSetupLoopback { $false }
+        $ctx.Operands = $words
+        $result = Invoke-SwSetupCommand $ctx
+        $ctx.Capabilities.interactive = $false
+        $lines = @(Format-SwSetupSummary $result $ctx.Capabilities)
+        $lines[3..($lines.Count - 1)] | Should -Be ($steps + '  Open the dashboard       shellwave')
+        $ctx.Capabilities.interactive = $true
+        $lines = @(Format-SwSetupSummary $result $ctx.Capabilities)
+        $lines -join ' ' | Should -Match 'not installed|unavailable'
+        @($lines | Where-Object { $_.Length -ge 80 }).Count | Should -Be 0
     }
     It 'says where to get every agent when none is installed' {
         Mock Resolve-SwAgent { return $null }
