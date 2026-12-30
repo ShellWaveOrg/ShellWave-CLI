@@ -276,6 +276,7 @@ function Receive-SwTuiWork {
                     if ($index -lt 0) { $State.Setup = $null }
                     else { $State.Setup.Index = $index }
                 }
+                $first = !$State.Agents.Count
                 $State.Agents = @($data.agents)
                 $State.AgentIndex = 0
                 for ($i = 0; $i -lt $State.Agents.Count; $i++) {
@@ -289,6 +290,8 @@ function Receive-SwTuiWork {
                     }
                 }
                 if ($State.Agents.Count) { $State.AgentName = $State.Agents[$State.AgentIndex].agent }
+                # Dashboard opens on an agent that can start, not on a missing one.
+                if ($first -and !$State.Tab -and !$State.Filter) { $State.Index = $State.AgentIndex }
                 $State.Herdr = [bool]$data.herdr
                 if (!$State.Herdr) { $State.Backend = 'foreground' }
                 elseif (!$State.Backend) { $State.Backend = 'herdr' }
@@ -784,11 +787,14 @@ function Update-SwSetupKey {
     $agent = $State.Agents[$wizard.Index]
     if ($char -eq 'f') {
         Open-SwTuiPage -State $State -Tab 0
-    } elseif ($code -eq 'Enter' -and $agent.installed) {
+    } elseif ($agent.installed -and ($code -eq 'Enter' -or $char -in 'l','s','d')) {
         $State.AgentName = $agent.agent
         $State.AgentIndex = $wizard.Index
         $State.Setup = $null
         Open-SwTuiPage -State $State -Tab 6
+        # Like Enter on Dashboard, the key waits for a fresh inventory. Starting and signing in still ask first.
+        if ($code -eq 'Enter') { $Key = [pscustomobject]@{ Key='N'; KeyChar=[char]'n'; Modifiers=0 } }
+        $State.PendingSessionKey = $Key
     }
 }
 

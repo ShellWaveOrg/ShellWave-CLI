@@ -56,6 +56,17 @@
             if ($i + 1 -lt $Arguments.Count) { $operands += $Arguments[($i + 1)..($Arguments.Count - 1)] }
             break
         }
+        # Most tools answer --help and --version. Later words of a question stay text.
+        $only = if ($command -in 'session','team','tasks','analytics') { 1 } else { 0 }
+        $asked = ''
+        if (($word -in '--help','-h','-?' -and $command -in (@('') + (Get-SwHelpTopic)) -and (!$freeText -or $operands.Count -le $only)) -or ($word -eq '/?' -and !$command)) { $asked = 'help' }
+        elseif ($word -eq '--version' -and !$command) { $asked = 'version' }
+        if ($asked) {
+            $words = @($asked)
+            if ($command) { $words += $command }
+            $words += @($Arguments | Where-Object { $_ -in '--json','--quiet','--no-color','--ascii' } | Select-Object -Unique)
+            return ConvertFrom-SwArguments -Arguments $words
+        }
         if ($flags.ContainsKey($word)) {
             if ($options.ContainsKey($flags[$word])) { $duplicateFlag = $true }
             $options[$flags[$word]] = $true

@@ -151,7 +151,7 @@ function Get-SwSessionDirectory {
 function Assert-SwSessionLaunch {
     param([string]$Agent,[string]$Path,[string]$Backend,[string]$Herdr,[bool]$Interactive)
     Assert-SwAgentPolicy $Agent session
-    if (!$Path) { throw '3: Agent unavailable. Check shellwave auth list.' }
+    if (!$Path) { throw "3: $Agent is not installed. Run shellwave setup $Agent." }
     if ($Backend -eq 'herdr' -and !$Herdr) { throw '3: Install Herdr or select --backend foreground.' }
     if ($Backend -eq 'foreground' -and !$Interactive) { throw '2: Foreground launch requires an interactive console without --json or --quiet.' }
     if ($Backend -ne 'herdr') { return }

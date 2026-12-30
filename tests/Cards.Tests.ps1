@@ -127,6 +127,49 @@ Describe 'Command cards' {
         $rows.Count | Should -BeLessThan 23
         $rows -join "`n" | Should -Match 'help --all'
     }
+    It 'starts help with the first commands at every size' {
+        foreach ($size in @(61,24),@(80,24),@(110,30),@(110,44)) {
+            $caps = New-TestCapability -Width $size[0]
+            $caps.height = $size[1]
+            $rows = Get-TestCard -Command help -Data @{text='x'} -Caps $caps
+            $rows[0] | Should -Match 'Start here'
+            $rows[1] | Should -Match 'shellwave +Open the dashboard'
+            # Every card that opens also closes, and all commands are named.
+            [regex]::Matches(($rows -join ''),[string][char]0x256d).Count | Should -Be ([regex]::Matches(($rows -join ''),[string][char]0x2570).Count)
+            foreach ($name in Get-SwHelpTopic | Where-Object { $_ -ne 'help' }) { $rows -join "`n" | Should -Match "\b$name\b" -Because "$name at $($size[0])x$($size[1])" }
+        }
+    }
+    It 'keeps plain help short and the complete syntax in JSON' {
+        $result = Invoke-SwTestCommand 'help'
+        $caps = New-TestCapability -Interactive $false
+        $lines = @(Format-SwSummary $result $caps)
+        $lines | Should -Contain 'Start here'
+        $lines.Count | Should -BeLessThan 30
+        @($lines | Where-Object { $_.Length -gt 79 }) | Should -BeNullOrEmpty
+        $all = Invoke-SwTestCommand 'help','--all'
+        $result.data.text | Should -Be $all.data.text
+        Format-SwSummary $all $caps | Should -Be $all.data.text
+    }
+    It 'turns <words> into a command that starts or signs in' -ForEach @(
+        @{words='claude';step='session start claude'},@{words='start Codex';step='session start codex'}
+        @{words='run';step='session start claude'},@{words='login grok';step='auth login grok'}
+    ) {
+        $rows = (Get-TestCard -Command status -Code 2 -Message 'Unknown command.' -Words ($words -split ' ') -Unread) -join "`n"
+        $rows | Should -Match "Did you mean +shellwave $step"
+    }
+    It 'offers the next step after an account check' {
+        foreach ($case in @('signed-in','session start codex'),@('signed-out','auth login codex'),@('unknown','session start codex')) {
+            $rows = (Get-TestCard -Command auth -Message "codex authentication $($case[0])." -Data @{status=$case[0]}) -join "`n"
+            $rows | Should -Match "shellwave $($case[1])"
+        }
+    }
+    It 'names the columns of the plain agent list' {
+        $data = @{herdr=$false;agents=@(@{agent='claude';installed=$false},@{agent='codex';installed=$true})}
+        $lines = @(Format-SwSummary (New-SwResult -Command auth -Message 'Installed agents codex.' -Data $data) (New-TestCapability -Interactive $false))
+        $lines | Should -Contain 'Agent      Status     Sign in or install'
+        $lines | Should -Contain 'claude     missing    https://code.claude.com/docs/en/setup'
+        $lines | Should -Contain 'codex      available  shellwave auth login codex'
+    }
     It 'suggests the closest command and never repeats other words' {
         $rows = (Get-TestCard -Command status -Code 2 -Message 'Unknown command.' -Words 'statsu','PRIVATE_WORDS' -Unread) -join "`n"
         $rows | Should -Match 'status'

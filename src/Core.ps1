@@ -107,7 +107,10 @@ Options
 function Format-SwSummary {
     param($Result, $Capabilities)
     $data = $Result.data
-    if ($Result.command -eq 'help' -and $data.text) { return $data.text }
+    if ($Result.command -eq 'help' -and $data.text) {
+        if ($data.topic -or $data.all) { return $data.text }
+        return Get-SwHelpOverview
+    }
     if ($Result.command -eq 'export' -and !$Result.exitCode) {
         return ConvertTo-Json -InputObject $data -Depth 12
     }
@@ -128,12 +131,14 @@ function Format-SwSummary {
     if ($Result.command -eq 'status' -and $data.components) { $title = 'ShellWave components' }
     Format-SwText -Text $title -Token $token -Capabilities $Capabilities
     if ($data.agents) {
-        if ($data.herdr) { 'Herdr available. Managed terminals enabled.' }
-        else { 'Herdr unavailable. Foreground launch available.' }
+        if ($data.herdr) { 'Herdr is installed. Sessions can keep running in the background.' }
+        else { 'Herdr (optional) is not installed. Sessions run in this terminal until you exit them.' }
+        '{0,-10} {1,-10} {2}' -f 'Agent','Status','Sign in or install'
     }
     foreach ($agent in $data.agents) {
-        $label = if ($agent.installed) { 'available' } else { 'missing' }
-        Format-SwText ("{0,-10} {1,-10} {2}" -f $agent.agent,$label,$agent.login) heading $Capabilities
+        $label,$step = 'missing',(Get-SwAgentGuide $agent.agent)
+        if ($agent.installed) { $label,$step = 'available',"shellwave auth login $($agent.agent)" }
+        Format-SwText ("{0,-10} {1,-10} {2}" -f $agent.agent,$label,$step) heading $Capabilities
     }
     foreach ($row in $data.sessions) {
         Format-SwText "$($row.id)  $($row.agent)  $($row.backend)  $($row.state)  $($row.activity)  $($row.cwd)" heading $Capabilities

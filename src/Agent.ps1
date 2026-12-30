@@ -231,7 +231,7 @@ function Invoke-SwAuth {
     if ($agent -eq 'goose' -and $options.Check) { Assert-SwRunBudget }
     $path = Resolve-SwAgent -Agent $agent
     if (!$path) {
-        return New-SwResult -Command auth -ExitCode 3 -Message "Install the $agent CLI or set SHELLWAVE_AGENT_$($agent.ToUpperInvariant()) to its absolute executable path." -Data @{ status = $status }
+        return New-SwResult -Command auth -ExitCode 3 -Message "$agent is not installed. Run shellwave setup $agent." -Data @{ status = $status }
     }
     if ($action -eq 'status') {
         if ($agent -eq 'goose' -and !$options.Check) {

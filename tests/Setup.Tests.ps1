@@ -55,13 +55,38 @@ Describe 'Guided setup' {
         $result.data.loopback | Should -Be 'not-checked'
         (Format-SwSetupSummary $result $ctx.Capabilities) -join ' ' | Should -Match 'shellwave auth status codex'
     }
+    It 'prints one step per line for scripts' {
+        $ctx.Capabilities.interactive = $false
+        $lines = @(Format-SwSetupSummary (Invoke-SwSetupCommand $ctx) $ctx.Capabilities)
+        $lines | Should -Be @('Installed agents codex.','','Next steps',
+            '  Check sign-in            shellwave auth status codex',
+            '  Start Codex here         shellwave session start codex',
+            '  Open the dashboard       shellwave')
+        Mock Resolve-SwAgent { if ($Agent -in 'codex','goose') { "C:\sample\$Agent.exe" } }
+        @(Format-SwSetupSummary (Invoke-SwSetupCommand $ctx) $ctx.Capabilities) | Should -Contain '  Use another agent        shellwave setup goose'
+    }
+    It 'says where to get every agent when none is installed' {
+        Mock Resolve-SwAgent { return $null }
+        $result = Invoke-SwSetupCommand $ctx
+        foreach ($interactive in $true,$false) {
+            $ctx.Capabilities.interactive = $interactive
+            $text = @(Format-SwSetupSummary $result $ctx.Capabilities) -join "`n"
+            $text | Should -Match 'Install one of\s+these first'
+            foreach ($agent in $result.data.agents) {
+                Get-SwAgentGuide $agent.agent | Should -Match '^https://'
+                $text | Should -Match ([regex]::Escape((Get-SwAgentGuide $agent.agent)))
+            }
+        }
+    }
     It 'reports missing agents without pretending setup installed one' {
         Mock Resolve-SwAgent { return $null }
         $result = Invoke-SwSetupCommand $ctx
         $result.data.selected | Should -BeNullOrEmpty
         $result.message | Should -Match 'Install a supported agent'
         $ctx.Operands = @('claude')
-        (Invoke-SwSetupCommand $ctx).exitCode | Should -Be 3
+        $result = Invoke-SwSetupCommand $ctx
+        $result.exitCode | Should -Be 3
+        $result.message | Should -Match '^Claude Code is not installed\. Get it from https://'
     }
     It 'rejects an unknown agent or target' {
         $ctx.Operands = @('unknown')
@@ -120,7 +145,7 @@ Describe 'Guided setup' {
         $failed.data.next[0] | Should -Be "shellwave setup opencode loopback $port"
     }
     It 'guides the first session without logging in or starting an agent' {
-        (Format-SwTuiFrame $state $ctx 80 24) | Should -Match 'guided setup'
+        (Format-SwTuiFrame $state $ctx 80 24) | Should -Match 'w +Guided setup'
         Send-SetupKey W w
         $state.Setup.Index | Should -Be 1
         (Format-SwTuiFrame $state $ctx 80 24) | Should -Match '1 of 2'
@@ -135,7 +160,27 @@ Describe 'Guided setup' {
         $state.Tab | Should -Be 6
         $state.Request | Should -Be auth
         $state.Action | Should -Be list
+        $state.PendingSessionKey.KeyChar | Should -Be 'n'
         $state.Confirm | Should -BeNullOrEmpty
+    }
+    It 'carries <key> to Sessions and nowhere else' -ForEach @(@{key='l'},@{key='s'},@{key='d'}) {
+        Send-SetupKey W w
+        Send-SetupKey Enter
+        Send-SetupKey $key.ToUpper() $key
+        $state.Tab | Should -Be 6
+        $state.PendingSessionKey.KeyChar | Should -Be $key
+        $state.Confirm | Should -BeNullOrEmpty
+        Open-SwTuiPage -State $state -Tab 0
+        $state.PendingSessionKey | Should -BeNullOrEmpty
+        # A missing agent has nothing to sign in to.
+        $state.Index = 0
+        Format-SwTuiFrame $state $ctx 80 24 | Should -Match 'Enter +How to get Claude Code'
+        Send-SetupKey W w
+        Send-SetupKey UpArrow
+        Send-SetupKey Enter
+        Send-SetupKey $key.ToUpper() $key
+        $state.Tab | Should -Be 0
+        $state.PendingSessionKey | Should -BeNullOrEmpty
     }
     It 'explains account check limits for <name> without starting a request' -ForEach @(
         @{name='opencode';hint='count saved connections'}

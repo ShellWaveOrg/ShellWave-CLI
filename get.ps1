@@ -48,7 +48,11 @@ Then run the install command again.
             if ($env:Path) { $env:Path = $env:Path.TrimEnd(';') + ';' + $bin }
             else { $env:Path = $bin }
         }
-        'ShellWave CLI 0.8.0 installed. Run shellwave version or shellwave in this terminal.'
+        'ShellWave CLI 0.8.0 installed. Open a project folder in this terminal and start it:'
+        ''
+        '    cd C:\path\to\your\project'
+        '    shellwave'
+        ''
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force
     }

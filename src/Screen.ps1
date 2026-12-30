@@ -61,7 +61,7 @@ function Get-SwTuiNotice {
         }
     }
     if ($State.Agents.Count -and !@($State.Agents | Where-Object { $_.installed }).Count) {
-        return 'No supported agent found. Install one, then press f to refresh.'
+        return 'No coding agent found. Press Enter to see how to install one.'
     }
     if ($State.Reports -eq 1) { return '1 saved update failure report. Press 4 to run Doctor.' }
     if ($State.Reports -gt 1) { return "$($State.Reports) saved update failure reports. Press 4 to run Doctor." }
@@ -229,14 +229,23 @@ function Format-SwHomeView {
     }
     $hasSessions = $sessionRows.Count -gt 0
     if (!$hasSessions) {
-        $notes = @('No active sessions.','Press w for guided setup.','1  Choose an installed agent.','2  Check access and start a session.')
-        if (!$installed) { $notes = @('No active sessions.','Press w for guided setup.','1  Install an agent CLI.','2  Press f to discover it.') }
+        $notes = @('No active sessions.')
         if ($State.Filter) { $notes = @('No matching sessions.') }
         elseif (!$State.SessionsReady) {
             $notes = @('Session list unavailable.')
             if ($State.Busy -and !$State.SessionError) { $notes = @($checking) }
         }
         $sessionRows = @(foreach ($note in $notes) { Format-SwNoteRow -Text $note -Width $right -Capabilities $Capabilities })
+        if ($State.SessionsReady -and !$State.Filter -and $State.Index -lt $items.Count) {
+            # An empty list says what the keys do for the selected agent.
+            $agent = $items[$State.Index].value
+            $name = Get-SwAgentLabel $agent.agent
+            $keys = @(,@('Enter',$(if ($agent.installed) { "Start $name here" } else { "How to get $name" })))
+            $keys += ,@('w','Guided setup')
+            if (Get-SwAskAgent -State $State) { $keys += ,@('8','Ask about this folder') }
+            $sessionRows += Format-SwNoteRow -Text '' -Width $right -Capabilities $Capabilities
+            $sessionRows += foreach ($key in $keys) { Format-SwCardRow -Width $right -Capabilities $Capabilities -Cells @(@('',2,''),@($key[0],7,'accent'),@($key[1],0,'dim')) }
+        }
     }
     $space = [Math]::Max(3,$Room - $body.Count)
     $most = [Math]::Max(6,[Math]::Max($agentRows.Count,$sessionRows.Count))
@@ -888,43 +897,48 @@ function Format-SwSetupView {
     $wizard = $State.Setup
     $page = @{ Capabilities=$Capabilities; Width=$Width }
     if ($wizard.Step -eq 1) {
-        $rows = @(for ($i = 0; $i -lt $State.Agents.Count; $i++) {
+        $pick = 'Choose the one to use first, then press Enter.'
+        if (!@($State.Agents | Where-Object { $_.installed }).Count) { $pick = 'None is installed yet. Choose one, then press Enter to see how to get it.' }
+        $rows = @(foreach ($line in 'Run your coding agents from here, find their sessions again later,','and ask one or several of them about a project.','',$pick,'') {
+            Format-SwNoteRow -Text $line -Token '' @page
+        })
+        $rows += @(for ($i = 0; $i -lt $State.Agents.Count; $i++) {
             Format-SwAgentCell -Agent $State.Agents[$i] -Chosen ($i -eq $wizard.Index) @page
         })
-        $body = @(Format-SwCard -Title @('Welcome to ShellWave','heading') -Status @('1 of 2','accent') -Air -Rows $rows -Footer @('Choose an agent. Discovery checks files only.','dim') @page)
-        return @{ Body=$body; Hints=@('Up/Down','Agent','Enter','Next','Esc','Close','q','Quit') }
+        $body = @(Format-SwCard -Title @('Welcome to ShellWave','heading') -Status @('1 of 2','accent') -Air -Rows $rows -Footer @('Nothing has been started or signed in','dim') @page)
+        return @{ Body=$body; Hints=@('Up/Down','Agent','Enter','Next','Esc','Skip','q','Quit') }
     }
     $agent = $State.Agents[$wizard.Index]
-    $plan = Get-SwSetupPlan -Agents $State.Agents -Name $agent.agent
     $title = Get-SwAgentLabel $agent.agent
     if ($State.Busy) {
         $body = @(Format-SwNoticeCard -Title @($title,'heading') -Text @('Refreshing discovery. Your selection will stay here.') @page)
         return @{ Body=$body; Hints=@('Esc','Close','q','Quit when finished') }
     }
     $hints = @()
-    if ($plan.installed) {
+    if ($agent.installed) {
         $access = switch ($agent.agent) {
-            'opencode' { 'Press s to count saved connections or l to choose a provider. Model access stays unverified.' }
-            'goose' { 'Press l to configure Goose. The optional auth status goose --check sends a model request and can use quota.' }
-            'hermes' { 'Press l to configure the Hermes model. Account status is unavailable.' }
-            default { 'Press s to check account status or l to sign in.' }
+            'opencode' { 'Choose a provider, or press s to count saved connections.' }
+            'goose' { 'Choose a provider. Checking its access can use quota.' }
+            'hermes' { 'Choose a model. Account status is unavailable.' }
+            default { "Open $title's own sign-in, or press s to check." }
         }
-        $notes = @('Open Sessions to finish setup. Nothing starts automatically.',
-            $access,
-            'Use d to change the project folder.',
-            'Press n to start a session. Review the folder before confirming.',
-            'An agent may read project files and use paid services.',
-            'From a terminal:', $plan.next[0], $plan.next[1])
-        $hints = @('Enter','Sessions')
+        $lines = @(@('Enter',"Start $title in this folder. You confirm first."),
+            @('',(Format-SwTuiPath -Path $State.Project -Width ($Width - 16) -Capabilities $Capabilities)),
+            @('d','Choose another project folder.'),@('l',$access))
+        $notes = @("$title can read this project and may use paid services.","Next time, run shellwave session start $($agent.agent) in a project.")
+        $hints = @('Enter','Start','l','Sign in','d','Folder')
     } else {
-        $notes = @("Install $title using its official Windows instructions.",
-            'Press f to check again. Discovery uses known installation folders.',
-            "For a trusted portable CLI, set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to its full .exe path and reopen your terminal.",
-            "Verify discovery with shellwave setup $($agent.agent).")
+        $lines = @(@('1',"Install $title for Windows from its publisher."),@('',(Get-SwAgentGuide $agent.agent)),
+            @('2','Press f here to look again.'))
+        $notes = @("Already installed? Set SHELLWAVE_AGENT_$($agent.agent.ToUpperInvariant()) to the full path of its .exe file and reopen your terminal.")
+        $hints = @('f','Look again')
     }
     if ($agent.agent -eq 'opencode') { $notes += 'Local model? Run shellwave setup opencode loopback [PORT].' }
-    $body = @(Format-SwNoticeCard -Title @($title,'heading') -Status @('2 of 2','accent') -Text $notes @page)
-    return @{ Body=$body; Hints=($hints + @('Backspace','Back','f','Refresh','Esc','Close','q','Quit')) }
+    $rows = @(foreach ($line in $lines) { Format-SwCardRow -Cells @(@('',2,''),@($line[0],8,'accent'),@($line[1],0,'')) @page })
+    $rows += Format-SwNoteRow -Text '' @page
+    foreach ($note in $notes) { foreach ($line in Split-SwTextLine -Text $note -Width ($Width - 6)) { $rows += Format-SwNoteRow -Text $line @page } }
+    $body = @(Format-SwCard -Title @($title,'heading') -Status @('2 of 2','accent') -Air -Rows $rows @page)
+    return @{ Body=$body; Hints=($hints + @('Backspace','Back','Esc','Close','q','Quit')) }
 }
 
 function Format-SwTuiFrame {

@@ -2,6 +2,7 @@
     $root = Split-Path $PSScriptRoot
     . "$root/src/Commands.ps1"
     . "$root/src/Arguments.ps1"
+    . "$root/src/Cards.ps1"
 }
 Describe 'Launcher arguments' {
     It 'preserves implicit defaults for integration and Server Core' {
@@ -28,6 +29,22 @@ Describe 'Launcher arguments' {
         (ConvertFrom-SwArguments -Arguments @('apply','A B.json')).Operands[0] | Should -BeExactly 'A B.json'
         (ConvertFrom-SwArguments -Arguments @('apply','--manifest','x')).Options.Manifest | Should -Be x
         (ConvertFrom-SwArguments -Arguments @('config','SET','noColor','TRUE')).Operands | Should -BeExactly @('set','noColor','TRUE')
+    }
+    It 'reads <line> as <words>' -ForEach @(
+        @{line='--help';words='help'},@{line='-h';words='help'},@{line='-?';words='help'},@{line='/?';words='help'}
+        @{line='ask --help';words='help ask'},@{line='session start -h';words='help session'},@{line='doctor --json --help';words='help doctor'}
+        @{line='--version';words='version'}
+    ) {
+        $parsed = ConvertFrom-SwArguments -Arguments $line.Split(' ')
+        (@($parsed.Command) + $parsed.Operands) -join ' ' | Should -Be $words
+        [bool]$parsed.Options.Json | Should -Be ($line -match '--json')
+    }
+    It 'still rejects an unknown command before a request for help' {
+        { ConvertFrom-SwArguments -Arguments 'bogus','--help' } | Should -Throw '2:*'
+    }
+    It 'keeps help words inside a question' {
+        { ConvertFrom-SwArguments -Arguments 'ask','why','-h' } | Should -Throw '2:*'
+        (ConvertFrom-SwArguments -Arguments 'ask','--','--help').Operands | Should -Be '--help'
     }
     It 'rejects bad arity, options and names' {
         foreach ($line in 'invalid','doctor x','version extra','apply','apply x y','apply x --manifest y',

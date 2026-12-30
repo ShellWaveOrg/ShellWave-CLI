@@ -1,3 +1,10 @@
+# Unreleased
+
+* `shellwave help` starts with the four commands to try first. `--help`, `-h` and `--version` work too.
+* `shellwave setup` lists one next step per line and links to each agent's installation page when none is installed.
+* Guided setup starts, signs in or changes the folder with one key. Starting still asks first.
+* Typing an agent name or `start` as a command suggests the full command.
+
 # ShellWave CLI 0.8.0 (unsigned preview)
 
 Choose the per-user x64 MSI for installation or extract the ZIP to try the CLI without changing PATH. Both packages are unsigned. Use the MSI to upgrade an existing MSI installation.

@@ -72,7 +72,8 @@
         $output = & $bootstrap
         $result.url | Should -Be 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.8.0/ShellWave.CLI-0.8.0-x64.zip'
         $output[0] | Should -BeExactly 'Fixture installed'
-        $output[1] | Should -Match 'shellwave version'
+        $output[1] | Should -Match 'ShellWave CLI 0\.8\.0 installed'
+        $output | Should -Contain '    shellwave'
         $expected = $before.TrimEnd(';') + ';' + (Join-Path $env:LOCALAPPDATA 'Programs\ShellWaveCLI')
         $env:Path | Should -BeExactly $expected
         $null = & $bootstrap
