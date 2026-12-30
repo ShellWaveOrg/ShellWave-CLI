@@ -47,7 +47,7 @@ if ($Method -eq 'Script') {
     $process = Start-Process msiexec.exe -ArgumentList '/i',"`"$Installer`"",'/qn','/norestart' -PassThru -Wait
     Assert-That 'the MSI installs' ($process.ExitCode -eq 0)
     ($text = Open-Terminal 'shellwave version')
-    Assert-That 'the MSI works with the default execution policy' ($text -match $expected)
+    Assert-That 'the installed command explains how to allow scripts' ($text -match 'Set-ExecutionPolicy -Scope CurrentUser RemoteSigned')
     ($text = Open-Terminal $allow,'shellwave version','shellwave setup')
 } else {
     # Hosted runners are elevated, which Scoop refuses without -RunAsAdmin.
