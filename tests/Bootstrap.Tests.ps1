@@ -77,12 +77,12 @@
         Test-Path -LiteralPath $result.work | Should -BeFalse
     }
     It 'installs the pinned release for the current user and removes staging files' {
-        Mock Get-FileHash { @{ Hash='F4504D1CA71845718FE6F3A500E90A94DAD46AC6B7B68E5B02F06121B621843C' } } -ParameterFilter { $Algorithm -eq 'SHA256' }
+        Mock Get-FileHash { @{ Hash='929D3CCBEFCF0D619326DF3DAACB2CD6225B6B7D92DD5127AD49B293D7524032' } } -ParameterFilter { $Algorithm -eq 'SHA256' }
         $before = $env:Path
         $output = & $bootstrap
-        $result.url | Should -Be 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.8.0/ShellWave.CLI-0.8.0-x64.zip'
+        $result.url | Should -Be 'https://github.com/ShellWaveOrg/ShellWave-CLI/releases/download/v0.8.1/ShellWave.CLI-0.8.1-x64.zip'
         $output[0] | Should -BeExactly 'Fixture installed'
-        $output[1] | Should -Match 'ShellWave CLI 0\.8\.0 installed'
+        $output[1] | Should -Match 'ShellWave CLI 0\.8\.1 installed'
         $output | Should -Contain '    shellwave'
         $expected = $before.TrimEnd(';') + ';' + (Join-Path $env:LOCALAPPDATA 'Programs\ShellWaveCLI')
         $env:Path | Should -BeExactly $expected

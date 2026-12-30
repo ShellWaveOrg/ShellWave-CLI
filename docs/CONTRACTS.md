@@ -1,4 +1,4 @@
-# ShellWave CLI 0.8.0 contracts
+# ShellWave CLI 0.8.1 contracts
 
 ## Terminal updates
 

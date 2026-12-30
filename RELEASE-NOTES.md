@@ -1,4 +1,6 @@
-# Unreleased
+# ShellWave CLI 0.8.1 (unsigned preview)
+
+Choose the per-user x64 MSI for installation or extract the ZIP to try the CLI without changing PATH. Both packages are unsigned. This release makes the first minutes easier. Your settings, session names and history carry over from 0.8.0.
 
 * `shellwave help` starts with the four commands to try first. `--help`, `-h` and `--version` work too.
 * `shellwave setup` lists one next step per line and links to each agent's installation page when none is installed.

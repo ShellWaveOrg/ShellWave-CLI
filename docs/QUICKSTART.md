@@ -1,6 +1,6 @@
 # Your first session
 
-The setup wizard and `setup` command are included in the [0.8.0 preview](../README.md#choose-a-version). The sample demo below requires the source checkout.
+The setup wizard and `setup` command are included in the [0.8.1 preview](../README.md#choose-a-version). The sample demo below requires the source checkout.
 
 ## Try it without an account
 

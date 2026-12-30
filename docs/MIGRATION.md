@@ -1,6 +1,6 @@
-# Moving from 0.5.0 to the 0.8.0 preview
+# Moving from 0.5.0 to the 0.8.1 preview
 
-Download the [unsigned 0.8.0 preview](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.8.0). You can evaluate it without installing an MSI, changing PATH or moving any user files. An extracted copy still shares your Windows account's CLI state. Use a separate test account if you need independent settings and history.
+Download the [unsigned 0.8.1 preview](https://github.com/ShellWaveOrg/ShellWave-CLI/releases/tag/v0.8.1). You can evaluate it without installing an MSI, changing PATH or moving any user files. An extracted copy still shares your Windows account's CLI state. Use a separate test account if you need independent settings and history.
 
 If you deployed an earlier development build with registry controls, [migrate its policy key](ENTERPRISE.md#migrate-an-earlier-development-policy) before replacing the CLI or applying a Desktop policy kit. Public 0.5.0 installations have no CLI policy key to move.
 
