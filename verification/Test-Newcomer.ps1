@@ -29,7 +29,7 @@ function Open-Terminal {
     Push-Location -LiteralPath $env:USERPROFILE
     try { $text = & $legacy -NoLogo -NoProfile -Command ($script -join "`n") 2>&1 | Out-String }
     finally { Pop-Location; $env:PATH = $saved }
-    Write-Host "--- new terminal`n$text"
+    [Console]::WriteLine("--- new terminal`n$text")
     $text
 }
 

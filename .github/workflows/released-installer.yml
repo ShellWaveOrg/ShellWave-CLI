@@ -3,7 +3,7 @@ name: Released installer
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/released-installer.yml]
+    paths: [.github/workflows/released-installer.yml, verification/Test-Newcomer.ps1]
 permissions:
   contents: read
 env:
